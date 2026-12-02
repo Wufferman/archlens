@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+/**
+ * Stand-alone archlens MCP server over stdio, for MCP clients that launch a local command
+ * (Claude Desktop, Cursor, Claude Code, …). It talks to a running archlens server over its REST API:
+ *
+ *   ARCHLENS_URL=http://localhost:8080 archlens-mcp
+ *
+ * Environment: ARCHLENS_URL (default http://localhost:8080), ARCHLENS_TOKEN (optional bearer token
+ * for a proxy in front of archlens), ARCHLENS_NAME (server name shown to the client).
+ */
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { createArchlensMcpServer, createHttpBackend } from './index';
+
+const baseUrl = process.env.ARCHLENS_URL || 'http://localhost:8080';
+const backend = createHttpBackend({ baseUrl, token: process.env.ARCHLENS_TOKEN || undefined });
+const server = createArchlensMcpServer(backend, { name: process.env.ARCHLENS_NAME || undefined });
+await server.connect(new StdioServerTransport());
+// stdout is the protocol channel: log to stderr only.
+console.error(`archlens MCP server (stdio) using ${baseUrl}`);

@@ -58,6 +58,7 @@ async function main() {
     logger: { level: config.logLevel },
     bodyLimit: config.bodyLimit,
     version: VERSION,
+    mcp: config.mcp,
   });
   if (config.seedDemo) await services.landscapes.seedDemoIfEmpty();
 

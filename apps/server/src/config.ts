@@ -19,6 +19,9 @@ const ServerEnv = z.object({
   SEED_DEMO: bool.default('true'),
   DB_BACKUP_DIR: z.string().optional(),
   BODY_LIMIT_MB: z.coerce.number().positive().default(20),
+  MCP_ENABLED: bool.default('true'),
+  MCP_TOKEN: z.string().min(16, 'MCP_TOKEN must be at least 16 characters').optional(),
+  BRAND_NAME: z.string().max(60).optional(),
 });
 
 export interface ServerConfig {
@@ -28,6 +31,8 @@ export interface ServerConfig {
   seedDemo: boolean;
   bodyLimit: number;
   backupDir: string;
+  /** MCP endpoint at /mcp (Streamable HTTP); token optional (Bearer). */
+  mcp: { enabled: boolean; token?: string; name?: string };
   db: DatabaseConfig & { auto?: { driver: ServerDriver; url: string }[] };
 }
 
@@ -53,6 +58,11 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     seedDemo: parsed.data.SEED_DEMO,
     bodyLimit: parsed.data.BODY_LIMIT_MB * 1024 * 1024,
     backupDir,
+    mcp: {
+      enabled: parsed.data.MCP_ENABLED,
+      token: parsed.data.MCP_TOKEN,
+      name: parsed.data.BRAND_NAME,
+    },
     db,
   };
 }

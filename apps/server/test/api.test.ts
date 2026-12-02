@@ -152,6 +152,68 @@ describe('REST API', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('serves MCP over Streamable HTTP at /mcp', async () => {
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      app.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          ...headers,
+        },
+        payload: body as object,
+      });
+    const init = await post({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '1' },
+      },
+    });
+    expect(init.statusCode).toBe(200);
+    expect(init.json().result.serverInfo.name).toBe('archlens');
+    const tools = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+    expect(tools.json().result.tools.map((t: { name: string }) => t.name)).toContain('sync_model');
+    const call = await post({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'list_landscapes', arguments: {} },
+    });
+    expect(call.json().result.content[0].text).toContain('id:');
+    expect((await app.inject({ method: 'GET', url: '/mcp' })).statusCode).toBe(405);
+  });
+
+  it('can protect /mcp with a token or disable it', async () => {
+    const { buildApp } = await import('../src/app');
+    const { MemoryRepository } = await import('@archlens/storage/node');
+    const secured = buildApp(new MemoryRepository(), {
+      mcp: { token: 'a-long-enough-test-token' },
+    }).app;
+    const body = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    };
+    const denied = await secured.inject({ method: 'POST', url: '/mcp', headers, payload: body });
+    expect(denied.statusCode).toBe(401);
+    const allowed = await secured.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: { ...headers, authorization: 'Bearer a-long-enough-test-token' },
+      payload: body,
+    });
+    expect(allowed.statusCode).toBe(200);
+    const off = buildApp(new MemoryRepository(), { mcp: { enabled: false } }).app;
+    expect(
+      (await off.inject({ method: 'POST', url: '/mcp', headers, payload: body })).statusCode,
+    ).toBe(404);
+  });
+
   it('maps domain errors to HTTP status codes', async () => {
     const created = await call('POST', '/api/landscapes', { name: 'Errors' });
     const L = created.body.data.landscape.id;

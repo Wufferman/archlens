@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import { createServices, type Services } from '@archlens/core';
 import { computeDiagramView, isModelError, ModelError, type ModelErrorCode } from '@archlens/model';
 import type { Repository } from '@archlens/storage';
+import { registerMcpRoute } from './mcp';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -17,6 +18,8 @@ export interface AppOptions {
   logger?: FastifyServerOptions['logger'];
   bodyLimit?: number;
   version?: string;
+  /** Serve the MCP endpoint at /mcp (default on). */
+  mcp?: { enabled?: boolean; token?: string; name?: string };
 }
 
 type Params = { id: string; connectionId?: string };
@@ -190,6 +193,8 @@ export function buildApp(
     );
     app.delete<{ Params: Params }>(`/api/${kind}/:id`, (req) => service.delete(req.params.id));
   }
+
+  if (options.mcp?.enabled !== false) registerMcpRoute(app, svc, options.mcp ?? {});
 
   return { app, services: svc };
 }

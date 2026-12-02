@@ -16,6 +16,7 @@ COPY apps/server/package.json apps/server/
 COPY packages/model/package.json packages/model/
 COPY packages/core/package.json packages/core/
 COPY packages/storage/package.json packages/storage/
+COPY packages/mcp/package.json packages/mcp/
 RUN --mount=type=secret,id=ca,required=false \
     [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
     pnpm install --frozen-lockfile --filter @archlens/server...
@@ -27,6 +28,7 @@ RUN pnpm --filter @archlens/server build \
 FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production \
     PORT=3000 \
+    ARCHLENS_URL=http://127.0.0.1:3000 \
     DB_SQLITE_PATH=/data/archlens.db
 WORKDIR /app
 COPY --from=build --chown=node:node /out/node_modules ./node_modules

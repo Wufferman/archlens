@@ -8,7 +8,12 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 const external = Object.keys(pkg.dependencies).filter((d) => !d.startsWith('@archlens/'));
 
 await build({
-  entryPoints: ['src/main.ts', 'src/seed-cli.ts'],
+  entryPoints: [
+    'src/main.ts',
+    'src/seed-cli.ts',
+    // stdio MCP server, usable with `docker compose exec -T server node dist/mcp.js`
+    { in: '../../packages/mcp/src/cli.ts', out: 'mcp' },
+  ],
   outdir: 'dist',
   bundle: true,
   platform: 'node',

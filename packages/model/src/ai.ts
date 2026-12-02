@@ -1,0 +1,280 @@
+/**
+ * Text shared by the MCP server and the in-app AI prompt helper: a guide to the sync format,
+ * Markdown overviews of a landscape, and ready-made agent prompts. Pure string building.
+ */
+import { computeDeliveryView, repositoryLabel, type DeliveryView } from './delivery';
+import { ancestorsOf, indexById } from './rules';
+import type { LandscapeSnapshot, ModelObject } from './schemas';
+import { SYNC_SPEC_EXAMPLE } from './sync';
+
+export const SYNC_FORMAT_GUIDE = `# archlens sync format
+
+archlens models software architecture with the C4 model. Describe what you know as JSON and
+sync it; archlens creates or updates everything by name and never duplicates.
+
+Object types and nesting:
+- **actors**: people or roles using the systems (top level)
+- **systems**: a product or service owned by one team; \`external: true\` for third parties
+  (Stripe, SendGrid, a partner API)
+  - **apps** (inside a system): separately deployable units, such as a web app, an API, a worker
+    or a CLI. Use \`type: "store"\` for databases, queues, buckets and caches.
+    - **components** (inside an app): major modules or packages within one app
+
+References use paths: \`"System"\`, \`"System/App"\`, \`"System/App/Component"\`. A unique name on its
+own also works.
+
+Delivery:
+- **environments**: where software runs (Development, Staging, Production), in promotion order
+- **pipelines**: one per CI/CD workflow. Give the \`repository\` where the code is stored, the
+  \`provider\` (GitHub Actions, GitLab CI…), what it \`ships\` (paths) and ordered \`stages\`. A stage
+  with \`environment\` deploys there, and \`manual: true\` marks an approval gate.
+- **deployments** (optional): per environment, the \`url\`/\`version\` of an app, or which instance
+  of an external system that environment uses (a sandbox in staging, the live API in production)
+
+Rules:
+- Matching is case-insensitive by name within the parent. Omitted fields are left unchanged.
+- Connections are directional (\`from\` calls/uses \`to\`). Describe the purpose ("Reads orders"),
+  not the mechanism, and put the protocol in \`technology\` ("HTTPS", "SQL", "AMQP").
+- Nothing is deleted unless \`prune: true\`. Even then, only children of the systems and apps you
+  list (when you list their apps/components) and connections between objects you list.
+- Prefer a dry run first and check the summary.
+
+Example:
+
+\`\`\`json
+${JSON.stringify(SYNC_SPEC_EXAMPLE, null, 2)}
+\`\`\`
+`;
+
+const bullet = (depth: number) => `${'  '.repeat(depth)}- `;
+
+function objectLine(o: ModelObject, depth: number, withIds: boolean) {
+  const bits = [`**${o.name}**`, `(${o.type}${o.external ? ', external' : ''})`];
+  if (o.technologies.length) bits.push(`[${o.technologies.join(', ')}]`);
+  if (o.description) bits.push(`— ${o.description}`);
+  if (withIds) bits.push(`\`${o.id}\``);
+  return `${bullet(depth)}${bits.join(' ')}`;
+}
+
+/** Markdown overview: object tree, connections and delivery. */
+export function landscapeOverviewMarkdown(
+  s: LandscapeSnapshot,
+  options: { withIds?: boolean } = {},
+): string {
+  const withIds = options.withIds ?? false;
+  const index = indexById(s.objects);
+  const byName = (a: ModelObject, b: ModelObject) => a.name.localeCompare(b.name);
+  const lines: string[] = [`# ${s.landscape.name}`];
+  if (s.landscape.description) lines.push('', s.landscape.description);
+  if (withIds) lines.push('', `Landscape id: \`${s.landscape.id}\``);
+  lines.push('', `## Model (${s.objects.length} objects)`);
+  const walk = (parentId: string | null, depth: number) => {
+    for (const o of s.objects.filter((x) => (x.parentId ?? null) === parentId).sort(byName)) {
+      lines.push(objectLine(o, depth, withIds));
+      walk(o.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  if (!s.objects.length) lines.push('_empty_');
+  const pathOf = (id: string) => {
+    const o = index.get(id);
+    return o ? [...ancestorsOf(o.id, index).reverse(), o].map((x) => x.name).join('/') : id;
+  };
+  lines.push('', `## Connections (${s.connections.length})`);
+  for (const c of s.connections) {
+    const arrow = c.direction === 'bidirectional' ? '↔' : c.direction === 'none' ? '—' : '→';
+    const extra = [c.description, c.technology && `[${c.technology}]`].filter(Boolean).join(' ');
+    lines.push(
+      `- ${pathOf(c.originId)} ${arrow} ${pathOf(c.targetId)}${extra ? `: ${extra}` : ''}`,
+    );
+  }
+  if (!s.connections.length) lines.push('_none_');
+  if (s.environments.length || s.pipelines.length) {
+    lines.push('', deliveryMarkdown(computeDeliveryView(s), 3));
+  }
+  return lines.join('\n');
+}
+
+/** Markdown for the derived delivery view. */
+export function deliveryMarkdown(view: DeliveryView, level = 2): string {
+  const h = '#'.repeat(level);
+  const lines: string[] = [`${h} Delivery`];
+  lines.push('', `${h}# Environments`);
+  if (!view.environments.length) lines.push('_none_');
+  for (const e of view.environments) {
+    lines.push(
+      '',
+      `**${e.environment.name}**${e.environment.description ? ` — ${e.environment.description}` : ''}`,
+    );
+    lines.push(
+      `- Runs: ${
+        e.deployed
+          .map((d) => {
+            const extra = [d.deployment?.version, d.deployment?.url].filter(Boolean).join(' ');
+            return `${d.object.name}${extra ? ` (${extra})` : ''}`;
+          })
+          .join(', ') || '—'
+      }`,
+    );
+    lines.push(
+      `- Talks to: ${
+        e.dependencies
+          .map((d) => {
+            const where = d.deployment?.url ? ` (${d.deployment.url})` : '';
+            const note = !d.external && d.deployedIn.length === 0 ? ' [not deployed anywhere]' : '';
+            return `${d.object.name}${d.external ? ' [external]' : ''}${where}${note}`;
+          })
+          .join(', ') || '—'
+      }`,
+    );
+    if (e.users.length) lines.push(`- Used by: ${e.users.map((u) => u.name).join(', ')}`);
+  }
+  lines.push('', `${h}# Repositories and pipelines`);
+  if (!view.repositories.length) lines.push('_none_');
+  for (const r of view.repositories) {
+    lines.push('', `**${r.repository ? repositoryLabel(r.repository) : '(no repository)'}**`);
+    for (const p of r.pipelines) {
+      const meta = [p.pipeline.provider, p.pipeline.branch && `on ${p.pipeline.branch}`]
+        .filter(Boolean)
+        .join(' ');
+      lines.push(`- ${p.pipeline.name}${meta ? ` (${meta})` : ''}`);
+      lines.push(`  - Ships: ${p.objects.map((o) => o.name).join(', ') || '—'}`);
+      lines.push(
+        `  - Stages: ${
+          p.stages
+            .map(
+              (st) =>
+                `${st.stage.name}${st.environment ? ` → ${st.environment.name}` : ''}${st.stage.manual ? ' (manual)' : ''}`,
+            )
+            .join(' › ') || '—'
+        }`,
+      );
+    }
+  }
+  if (view.undeployed.length) {
+    lines.push('', `Not deployed anywhere: ${view.undeployed.map((o) => o.name).join(', ')}`);
+  }
+  return lines.join('\n');
+}
+
+export const AGENT_TASKS = {
+  document_codebase: {
+    title: 'Document this codebase',
+    description: 'Map the repository to systems, apps, stores, components and connections.',
+  },
+  update_delivery: {
+    title: 'Map CI/CD and environments',
+    description:
+      'Read CI workflows and deploy config; record pipelines, environments and endpoints.',
+  },
+  review_architecture: {
+    title: 'Review the architecture',
+    description: 'Look for gaps, inconsistencies and risks in the current model.',
+  },
+} as const;
+export type AgentTask = keyof typeof AGENT_TASKS;
+
+const TASK_STEPS: Record<AgentTask, string> = {
+  document_codebase: `Explore the codebase in your workspace and keep the architecture model up to date:
+1. Find the deployable units (services, web apps, workers, functions, CLIs): look at package
+   manifests, Dockerfiles, docker-compose, Kubernetes/Helm, serverless config and entry points.
+   Each one is an **app** inside the system that owns it.
+2. Find data stores and messaging (databases, caches, queues, buckets) and model them as
+   \`type: "store"\` apps.
+3. Find external services the code calls (SDKs, API base URLs, environment variables such as
+   \`STRIPE_KEY\` or \`SENDGRID_API_KEY\`), and model them as \`external: true\` systems.
+4. Identify the people or roles using the system as **actors**.
+5. For larger apps, list the main modules as **components** (only the important ones, 3–10 per app).
+6. Add **connections** for real calls and reads/writes, with the purpose as the description and
+   the protocol as the technology.
+7. Keep existing names when something is already modelled, and do not invent what you cannot see.`,
+  update_delivery: `Map how the code is built, deployed and where it runs:
+1. Read CI/CD config (.github/workflows, .gitlab-ci.yml, azure-pipelines.yml, Jenkinsfile,
+   circleci, Argo CD/Flux manifests, Terraform, Helm values per environment).
+2. For each workflow that builds or deploys, add a **pipeline**: its repository URL, provider,
+   branch, what it \`ships\` (paths of existing apps/stores) and its ordered **stages**. Mark stages
+   that deploy to an environment, and \`manual: true\` for approval gates.
+3. Add **environments** in promotion order (e.g. Development, Staging, Production).
+4. Where config reveals them, add **deployments**: app URLs per environment, and which
+   instance of each external service an environment uses (sandbox vs live endpoints).
+5. Only describe delivery for apps that already exist in the model; add missing apps first.`,
+  review_architecture: `Review the architecture model and report findings (do not change the model unless asked):
+- apps with no connections, or connections without a description or technology
+- external services used by an environment without a recorded endpoint
+- apps that are not deployed anywhere, or deployed by no pipeline
+- inconsistent naming or misplaced objects (e.g. a database modelled as an app)
+- single points of failure and risky dependencies
+Suggest concrete fixes as a sync spec the user can apply.`,
+};
+
+export interface PromptOptions {
+  task: AgentTask;
+  /** 'mcp': the agent has the archlens MCP tools. 'paste': it answers with JSON to paste back. */
+  mode: 'mcp' | 'paste';
+  landscapeName: string;
+  landscapeId?: string;
+  /** Current model as a sync spec (included in paste mode so the agent sees what exists). */
+  currentSpec?: unknown;
+  /** Extra focus from the user, e.g. "only the payments service". */
+  focus?: string;
+  productName?: string;
+}
+
+/** A ready-to-paste prompt for an AI coding agent. */
+export function buildAgentPrompt(o: PromptOptions): string {
+  const product = o.productName ?? 'archlens';
+  const parts: string[] = [];
+  parts.push(
+    `You are helping maintain the architecture model "${o.landscapeName}" in ${product}, a C4 modelling tool.`,
+  );
+  if (o.focus?.trim()) parts.push(`Focus: ${o.focus.trim()}`);
+  parts.push('', TASK_STEPS[o.task]);
+  if (o.mode === 'mcp') {
+    parts.push(
+      '',
+      `Use the ${product} MCP tools:`,
+      `- \`get_landscape_spec\` with landscape "${o.landscapeId ?? o.landscapeName}" to read the current model in sync format`,
+      '- `sync_model` with `dry_run: true` first, check the summary and warnings, then run it again without `dry_run`',
+      '- `describe_landscape` and `get_delivery` for a readable overview; `search_model` to find objects',
+      'The tool descriptions and the `archlens://docs/sync-format` resource explain the format.',
+    );
+    if (o.task === 'review_architecture') {
+      parts.push('Read with the tools, but do not call `sync_model` unless the user agrees.');
+    }
+  } else {
+    parts.push(
+      '',
+      o.task === 'review_architecture'
+        ? 'Answer with your findings, then a JSON sync spec with the fixes you suggest in a ```json block.'
+        : 'Answer with ONLY a JSON sync spec in a single ```json block (no other text). It will be pasted back into the tool, previewed and applied.',
+      '',
+      SYNC_FORMAT_GUIDE,
+    );
+    if (o.currentSpec) {
+      parts.push(
+        '',
+        '## The current model (same format)',
+        'Reuse these names exactly when you refer to existing objects.',
+        '',
+        '```json',
+        JSON.stringify(o.currentSpec, null, 2),
+        '```',
+      );
+    }
+  }
+  return parts.join('\n');
+}
+
+/** Pull a JSON object out of an AI answer (a ```json block, or the first {...} span). */
+export function extractJsonFromAnswer(text: string): unknown {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+  const candidate = (fenced ? fenced[1]! : text).trim();
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start >= 0 && end > start) return JSON.parse(candidate.slice(start, end + 1));
+    throw new Error('No JSON object found in the answer');
+  }
+}
