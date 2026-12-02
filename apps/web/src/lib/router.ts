@@ -45,6 +45,7 @@ export type Route =
   | { name: 'landscapes' }
   | { name: 'landscape'; landscapeId: string }
   | { name: 'diagram'; landscapeId: string; diagramId: string }
+  | { name: 'delivery'; landscapeId: string }
   | { name: 'view'; diagramId: string }
   | { name: 'notFound' };
 
@@ -56,9 +57,14 @@ export function parseRoute(path: string): Route {
   if (parts[0] === 'l' && parts[2] === 'd' && parts.length === 4) {
     return { name: 'diagram', landscapeId: parts[1]!, diagramId: parts[3]! };
   }
+  if (parts[0] === 'l' && parts[2] === 'delivery' && parts.length === 3) {
+    return { name: 'delivery', landscapeId: parts[1]! };
+  }
   if (parts[0] === 'view' && parts.length === 2) return { name: 'view', diagramId: parts[1]! };
   return { name: 'notFound' };
 }
 
 export const diagramPathFor = (landscapeId: string, diagramId: string) =>
   `/l/${landscapeId}/d/${diagramId}`;
+
+export const deliveryPathFor = (landscapeId: string) => `/l/${landscapeId}/delivery`;

@@ -3,6 +3,7 @@ import { parseRoute, usePath, navigate, diagramPathFor } from './lib/router';
 import { client, errorMessage, loadLandscape, toast, useStore } from './store';
 import { Editor } from './pages/Editor';
 import { ViewPage } from './pages/ViewPage';
+import { DeliveryPage } from './pages/DeliveryPage';
 import { LandscapesPage } from './pages/LandscapesPage';
 import { Toasts } from './components/Toasts';
 import { DemoBanner } from './components/DemoBanner';
@@ -42,7 +43,13 @@ function Redirect({ landscapeId }: { landscapeId?: string }) {
   );
 }
 
-function LandscapeGate({ landscapeId, diagramId }: { landscapeId: string; diagramId: string }) {
+function LandscapeGate({
+  landscapeId,
+  children,
+}: {
+  landscapeId: string;
+  children: React.ReactNode;
+}) {
   const snapshot = useStore((s) => s.snapshot);
   const loading = useStore((s) => s.loading);
   const loadError = useStore((s) => s.loadError);
@@ -68,7 +75,7 @@ function LandscapeGate({ landscapeId, diagramId }: { landscapeId: string; diagra
         <Spinner label="Loading landscape…" />
       </Centered>
     );
-  return <Editor landscapeId={landscapeId} diagramId={diagramId} />;
+  return <>{children}</>;
 }
 
 export function App() {
@@ -107,7 +114,18 @@ export function App() {
       page = <LandscapesPage />;
       break;
     case 'diagram':
-      page = <LandscapeGate landscapeId={route.landscapeId} diagramId={route.diagramId} />;
+      page = (
+        <LandscapeGate landscapeId={route.landscapeId}>
+          <Editor landscapeId={route.landscapeId} diagramId={route.diagramId} />
+        </LandscapeGate>
+      );
+      break;
+    case 'delivery':
+      page = (
+        <LandscapeGate landscapeId={route.landscapeId}>
+          <DeliveryPage landscapeId={route.landscapeId} />
+        </LandscapeGate>
+      );
       break;
     case 'view':
       page = <ViewPage diagramId={route.diagramId} />;

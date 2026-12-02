@@ -8,7 +8,7 @@ import { Toolbar } from '../components/Toolbar';
 import { FlowPanel } from '../components/FlowPanel';
 import { AddExistingDialog } from '../components/AddExistingDialog';
 import { ShortcutsHelp } from '../components/ShortcutsHelp';
-import { Breadcrumbs, HeaderBar, Logo, ThemeToggle } from '../components/Header';
+import { Breadcrumbs, HeaderBar, Logo, ThemeToggle, ViewTabs } from '../components/Header';
 import { Button } from '../components/ui';
 import {
   createObjectOnDiagram,
@@ -39,6 +39,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
   const view = useDiagramView(diagramId);
   const rf = useReactFlow();
   const [flowsOpen, setFlowsOpen] = useState(false);
+  useEffect(() => useStore.setState({ lastDiagramId: diagramId }), [diagramId]);
   const diagramFlows = snapshot.flows.filter((f) => f.diagramId === diagramId && f.steps.length);
   const flowPlay = useStore((s) => s.flowPlay);
   const [addExisting, setAddExisting] = useState(false);
@@ -173,6 +174,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
       <HeaderBar>
         <Logo />
         <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
+        <ViewTabs active="diagrams" />
         <button
           type="button"
           className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"

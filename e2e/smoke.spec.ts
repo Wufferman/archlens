@@ -63,6 +63,55 @@ test('white labeling: name, logo, favicon and colour come from branding.json', a
   await shot(page, 'white-label');
 });
 
+test('delivery view shows repositories, pipelines, environments and what they talk to', async ({
+  page,
+}) => {
+  await openHome(page);
+  await page.getByRole('navigation', { name: 'Views' }).getByText('Delivery').click();
+  const prod = page.getByTestId('env-Production');
+  await expect(prod).toBeVisible();
+  await expect(prod.getByTestId('runs-Web App')).toContainText('shop.example.com');
+  await expect(prod.getByTestId('talks-Payment Provider')).toContainText('api.payments.example');
+  await expect(page.getByTestId('env-Staging').getByTestId('talks-Payment Provider')).toContainText(
+    'sandbox.payments.example',
+  );
+  await expect(page.getByTestId('pipeline-Backend CI/CD')).toContainText('Payment Worker');
+  await expect(page.getByTestId('repo-github.com/example/infrastructure')).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1180 });
+  await page.waitForTimeout(300);
+  await shot(page, 'delivery');
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // add an environment and a pipeline that deploys to it
+  await page.getByRole('button', { name: '+ Environment' }).click();
+  await page.getByLabel('Environment name').fill('QA');
+  await page.getByRole('button', { name: 'Add environment' }).click();
+  await expect(page.getByTestId('env-QA')).toBeVisible();
+  await page.getByRole('button', { name: '+ Pipeline' }).first().click();
+  await page.getByLabel('Pipeline name').fill('Nightly');
+  await page.getByLabel('Repository').fill('https://github.com/example/nightly');
+  await page.getByRole('dialog').getByText('Payment Worker').click();
+  await page.getByRole('button', { name: 'Add pipeline' }).click();
+  await expect(page.getByTestId('pipeline-Nightly')).toBeVisible();
+  await expect(page.getByTestId('env-QA').getByTestId('runs-Payment Worker')).toBeVisible();
+
+  // deployment details for an external service in one environment
+  await page.getByTestId('env-QA').getByTestId('talks-Payment Provider').click();
+  await page.getByLabel('URL').fill('https://qa.payments.example');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('env-QA').getByTestId('talks-Payment Provider')).toContainText(
+    'qa.payments.example',
+  );
+  await page.reload();
+  await expect(page.getByTestId('env-QA').getByTestId('talks-Payment Provider')).toContainText(
+    'qa.payments.example',
+    { timeout: 20_000 },
+  );
+  // back to the diagrams
+  await page.getByRole('navigation', { name: 'Views' }).getByText('Diagrams').click();
+  await expect(node(page, 'Webshop')).toBeVisible();
+});
+
 test('drills down from context to apps to components', async ({ page }) => {
   await openHome(page);
   await zoomInto(page, 'Webshop');

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { diagramPath, diagramTitle, indexById, type Diagram } from '@archlens/model';
 import { setTheme, useStore } from '../store';
-import { href, navigate } from '../lib/router';
+import { deliveryPathFor, diagramPathFor, href, navigate } from '../lib/router';
 import { branding } from '../lib/branding';
 
 export function BrandMark({ size = 22 }: { size?: number }) {
@@ -114,5 +114,45 @@ export function HeaderBar({ children }: { children: ReactNode }) {
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900">
       {children}
     </header>
+  );
+}
+
+/** Switch between the C4 diagrams and the delivery (CI/CD) view of a landscape. */
+export function ViewTabs({ active }: { active: 'diagrams' | 'delivery' }) {
+  const snapshot = useStore((s) => s.snapshot);
+  const lastDiagram = useStore((s) => s.lastDiagramId);
+  if (!snapshot) return null;
+  const L = snapshot.landscape.id;
+  const root = snapshot.diagrams.find((d) => d.level === 'context');
+  const diagramId =
+    lastDiagram && snapshot.diagrams.some((d) => d.id === lastDiagram) ? lastDiagram : root?.id;
+  const tabs = [
+    { key: 'diagrams', label: 'Diagrams', path: diagramId ? diagramPathFor(L, diagramId) : null },
+    { key: 'delivery', label: 'Delivery', path: deliveryPathFor(L) },
+  ] as const;
+  return (
+    <nav
+      className="flex shrink-0 rounded-lg bg-slate-100 p-0.5 text-sm dark:bg-slate-800"
+      aria-label="Views"
+    >
+      {tabs.map((t) => (
+        <a
+          key={t.key}
+          href={t.path ? href(t.path) : undefined}
+          aria-current={active === t.key ? 'page' : undefined}
+          onClick={(e) => {
+            e.preventDefault();
+            if (t.path) navigate(t.path);
+          }}
+          className={`rounded-md px-2.5 py-0.5 font-medium transition ${
+            active === t.key
+              ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white'
+              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          {t.label}
+        </a>
+      ))}
+    </nav>
   );
 }

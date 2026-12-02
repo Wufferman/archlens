@@ -60,3 +60,16 @@ Format: date — decision — why — alternative considered.
   rebuild is needed. The C4 type colours (actor, system, app, store, component) stay fixed, because
   they encode meaning rather than brand. Alternative: build-time theming only. Rejected, because
   Docker users would need to rebuild images to rebrand.
+- **2026-12-02 — Delivery view (requested: CI/CD, repositories, environments, what each
+  environment talks to).** Three small entities instead of a pipeline DSL: `environments`
+  (ordered), `pipelines` (repository, branch, CI/CD system, the objects they ship, and ordered
+  stages that may target an environment) and optional `deployments` (per object and environment:
+  URL, version, notes; on an external system this records which instance the environment uses).
+  Everything else is derived by `computeDeliveryView`. "Runs" means a pipeline stage targets the
+  environment or a deployment record exists. "Talks to" follows model connections from what runs
+  there (and from its parts and containing system), and connections to actors become "Used by".
+  So you maintain one fact once: add an app to a pipeline and it shows up in every environment
+  the pipeline deploys to, and the dependencies follow the C4 model. Delivery data is stored in
+  new tables/collections (migration `0002_delivery`, Mongo v2, IndexedDB v2). Export format v2 is
+  imported from v1 by adding empty lists. Delivery edits are not on the undo stack (it is scoped to
+  diagram editing), but deleting objects with undo restores their pipeline membership.
