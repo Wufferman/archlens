@@ -51,6 +51,12 @@ import {
   type Environment,
   type Pipeline,
   type PipelineStageInput,
+  planSync,
+  toSyncSpec,
+  type SyncSpec,
+  SyncOptionsSchema,
+  type SyncPlan,
+  type SyncRef,
   type Connection,
   type DeletionPlan,
   type Diagram,
@@ -105,6 +111,11 @@ class Ctx {
   async snapshot(landscapeId: string): Promise<LandscapeSnapshot> {
     if (!this.cached) this.cached = await loadSnapshot(this.tx, landscapeId);
     return this.cached;
+  }
+
+  /** Forget the cached snapshot (after writes that later steps must see). */
+  invalidate() {
+    this.cached = undefined;
   }
 
   private record<K extends EntityName>(name: K, rows: EntityMap[K][]) {
@@ -221,6 +232,217 @@ function newChildDiagram(o: ModelObject): Diagram | null {
   };
 }
 
+const AUTO_GAP = 80;
+const AUTO_PER_ROW = 4;
+
+/** Place a newly created object on a diagram below what is already there. */
+function autoPlacement(
+  s: LandscapeSnapshot,
+  added: DiagramObject[],
+  diagram: Diagram,
+  object: ModelObject,
+): DiagramObject {
+  const size = DEFAULT_NODE_SIZE[object.type];
+  const existing = s.diagramObjects.filter((p) => p.diagramId === diagram.id);
+  const fresh = added.filter((p) => p.diagramId === diagram.id);
+  const left = existing.length ? Math.min(...existing.map((p) => p.x)) : 0;
+  const top = existing.length ? Math.max(...existing.map((p) => p.y + p.h)) + 140 : 0;
+  const col = fresh.length % AUTO_PER_ROW;
+  const row = Math.floor(fresh.length / AUTO_PER_ROW);
+  return {
+    id: uuidv7(),
+    landscapeId: object.landscapeId,
+    diagramId: diagram.id,
+    objectId: object.id,
+    x: left + col * (size.w + AUTO_GAP),
+    y: top + row * (size.h + AUTO_GAP),
+    w: size.w,
+    h: size.h,
+  };
+}
+
+async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
+  const keys = new Map<string, string>();
+  const idOf = (ref: SyncRef) => {
+    const id = 'id' in ref ? ref.id : keys.get(ref.key);
+    if (!id) throw new ModelError('VALIDATION', `Sync reference ${JSON.stringify(ref)} unresolved`);
+    return id;
+  };
+  const now = nowIso();
+  const base = await ctx.snapshot(landscapeId);
+  const diagrams = [...base.diagrams];
+  const placed: DiagramObject[] = [];
+  const objects = indexById(base.objects);
+
+  for (const op of plan.operations) {
+    switch (op.op) {
+      case 'createObject': {
+        const parentId = op.parent ? idOf(op.parent) : null;
+        const parent = parentId ? objects.get(parentId) : null;
+        assertValidParent(op.type, parent);
+        const object: ModelObject = {
+          id: uuidv7(),
+          landscapeId,
+          type: op.type,
+          name: op.name,
+          description: op.fields.description ?? '',
+          technologies: op.fields.technologies ?? [],
+          parentId,
+          external: op.fields.external ?? false,
+          links: op.fields.links ?? [],
+          tags: op.fields.tags ?? [],
+          createdAt: now,
+          updatedAt: now,
+        };
+        await ctx.insert('objects', [object]);
+        objects.set(object.id, object);
+        keys.set(op.key, object.id);
+        const child = newChildDiagram(object);
+        if (child) {
+          await ctx.insert('diagrams', [child]);
+          diagrams.push(child);
+        }
+        const host = diagrams.find((d) =>
+          parentId ? d.scopeObjectId === parentId : d.level === 'context',
+        );
+        if (host) {
+          const placement = autoPlacement(base, placed, host, object);
+          await ctx.insert('diagramObjects', [placement]);
+          placed.push(placement);
+        }
+        break;
+      }
+      case 'updateObject': {
+        const current = objects.get(op.id);
+        if (!current) throw notFound('Object', op.id);
+        const next = { ...current, ...op.patch, updatedAt: now };
+        await ctx.update('objects', next);
+        objects.set(next.id, next);
+        break;
+      }
+      case 'deleteObject': {
+        ctx.invalidate();
+        const plan = planObjectDeletion(await ctx.snapshot(landscapeId), op.id);
+        await ctx.applyPlan(plan);
+        for (const id of plan.objectIds) objects.delete(id);
+        ctx.invalidate();
+        break;
+      }
+      case 'createConnection': {
+        const originId = idOf(op.from);
+        const targetId = idOf(op.to);
+        assertValidConnection(originId, targetId, objects, landscapeId);
+        await ctx.insert('connections', [
+          {
+            id: uuidv7(),
+            landscapeId,
+            originId,
+            targetId,
+            ...op.fields,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]);
+        break;
+      }
+      case 'updateConnection': {
+        const current = await ctx.tx.connections.get(op.id);
+        if (!current) throw notFound('Connection', op.id);
+        await ctx.update('connections', { ...current, ...op.patch, updatedAt: now });
+        break;
+      }
+      case 'deleteConnection': {
+        ctx.invalidate();
+        await ctx.applyPlan(planConnectionDeletion(await ctx.snapshot(landscapeId), op.id));
+        ctx.invalidate();
+        break;
+      }
+      case 'createEnvironment': {
+        const envs = await ctx.tx.environments.list(landscapeId);
+        const env: Environment = {
+          id: uuidv7(),
+          landscapeId,
+          name: op.name,
+          description: op.description,
+          position: envs.reduce((m, e) => Math.max(m, e.position + 1), 0),
+          createdAt: now,
+          updatedAt: now,
+        };
+        await ctx.insert('environments', [env]);
+        keys.set(op.key, env.id);
+        break;
+      }
+      case 'updateEnvironment': {
+        const current = await ctx.tx.environments.get(op.id);
+        if (!current) throw notFound('Environment', op.id);
+        await ctx.update('environments', { ...current, ...op.patch, updatedAt: now });
+        break;
+      }
+      case 'upsertPipeline': {
+        const current = op.id ? await ctx.tx.pipelines.get(op.id) : undefined;
+        const f = op.fields;
+        const stages = f.stages?.map((st) => ({
+          id: uuidv7(),
+          name: st.name,
+          environmentId: st.environment ? idOf(st.environment) : null,
+          manual: st.manual,
+        }));
+        const objectIds = f.ships ? [...new Set(f.ships.map(idOf))] : undefined;
+        if (current) {
+          await ctx.update('pipelines', {
+            ...current,
+            ...(f.description !== undefined ? { description: f.description } : {}),
+            ...(f.repository !== undefined ? { repository: f.repository } : {}),
+            ...(f.branch !== undefined ? { branch: f.branch } : {}),
+            ...(f.provider !== undefined ? { provider: f.provider } : {}),
+            ...(objectIds ? { objectIds } : {}),
+            ...(stages ? { stages } : {}),
+            updatedAt: now,
+          });
+        } else {
+          await ctx.insert('pipelines', [
+            {
+              id: uuidv7(),
+              landscapeId,
+              name: op.name,
+              description: f.description ?? '',
+              repository: f.repository ?? '',
+              branch: f.branch ?? '',
+              provider: f.provider ?? '',
+              objectIds: objectIds ?? [],
+              stages: stages ?? [],
+              createdAt: now,
+              updatedAt: now,
+            },
+          ]);
+        }
+        break;
+      }
+      case 'upsertDeployment': {
+        const current = op.id ? await ctx.tx.deployments.get(op.id) : undefined;
+        if (current) {
+          await ctx.update('deployments', { ...current, ...op.fields, updatedAt: now });
+        } else {
+          await ctx.insert('deployments', [
+            {
+              id: uuidv7(),
+              landscapeId,
+              environmentId: idOf(op.environment),
+              objectId: idOf(op.object),
+              url: op.fields.url ?? '',
+              version: op.fields.version ?? '',
+              notes: op.fields.notes ?? '',
+              createdAt: now,
+              updatedAt: now,
+            },
+          ]);
+        }
+        break;
+      }
+    }
+  }
+}
+
 export interface ServiceOptions {
   log?: (msg: string) => void;
 }
@@ -317,6 +539,11 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         return { id };
       }),
 
+    /** The landscape in the declarative sync format (what an AI agent reads and writes back). */
+    async spec(id: string): Promise<SyncSpec> {
+      return toSyncSpec(await landscapes.snapshot(id));
+    },
+
     async export(id: string): Promise<ExportDocument> {
       return toExportDocument(await landscapes.snapshot(id));
     },
@@ -377,6 +604,20 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         for (const p of updatedPipelines) await ctx.update('pipelines', p);
         await ctx.insert('deployments', r.deployments ?? []);
         return { restored: all.length };
+      }),
+
+    /**
+     * Declarative, idempotent sync (see `planSync` in @archlens/model): make the landscape match
+     * a spec describing actors, systems/apps/components, connections and delivery. With `dryRun`,
+     * only returns the plan. New objects are placed on the diagram of their parent.
+     */
+    sync: (landscapeId: string, spec: unknown, options: unknown = {}) =>
+      mutate(async (ctx): Promise<{ plan: SyncPlan; applied: boolean }> => {
+        const opts = validate(SyncOptionsSchema, options ?? {});
+        const plan = planSync(await ctx.snapshot(landscapeId), spec, { prune: opts.prune });
+        if (opts.dryRun || !plan.operations.length) return { plan, applied: false };
+        await applySyncPlan(ctx, landscapeId, plan);
+        return { plan, applied: true };
       }),
 
     /** Create the demo landscape (used for first start and demo mode). */

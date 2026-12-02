@@ -158,6 +158,18 @@ export function buildApp(
   );
   app.delete<{ Params: Params }>('/api/flows/:id', (req) => svc.flows.delete(req.params.id));
 
+  // Declarative sync (used by the MCP server and the AI prompt helper)
+  app.get<{ Params: Params }>('/api/landscapes/:id/spec', (req) =>
+    svc.landscapes.spec(req.params.id),
+  );
+  app.post<{ Params: Params; Body: { spec?: unknown; prune?: unknown; dryRun?: unknown } }>(
+    '/api/landscapes/:id/sync',
+    (req) => {
+      const { spec, ...options } = req.body ?? {};
+      return svc.landscapes.sync(req.params.id, spec, options);
+    },
+  );
+
   // Delivery: environments, pipelines, deployment details and the derived view
   app.get<{ Params: Params }>('/api/landscapes/:id/delivery', (req) =>
     svc.delivery.view(req.params.id),

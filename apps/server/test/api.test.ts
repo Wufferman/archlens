@@ -133,6 +133,25 @@ describe('REST API', () => {
     expect((await call('DELETE', `/api/pipelines/${pipe.body.data.id}`)).status).toBe(200);
   });
 
+  it('syncs a declarative spec and returns the model as a spec', async () => {
+    const created = await call('POST', '/api/landscapes', { name: 'Synced' });
+    const L = created.body.data.landscape.id;
+    const spec = {
+      systems: [{ name: 'Shop', apps: [{ name: 'API' }, { name: 'DB', type: 'store' }] }],
+      connections: [{ from: 'Shop/API', to: 'Shop/DB', technology: 'SQL' }],
+    };
+    const dry = await call('POST', `/api/landscapes/${L}/sync`, { spec, dryRun: true });
+    expect(dry.body.data.applied).toBe(false);
+    expect(dry.body.data.plan.summary).toHaveLength(4);
+    const real = await call('POST', `/api/landscapes/${L}/sync`, { spec });
+    expect(real.body.data.applied).toBe(true);
+    expect(real.body.changes.upsert.objects).toHaveLength(3);
+    const back = await call('GET', `/api/landscapes/${L}/spec`);
+    expect(back.body.systems[0].apps.map((a: { name: string }) => a.name)).toEqual(['API', 'DB']);
+    const bad = await call('POST', `/api/landscapes/${L}/sync`, { spec: { nope: 1 } });
+    expect(bad.status).toBe(400);
+  });
+
   it('maps domain errors to HTTP status codes', async () => {
     const created = await call('POST', '/api/landscapes', { name: 'Errors' });
     const L = created.body.data.landscape.id;

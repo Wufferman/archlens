@@ -51,6 +51,9 @@ export class HttpClient implements DataClient {
         doc,
       ),
     restore: (id, records) => this.post(`/landscapes/${id}/restore`, records),
+    spec: (id) => this.get(`/landscapes/${id}/spec`),
+    sync: (id, spec, options = {}) =>
+      this.post(`/landscapes/${id}/sync`, { ...(options as object), spec }),
   };
 
   objects: DataClient['objects'] = {
