@@ -39,6 +39,10 @@ export class IndexedDbRepository extends MemoryRepository {
         upgrade(database, oldVersion) {
           for (let v = oldVersion + 1; v <= IDB_VERSION; v++) IDB_UPGRADES[v]?.(database);
         },
+        // Another tab (or "Reset demo") wants to upgrade or delete the database: let it.
+        blocking() {
+          db.close();
+        },
       });
     } catch (err) {
       if ((err as Error).name === 'VersionError') {

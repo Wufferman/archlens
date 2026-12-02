@@ -1,0 +1,112 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LocalClient } from '../src/data/local';
+import { HttpClient } from '../src/data/http';
+import { buildApp } from '../../server/src/app';
+import { connectWithRetry, prepareDatabase } from '@archlens/storage/node';
+
+let n = 0;
+const dbName = () => `test-demo-${process.pid}-${n++}`;
+
+describe('LocalClient (demo mode)', () => {
+  it('seeds the webshop demo on first open', async () => {
+    const c = await LocalClient.open(dbName());
+    const list = await c.landscapes.list();
+    expect(list.map((l) => l.name)).toEqual(['Webshop']);
+    expect((await c.info()).driver).toBe('indexeddb');
+  });
+
+  it('keeps edits across a reload and resets to the seed', async () => {
+    const name = dbName();
+    let c = await LocalClient.open(name);
+    const [l] = await c.landscapes.list();
+    const s = await c.landscapes.snapshot(l!.id);
+    const customer = s.objects.find((o) => o.name === 'Customer')!;
+    await c.objects.update(customer.id, { name: 'Shopper' });
+    c = await LocalClient.open(name); // simulates a page reload
+    const again = await c.landscapes.snapshot(l!.id);
+    expect(again.objects.find((o) => o.id === customer.id)!.name).toBe('Shopper');
+    expect(await c.landscapes.list()).toHaveLength(1); // not seeded twice
+    await c.resetDemo(name);
+    const [fresh] = await c.landscapes.list();
+    const reset = await c.landscapes.snapshot(fresh!.id);
+    expect(reset.objects.some((o) => o.name === 'Customer')).toBe(true);
+    expect(reset.objects.some((o) => o.name === 'Shopper')).toBe(false);
+  });
+
+  it('returns plain JSON values like the HTTP client (no shared references)', async () => {
+    const c = await LocalClient.open(dbName());
+    const [l] = await c.landscapes.list();
+    const a = await c.landscapes.snapshot(l!.id);
+    a.objects[0]!.name = 'mutated';
+    const b = await c.landscapes.snapshot(l!.id);
+    expect(b.objects[0]!.name).not.toBe('mutated');
+  });
+
+  it('exposes exactly the same API surface as HttpClient', async () => {
+    const local = await LocalClient.open(dbName());
+    const http = new HttpClient('/api');
+    for (const group of [
+      'landscapes',
+      'objects',
+      'connections',
+      'diagrams',
+      'placements',
+      'flows',
+    ] as const) {
+      expect(Object.keys(local[group]).sort()).toEqual(Object.keys(http[group]).sort());
+    }
+  });
+});
+
+describe('demo ↔ self-hosted portability', () => {
+  async function server() {
+    const dir = mkdtempSync(join(tmpdir(), 'archlens-web-'));
+    const repo = await connectWithRetry({
+      driver: 'sqlite',
+      sqlitePath: join(dir, 'a.db'),
+      autoMigrate: true,
+      connectTimeoutMs: 5000,
+    });
+    await prepareDatabase(repo, { autoMigrate: true, backupDir: dir });
+    return buildApp(repo).app;
+  }
+
+  it('a demo-mode export imports into a self-hosted server', async () => {
+    const c = await LocalClient.open(dbName());
+    const [l] = await c.landscapes.list();
+    const doc = await c.landscapes.export(l!.id);
+    const app = await server();
+    const r = await app.inject({ method: 'POST', url: '/api/landscapes/import', payload: doc });
+    expect(r.statusCode).toBe(201);
+    const snap = await app.inject({
+      method: 'GET',
+      url: `/api/landscapes/${r.json().data.id}/snapshot`,
+    });
+    expect(snap.json().objects).toHaveLength(doc.objects.length);
+  });
+
+  it('a self-hosted export imports into demo mode', async () => {
+    const app = await server();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/landscapes',
+      payload: { name: 'From server' },
+    });
+    const id = created.json().data.landscape.id;
+    const ctx = created.json().data.rootDiagram.id;
+    await app.inject({
+      method: 'POST',
+      url: `/api/landscapes/${id}/objects`,
+      payload: { type: 'system', name: 'Billing', placement: { diagramId: ctx, x: 0, y: 0 } },
+    });
+    const doc = (await app.inject({ method: 'GET', url: `/api/landscapes/${id}/export` })).json();
+    const c = await LocalClient.open(dbName());
+    const imported = await c.landscapes.import(doc);
+    const s = await c.landscapes.snapshot(imported.data.id);
+    expect(s.objects.map((o) => o.name)).toEqual(['Billing']);
+  });
+});

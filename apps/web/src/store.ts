@@ -1,0 +1,189 @@
+import { create } from 'zustand';
+import { applyChanges, removedRecords, type ChangeSet, type MutationResult } from '@archlens/core';
+import { isModelError, type LandscapeSnapshot } from '@archlens/model';
+import type { DataClient } from './data/client';
+
+export type Selection =
+  | { kind: 'object'; id: string }
+  | { kind: 'connection'; id: string }
+  | { kind: 'lifted'; edgeId: string; connectionIds: string[] }
+  | null;
+
+interface UndoEntry {
+  label: string;
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
+}
+
+export interface Toast {
+  id: number;
+  kind: 'error' | 'info';
+  text: string;
+}
+
+interface State {
+  client: DataClient | null;
+  snapshot: LandscapeSnapshot | null;
+  loading: boolean;
+  loadError: string | null;
+  selection: Selection;
+  undoStack: UndoEntry[];
+  redoStack: UndoEntry[];
+  busy: boolean;
+  toasts: Toast[];
+  flowPlay: { flowId: string; step: number } | null;
+  editingObjectId: string | null;
+  theme: 'light' | 'dark';
+}
+
+export const useStore = create<State>(() => ({
+  client: null,
+  snapshot: null,
+  loading: false,
+  loadError: null,
+  selection: null,
+  undoStack: [],
+  redoStack: [],
+  busy: false,
+  toasts: [],
+  flowPlay: null,
+  editingObjectId: null,
+  theme: initialTheme(),
+}));
+
+function initialTheme(): 'light' | 'dark' {
+  try {
+    const saved = localStorage.getItem('archlens-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    /* storage unavailable */
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+export function setTheme(theme: 'light' | 'dark') {
+  useStore.setState({ theme });
+  try {
+    localStorage.setItem('archlens-theme', theme);
+  } catch {
+    /* ignore */
+  }
+}
+
+let toastId = 0;
+export function toast(text: string, kind: Toast['kind'] = 'info') {
+  const t = { id: ++toastId, kind, text };
+  useStore.setState((s) => ({ toasts: [...s.toasts, t] }));
+  setTimeout(
+    () => useStore.setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== t.id) })),
+    4500,
+  );
+}
+
+export function errorMessage(e: unknown): string {
+  if (isModelError(e)) return e.message;
+  return (e as Error)?.message ?? String(e);
+}
+
+export const client = (): DataClient => {
+  const c = useStore.getState().client;
+  if (!c) throw new Error('Data client not initialised');
+  return c;
+};
+
+export async function loadLandscape(landscapeId: string, opts: { quiet?: boolean } = {}) {
+  const current = useStore.getState().snapshot;
+  const switching = current?.landscape.id !== landscapeId;
+  if (!opts.quiet) useStore.setState({ loading: true, loadError: null });
+  try {
+    const snapshot = await client().landscapes.snapshot(landscapeId);
+    useStore.setState({
+      snapshot,
+      loading: false,
+      ...(switching ? { undoStack: [], redoStack: [], selection: null, flowPlay: null } : {}),
+    });
+  } catch (e) {
+    useStore.setState({ loading: false, loadError: errorMessage(e) });
+  }
+}
+
+export function applyChangeSet(changes: ChangeSet) {
+  const s = useStore.getState().snapshot;
+  if (!s) return;
+  useStore.setState({ snapshot: applyChanges(s, changes) });
+}
+
+/** Run a mutation, apply its change set and report errors as toasts. */
+export async function mutate<T>(
+  fn: () => Promise<MutationResult<T>>,
+): Promise<MutationResult<T> | null> {
+  try {
+    const r = await fn();
+    applyChangeSet(r.changes);
+    return r;
+  } catch (e) {
+    toast(errorMessage(e), 'error');
+    const id = useStore.getState().snapshot?.landscape.id;
+    if (id) await loadLandscape(id, { quiet: true }); // resync after a failed write
+    return null;
+  }
+}
+
+/**
+ * Perform an undoable action. `run` does the change and returns how to undo/redo it, or null if it
+ * failed (nothing is pushed then).
+ */
+export async function perform(
+  label: string,
+  run: () => Promise<{ undo: () => Promise<unknown>; redo: () => Promise<unknown> } | null>,
+) {
+  const entry = await run();
+  if (!entry) return;
+  useStore.setState((s) => ({
+    undoStack: [
+      ...s.undoStack.slice(-99),
+      {
+        label,
+        undo: async () => void (await entry.undo()),
+        redo: async () => void (await entry.redo()),
+      },
+    ],
+    redoStack: [],
+  }));
+}
+
+export async function undo() {
+  const { undoStack, busy } = useStore.getState();
+  const entry = undoStack[undoStack.length - 1];
+  if (!entry || busy) return;
+  useStore.setState({ busy: true, undoStack: undoStack.slice(0, -1) });
+  try {
+    await entry.undo();
+    useStore.setState((s) => ({ redoStack: [...s.redoStack, entry] }));
+    toast(`Undid: ${entry.label}`);
+  } finally {
+    useStore.setState({ busy: false });
+  }
+}
+
+export async function redo() {
+  const { redoStack, busy } = useStore.getState();
+  const entry = redoStack[redoStack.length - 1];
+  if (!entry || busy) return;
+  useStore.setState({ busy: true, redoStack: redoStack.slice(0, -1) });
+  try {
+    await entry.redo();
+    useStore.setState((s) => ({ undoStack: [...s.undoStack, entry] }));
+    toast(`Redid: ${entry.label}`);
+  } finally {
+    useStore.setState({ busy: false });
+  }
+}
+
+/** Records (as they were before `changes`) needed to undo a model deletion via `restore`. */
+export function restorePayload(before: LandscapeSnapshot, changes: ChangeSet) {
+  const removed = removedRecords(before, changes);
+  const updatedFlowIds = new Set((changes.upsert.flows ?? []).map((f) => f.id));
+  const flowsBefore = before.flows.filter((f) => updatedFlowIds.has(f.id));
+  return { ...removed, flows: [...(removed.flows ?? []), ...flowsBefore] };
+}

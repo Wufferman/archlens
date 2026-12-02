@@ -1,0 +1,298 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
+import { childDiagramOf, diagramPath, type ObjectType } from '@archlens/model';
+import { Canvas, useDiagramView } from '../canvas/Canvas';
+import { SidePanel } from '../components/SidePanel';
+import { ModelTree } from '../components/ModelTree';
+import { Toolbar } from '../components/Toolbar';
+import { FlowPanel } from '../components/FlowPanel';
+import { AddExistingDialog } from '../components/AddExistingDialog';
+import { ShortcutsHelp } from '../components/ShortcutsHelp';
+import { Breadcrumbs, HeaderBar, Logo, ThemeToggle } from '../components/Header';
+import { Button } from '../components/ui';
+import {
+  createObjectOnDiagram,
+  deleteConnectionFromModel,
+  deleteObjectFromModel,
+  movePlacements,
+  removeFromDiagram,
+  setConnectionHidden,
+} from '../actions';
+import { errorMessage, redo, toast, undo, useStore } from '../store';
+import { diagramPathFor, href, navigate } from '../lib/router';
+import { autoLayout } from '../lib/layout';
+import { exportDiagramImage } from '../lib/export-image';
+import { safeFileName } from '../lib/download';
+import { TYPE_LABELS } from '../lib/c4';
+import { exportLandscapeJson, importLandscapeJson } from './landscapeIO';
+
+function isTyping(e: KeyboardEvent) {
+  const t = e.target as HTMLElement | null;
+  return !!t?.closest('input, textarea, select, [contenteditable=true]');
+}
+
+function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramId: string }) {
+  const snapshot = useStore((s) => s.snapshot)!;
+  const undoStack = useStore((s) => s.undoStack);
+  const redoStack = useStore((s) => s.redoStack);
+  const theme = useStore((s) => s.theme);
+  const view = useDiagramView(diagramId);
+  const rf = useReactFlow();
+  const [flowsOpen, setFlowsOpen] = useState(false);
+  const diagramFlows = snapshot.flows.filter((f) => f.diagramId === diagramId && f.steps.length);
+  const flowPlay = useStore((s) => s.flowPlay);
+  const [addExisting, setAddExisting] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [treeOpen, setTreeOpen] = useState(() => window.innerWidth > 900);
+
+  const openDiagram = useCallback(
+    (id: string) => {
+      useStore.setState({ selection: null, flowPlay: null, editingObjectId: null });
+      navigate(diagramPathFor(landscapeId, id));
+    },
+    [landscapeId],
+  );
+
+  const center = () => {
+    const el = document.querySelector('[data-testid=canvas]')?.getBoundingClientRect();
+    const p = rf.screenToFlowPosition({
+      x: (el?.left ?? 0) + (el?.width ?? 800) / 2,
+      y: (el?.top ?? 0) + (el?.height ?? 600) / 2,
+    });
+    return { x: Math.round(p.x - 110), y: Math.round(p.y - 65) };
+  };
+
+  const addType = (type: ObjectType) => {
+    const c = center();
+    const n = view?.nodes.length ?? 0;
+    void createObjectOnDiagram(
+      type,
+      `New ${TYPE_LABELS[type]}`,
+      diagramId,
+      c.x + (n % 5) * 24,
+      c.y + (n % 5) * 24,
+    );
+  };
+
+  const layout = async () => {
+    if (!view?.nodes.length) return;
+    try {
+      const moves = await autoLayout(view);
+      await movePlacements(diagramId, moves);
+      setTimeout(() => rf.fitView({ padding: 0.18, duration: 400, maxZoom: 1.1 }), 60);
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
+  };
+
+  const exportImage = async (format: 'svg' | 'png') => {
+    try {
+      const nodes = rf.getNodes().filter((n) => n.type === 'object' || n.type === 'boundary');
+      const title = view?.scope?.name ?? `${snapshot.landscape.name}-context`;
+      await exportDiagramImage(nodes, format, safeFileName(title), theme === 'dark');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
+  };
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const sel = useStore.getState().selection;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        void (e.shiftKey ? redo() : undo());
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        void redo();
+        return;
+      }
+      if (mod) return;
+      if (e.key === '?') setHelp(true);
+      else if (e.key === 'Escape') useStore.setState({ selection: null, editingObjectId: null });
+      else if (e.key === 'a' || e.key === 'A') setAddExisting(true);
+      else if (e.key === 'l' || e.key === 'L') void layout();
+      else if (e.key === 'f' || e.key === 'F') setFlowsOpen((v) => !v);
+      else if ((e.key === 'z' || e.key === 'Z' || e.key === 'Enter') && sel?.kind === 'object') {
+        const d = childDiagramOf(sel.id, snapshot.diagrams);
+        if (d) openDiagram(d.id);
+      } else if (e.key === 'F2' && sel?.kind === 'object') {
+        useStore.setState({ editingObjectId: sel.id });
+      } else if (e.key === 'Delete' || (e.key === 'Backspace' && sel)) {
+        e.preventDefault();
+        const selectedNodes = rf.getNodes().filter((n) => n.selected && n.type === 'object');
+        if (e.shiftKey) {
+          if (
+            sel?.kind === 'object' &&
+            window.confirm('Delete the selected object from the model (every diagram)?')
+          )
+            void deleteObjectFromModel(sel.id);
+          if (
+            sel?.kind === 'connection' &&
+            window.confirm('Delete this connection from the model?')
+          )
+            void deleteConnectionFromModel(sel.id);
+          return;
+        }
+        if (selectedNodes.length) {
+          const ids = new Set(selectedNodes.map((n) => n.id));
+          void removeFromDiagram(
+            snapshot.diagramObjects.filter((p) => p.diagramId === diagramId && ids.has(p.objectId)),
+          );
+        } else if (sel?.kind === 'connection') {
+          void setConnectionHidden(diagramId, sel.id, true);
+        }
+      } else if (e.key === 'Backspace') {
+        const trail = view ? diagramPath(view.diagram, snapshot) : [];
+        if (trail.length > 1) openDiagram(trail[trail.length - 2]!.id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  if (!view) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-8 text-center">
+        <div>
+          <div className="text-lg font-semibold">Diagram not found</div>
+          <Button className="mt-3" onClick={() => navigate(`/l/${landscapeId}`)}>
+            Open the context diagram
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <HeaderBar>
+        <Logo />
+        <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
+        <button
+          type="button"
+          className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          aria-label="Toggle model tree"
+          title="Model tree"
+          onClick={() => setTreeOpen((v) => !v)}
+        >
+          ☰
+        </button>
+        <Breadcrumbs diagram={view.diagram} onOpen={openDiagram} />
+        <div className="ml-auto flex items-center gap-1">
+          <Button
+            variant="ghost"
+            onClick={() => exportLandscapeJson(landscapeId)}
+            title="Download the whole landscape as JSON"
+          >
+            Export JSON
+          </Button>
+          <Button
+            variant="ghost"
+            className="hidden sm:inline-flex"
+            onClick={importLandscapeJson}
+            title="Import a landscape JSON file"
+          >
+            Import
+          </Button>
+          <Button
+            variant="ghost"
+            className="hidden sm:inline-flex"
+            title="Copy a read-only link to this diagram"
+            onClick={async () => {
+              const url = new URL(href(`/view/${diagramId}`), window.location.href).toString();
+              try {
+                await navigator.clipboard.writeText(url);
+                toast('Read-only link copied');
+              } catch {
+                window.prompt('Read-only link', url);
+              }
+            }}
+          >
+            Share
+          </Button>
+          <button
+            type="button"
+            className="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Keyboard shortcuts"
+            onClick={() => setHelp(true)}
+          >
+            ?
+          </button>
+          <ThemeToggle />
+        </div>
+      </HeaderBar>
+      <div className="flex min-h-0 flex-1">
+        {treeOpen && (
+          <aside
+            className="w-64 shrink-0 border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+            aria-label="Model"
+          >
+            <ModelTree diagramId={diagramId} />
+          </aside>
+        )}
+        <main className="relative min-w-0 flex-1 bg-[var(--canvas-bg)]">
+          <div key={diagramId} className="h-full w-full animate-[zoomin_260ms_ease-out]">
+            <Canvas diagramId={diagramId} onZoomInto={openDiagram} />
+          </div>
+          <Toolbar
+            level={view.diagram.level}
+            onAdd={addType}
+            onAddExisting={() => setAddExisting(true)}
+            onLayout={layout}
+            onExport={exportImage}
+            onToggleFlows={() => setFlowsOpen((v) => !v)}
+            flowsOpen={flowsOpen}
+            onUndo={undo}
+            onRedo={redo}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
+          />
+          {!flowsOpen && !flowPlay && diagramFlows[0] && (
+            <button
+              type="button"
+              data-testid="play-flow-pill"
+              className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-indigo-200 bg-white px-4 py-2 text-sm font-medium text-indigo-700 shadow-md transition hover:shadow-lg dark:border-indigo-900 dark:bg-slate-900 dark:text-indigo-200"
+              onClick={() => {
+                setFlowsOpen(true);
+                useStore.setState({
+                  flowPlay: { flowId: diagramFlows[0]!.id, step: 0 },
+                  selection: null,
+                });
+              }}
+            >
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[10px] text-white">
+                ▶
+              </span>
+              Play flow: {diagramFlows[0].name}
+            </button>
+          )}
+          {flowsOpen && (
+            <FlowPanel view={view} readOnly={false} onClose={() => setFlowsOpen(false)} />
+          )}
+          <SidePanel diagram={view.diagram} readOnly={false} onOpenDiagram={openDiagram} />
+        </main>
+      </div>
+      {addExisting && (
+        <AddExistingDialog
+          diagram={view.diagram}
+          at={center()}
+          onClose={() => setAddExisting(false)}
+        />
+      )}
+      {help && <ShortcutsHelp onClose={() => setHelp(false)} />}
+    </>
+  );
+}
+
+export function Editor(props: { landscapeId: string; diagramId: string }) {
+  return (
+    <ReactFlowProvider>
+      <EditorInner {...props} />
+    </ReactFlowProvider>
+  );
+}

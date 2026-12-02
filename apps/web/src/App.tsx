@@ -1,0 +1,145 @@
+import { useEffect } from 'react';
+import { parseRoute, usePath, navigate, diagramPathFor } from './lib/router';
+import { client, errorMessage, loadLandscape, toast, useStore } from './store';
+import { Editor } from './pages/Editor';
+import { ViewPage } from './pages/ViewPage';
+import { LandscapesPage } from './pages/LandscapesPage';
+import { Toasts } from './components/Toasts';
+import { DemoBanner } from './components/DemoBanner';
+import { Button, Spinner } from './components/ui';
+import { exportLandscapeJson, importLandscapeJson } from './pages/landscapeIO';
+import type { LocalDataClient } from './data/client';
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-1 items-center justify-center p-8">{children}</div>;
+}
+
+/** `/` → the first landscape; `/l/:id` → its context diagram. */
+function Redirect({ landscapeId }: { landscapeId?: string }) {
+  useEffect(() => {
+    (async () => {
+      try {
+        let id = landscapeId;
+        if (!id) {
+          const all = await client().landscapes.list();
+          if (!all.length) return navigate('/landscapes', { replace: true });
+          id = all[0]!.id;
+        }
+        const s = await client().landscapes.snapshot(id);
+        useStore.setState({ snapshot: s });
+        const root = s.diagrams.find((d) => d.level === 'context');
+        navigate(root ? diagramPathFor(id, root.id) : '/landscapes', { replace: true });
+      } catch (e) {
+        toast(errorMessage(e), 'error');
+        navigate('/landscapes', { replace: true });
+      }
+    })();
+  }, [landscapeId]);
+  return (
+    <Centered>
+      <Spinner />
+    </Centered>
+  );
+}
+
+function LandscapeGate({ landscapeId, diagramId }: { landscapeId: string; diagramId: string }) {
+  const snapshot = useStore((s) => s.snapshot);
+  const loading = useStore((s) => s.loading);
+  const loadError = useStore((s) => s.loadError);
+  useEffect(() => {
+    if (snapshot?.landscape.id !== landscapeId) void loadLandscape(landscapeId);
+  }, [landscapeId, snapshot?.landscape.id]);
+  if (loadError) {
+    return (
+      <Centered>
+        <div className="text-center">
+          <div className="font-semibold">Could not load this landscape</div>
+          <p className="mt-1 text-sm text-slate-500">{loadError}</p>
+          <Button className="mt-3" onClick={() => navigate('/landscapes')}>
+            All landscapes
+          </Button>
+        </div>
+      </Centered>
+    );
+  }
+  if (loading || snapshot?.landscape.id !== landscapeId)
+    return (
+      <Centered>
+        <Spinner label="Loading landscape…" />
+      </Centered>
+    );
+  return <Editor landscapeId={landscapeId} diagramId={diagramId} />;
+}
+
+export function App() {
+  const path = usePath();
+  const route = parseRoute(path);
+  const theme = useStore((s) => s.theme);
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  const resetDemo = async () => {
+    if (!window.confirm('Reset the demo? Everything you changed in this browser is discarded.'))
+      return;
+    const c = useStore.getState().client as LocalDataClient;
+    await c.resetDemo();
+    useStore.setState({
+      snapshot: null,
+      undoStack: [],
+      redoStack: [],
+      selection: null,
+      flowPlay: null,
+    });
+    toast('Demo reset');
+    navigate('/', { replace: true });
+  };
+
+  let page: React.ReactNode;
+  switch (route.name) {
+    case 'home':
+      page = <Redirect />;
+      break;
+    case 'landscape':
+      page = <Redirect landscapeId={route.landscapeId} />;
+      break;
+    case 'landscapes':
+      page = <LandscapesPage />;
+      break;
+    case 'diagram':
+      page = <LandscapeGate landscapeId={route.landscapeId} diagramId={route.diagramId} />;
+      break;
+    case 'view':
+      page = <ViewPage diagramId={route.diagramId} />;
+      break;
+    default:
+      page = (
+        <Centered>
+          <div className="text-center">
+            <div className="text-lg font-semibold">Page not found</div>
+            <Button className="mt-3" onClick={() => navigate('/')}>
+              Go home
+            </Button>
+          </div>
+        </Centered>
+      );
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      {route.name !== 'view' && (
+        <DemoBanner
+          onReset={resetDemo}
+          onExport={() => {
+            const id = useStore.getState().snapshot?.landscape.id;
+            if (id) void exportLandscapeJson(id);
+            else toast('Open a landscape first');
+          }}
+          onImport={importLandscapeJson}
+        />
+      )}
+      {page}
+      <Toasts />
+    </div>
+  );
+}

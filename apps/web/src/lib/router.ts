@@ -1,0 +1,64 @@
+import { useSyncExternalStore } from 'react';
+
+/**
+ * Minimal router. Demo builds (GitHub Pages) use hash routing so deep links survive reloads on a
+ * static host; self-hosted builds use clean paths (nginx falls back to index.html).
+ */
+export const HASH_ROUTING =
+  import.meta.env.VITE_DEMO_MODE === 'true' || import.meta.env.VITE_ROUTER === 'hash';
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+export function currentPath(): string {
+  if (HASH_ROUTING) return window.location.hash.replace(/^#/, '') || '/';
+  const p = window.location.pathname;
+  return (p.startsWith(BASE) ? p.slice(BASE.length) : p) || '/';
+}
+
+const listeners = new Set<() => void>();
+function emit() {
+  for (const l of listeners) l();
+}
+window.addEventListener('popstate', emit);
+window.addEventListener('hashchange', emit);
+
+export function href(path: string): string {
+  return HASH_ROUTING ? `${BASE}/#${path}` : `${BASE}${path}`;
+}
+
+export function navigate(path: string, opts: { replace?: boolean } = {}) {
+  if (path === currentPath()) return;
+  const url = href(path);
+  if (opts.replace) window.history.replaceState(null, '', url);
+  else window.history.pushState(null, '', url);
+  emit();
+}
+
+export function usePath(): string {
+  return useSyncExternalStore((cb) => {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  }, currentPath);
+}
+
+export type Route =
+  | { name: 'home' }
+  | { name: 'landscapes' }
+  | { name: 'landscape'; landscapeId: string }
+  | { name: 'diagram'; landscapeId: string; diagramId: string }
+  | { name: 'view'; diagramId: string }
+  | { name: 'notFound' };
+
+export function parseRoute(path: string): Route {
+  const parts = path.split('?')[0]!.split('/').filter(Boolean);
+  if (parts.length === 0) return { name: 'home' };
+  if (parts[0] === 'landscapes' && parts.length === 1) return { name: 'landscapes' };
+  if (parts[0] === 'l' && parts.length === 2) return { name: 'landscape', landscapeId: parts[1]! };
+  if (parts[0] === 'l' && parts[2] === 'd' && parts.length === 4) {
+    return { name: 'diagram', landscapeId: parts[1]!, diagramId: parts[3]! };
+  }
+  if (parts[0] === 'view' && parts.length === 2) return { name: 'view', diagramId: parts[1]! };
+  return { name: 'notFound' };
+}
+
+export const diagramPathFor = (landscapeId: string, diagramId: string) =>
+  `/l/${landscapeId}/d/${diagramId}`;

@@ -1,25 +1,82 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@xyflow/react/dist/style.css';
 import './index.css';
+import { App } from './App';
+import { useStore } from './store';
+import { HttpClient, apiReachable } from './data/http';
+import type { DataClient } from './data/client';
+import { Button, Spinner } from './components/ui';
 
-function App() {
-  const [health, setHealth] = useState<string>('checking…');
-  useEffect(() => {
-    fetch('api/health')
-      .then((r) => r.json())
-      .then((j) => setHealth(JSON.stringify(j)))
-      .catch(() => setHealth('API unreachable'));
-  }, []);
+const DEMO_BUILD = import.meta.env.VITE_DEMO_MODE === 'true';
+const root = createRoot(document.getElementById('root')!);
+
+async function startLocal(): Promise<DataClient> {
+  const { LocalClient } = await import('./data/local');
+  return LocalClient.open();
+}
+
+function render(node: React.ReactNode) {
+  root.render(<StrictMode>{node}</StrictMode>);
+}
+
+/** Shown when the server cannot be reached: never fall back to demo mode silently. */
+function ApiUnavailable() {
+  const [busy, setBusy] = useState(false);
   return (
-    <main className="p-8">
-      <h1 className="text-2xl font-semibold">archlens</h1>
-      <p>API: {health}</p>
-    </main>
+    <div className="flex h-full items-center justify-center p-6">
+      <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="text-lg font-semibold">Can't reach the archlens server</div>
+        <p className="mt-2 text-sm text-slate-500">
+          The API at <code>/api</code> did not answer. Check that the server is running, or try
+          archlens without one.
+        </p>
+        <div className="mt-5 flex flex-col gap-2">
+          <Button variant="primary" disabled={busy} onClick={() => location.reload()}>
+            Retry
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              useStore.setState({ client: await startLocal() });
+              render(<App />);
+            }}
+          >
+            Continue in demo mode (data stays in this browser)
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+async function boot() {
+  render(
+    <div className="flex h-full items-center justify-center">
+      <Spinner label="Starting archlens…" />
+    </div>,
+  );
+  try {
+    if (DEMO_BUILD) {
+      useStore.setState({ client: await startLocal() });
+    } else if (await apiReachable()) {
+      useStore.setState({ client: new HttpClient() });
+    } else {
+      render(<ApiUnavailable />);
+      return;
+    }
+    render(<App />);
+  } catch (e) {
+    render(
+      <div className="flex h-full items-center justify-center p-6 text-center">
+        <div>
+          <div className="text-lg font-semibold">archlens could not start</div>
+          <p className="mt-2 max-w-md text-sm text-slate-500">{(e as Error).message}</p>
+        </div>
+      </div>,
+    );
+  }
+}
+
+void boot();

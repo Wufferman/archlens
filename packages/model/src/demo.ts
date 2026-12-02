@@ -98,11 +98,11 @@ export function buildDemoLandscape(): LandscapeSnapshot {
   const cDeliver = b.connect(email, customer, 'Delivers emails', 'SMTP');
 
   // --- Context diagram -----------------------------------------------------
-  b.place(ctx, customer, 0, 40);
-  b.place(ctx, support, 0, 360);
-  b.place(ctx, webshop, 420, 190);
-  b.place(ctx, payments, 860, 40);
-  b.place(ctx, email, 860, 360);
+  b.place(ctx, customer, 0, 160);
+  b.place(ctx, support, 0, 480);
+  b.place(ctx, webshop, 440, 320);
+  b.place(ctx, email, 440, 0);
+  b.place(ctx, payments, 900, 320);
 
   // --- Webshop app diagram -------------------------------------------------
   const appD = b.diagramOf(webshop);
