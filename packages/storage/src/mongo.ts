@@ -1,0 +1,158 @@
+import type { ClientSession, Db, MongoClient } from 'mongodb';
+import { ENTITY_SPECS } from './spec';
+import {
+  ENTITY_NAMES,
+  type EntityMap,
+  type EntityName,
+  type LandscapeStore,
+  type Repository,
+  type RepositoryTx,
+  type ScopedStore,
+} from './types';
+
+type Doc = Record<string, unknown> & { _id: string };
+
+const toDoc = (row: { id: string }): Doc => {
+  const { id, ...rest } = row as Record<string, unknown> & { id: string };
+  return { _id: id, ...rest };
+};
+const fromDoc = <T>(doc: Doc): T => {
+  const { _id, ...rest } = doc;
+  return { id: _id, ...rest } as T;
+};
+
+function store<K extends EntityName>(db: Db, name: K, session?: ClientSession) {
+  type T = EntityMap[K];
+  const col = db.collection<Doc>(ENTITY_SPECS[name].table);
+  const opts = session ? { session } : {};
+  return {
+    async get(id: string) {
+      const d = await col.findOne({ _id: id }, opts);
+      return d ? fromDoc<T>(d) : undefined;
+    },
+    async getMany(ids: string[]) {
+      return (await col.find({ _id: { $in: ids } }, opts).toArray()).map((d) => fromDoc<T>(d));
+    },
+    async list(landscapeId?: string) {
+      const filter = landscapeId === undefined ? {} : { landscapeId };
+      return (await col.find(filter, opts).sort({ _id: 1 }).toArray()).map((d) => fromDoc<T>(d));
+    },
+    async insert(rows: T[]) {
+      if (rows.length) await col.insertMany(rows.map(toDoc), { ...opts, ordered: true });
+    },
+    async update(row: T) {
+      const doc = toDoc(row);
+      const res = await col.replaceOne({ _id: doc._id }, doc, opts);
+      return res.matchedCount > 0;
+    },
+    async delete(ids: string[]) {
+      if (ids.length) await col.deleteMany({ _id: { $in: ids } }, opts);
+    },
+    async deleteByLandscape(landscapeId: string) {
+      await col.deleteMany({ landscapeId }, opts);
+    },
+  };
+}
+
+function makeTx(db: Db, session?: ClientSession): RepositoryTx {
+  return {
+    landscapes: store(db, 'landscapes', session) as unknown as LandscapeStore,
+    objects: store(db, 'objects', session) as ScopedStore<EntityMap['objects']>,
+    connections: store(db, 'connections', session) as ScopedStore<EntityMap['connections']>,
+    diagrams: store(db, 'diagrams', session) as ScopedStore<EntityMap['diagrams']>,
+    diagramObjects: store(db, 'diagramObjects', session) as ScopedStore<
+      EntityMap['diagramObjects']
+    >,
+    diagramConnections: store(db, 'diagramConnections', session) as ScopedStore<
+      EntityMap['diagramConnections']
+    >,
+    flows: store(db, 'flows', session) as ScopedStore<EntityMap['flows']>,
+  };
+}
+
+/** Field names (camelCase, as stored in documents) that get an index. */
+const MONGO_INDEXES: Record<EntityName, string[]> = {
+  landscapes: [],
+  objects: ['landscapeId', 'parentId'],
+  connections: ['landscapeId', 'originId', 'targetId'],
+  diagrams: ['landscapeId', 'scopeObjectId'],
+  diagramObjects: ['landscapeId', 'diagramId', 'objectId'],
+  diagramConnections: ['landscapeId', 'diagramId', 'connectionId'],
+  flows: ['landscapeId', 'diagramId'],
+};
+
+export const MONGO_SCHEMA_VERSION = 1;
+
+/**
+ * MongoDB repository: one collection per entity. Uses multi-document transactions when the server
+ * is a replica set or sharded cluster; on a standalone server, `transaction()` runs the callback
+ * without a session, and core applies cascades in an ordered, idempotent way.
+ */
+export class MongoRepository implements Repository {
+  readonly driver = 'mongodb' as const;
+  supportsTransactions = false;
+  readonly landscapes: LandscapeStore;
+  readonly objects: RepositoryTx['objects'];
+  readonly connections: RepositoryTx['connections'];
+  readonly diagrams: RepositoryTx['diagrams'];
+  readonly diagramObjects: RepositoryTx['diagramObjects'];
+  readonly diagramConnections: RepositoryTx['diagramConnections'];
+  readonly flows: RepositoryTx['flows'];
+  private readonly db: Db;
+
+  constructor(
+    private readonly client: MongoClient,
+    dbName?: string,
+  ) {
+    this.db = client.db(dbName);
+    const tx = makeTx(this.db);
+    this.landscapes = tx.landscapes;
+    this.objects = tx.objects;
+    this.connections = tx.connections;
+    this.diagrams = tx.diagrams;
+    this.diagramObjects = tx.diagramObjects;
+    this.diagramConnections = tx.diagramConnections;
+    this.flows = tx.flows;
+  }
+
+  /** Detect transaction support (replica set or mongos). Call after connecting. */
+  async detectCapabilities(): Promise<void> {
+    const hello = (await this.db.admin().command({ hello: 1 })) as {
+      setName?: string;
+      msg?: string;
+    };
+    this.supportsTransactions = !!hello.setName || hello.msg === 'isdbgrid';
+  }
+
+  async migrate(): Promise<void> {
+    for (const name of ENTITY_NAMES) {
+      const col = this.db.collection(ENTITY_SPECS[name].table);
+      for (const field of MONGO_INDEXES[name]) await col.createIndex({ [field]: 1 });
+    }
+    await this.db
+      .collection<{ _id: string; version: number }>('archlens_meta')
+      .updateOne({ _id: 'schema' }, { $max: { version: MONGO_SCHEMA_VERSION } }, { upsert: true });
+  }
+
+  async transaction<T>(fn: (tx: RepositoryTx) => Promise<T>): Promise<T> {
+    if (!this.supportsTransactions) return fn(makeTx(this.db));
+    const session = this.client.startSession();
+    try {
+      let result: T | undefined;
+      await session.withTransaction(async () => {
+        result = await fn(makeTx(this.db, session));
+      });
+      return result as T;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  async ping(): Promise<void> {
+    await this.db.command({ ping: 1 });
+  }
+
+  async close(): Promise<void> {
+    await this.client.close();
+  }
+}

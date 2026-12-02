@@ -1,0 +1,174 @@
+import type { EntityName } from './types';
+
+/** How a field is stored in SQL. Mongo/IndexedDB/memory store entities as-is. */
+export type ColumnKind =
+  'id' | 'ref' | 'nullableRef' | 'name' | 'text' | 'short' | 'time' | 'number' | 'bool' | 'json';
+
+export interface ColumnSpec {
+  field: string;
+  column: string;
+  kind: ColumnKind;
+}
+
+export interface EntitySpec {
+  entity: EntityName;
+  table: string;
+  columns: ColumnSpec[];
+  /** Columns (by column name) that get a secondary index. */
+  indexes: string[];
+}
+
+const c = (field: string, kind: ColumnKind, column?: string): ColumnSpec => ({
+  field,
+  kind,
+  column: column ?? field.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`),
+});
+
+const scoped = [c('id', 'id'), c('landscapeId', 'ref')];
+const times = [c('createdAt', 'time'), c('updatedAt', 'time')];
+
+export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
+  landscapes: {
+    entity: 'landscapes',
+    table: 'landscapes',
+    columns: [c('id', 'id'), c('name', 'name'), c('description', 'text'), ...times],
+    indexes: [],
+  },
+  objects: {
+    entity: 'objects',
+    table: 'model_objects',
+    columns: [
+      ...scoped,
+      c('type', 'short'),
+      c('name', 'name'),
+      c('description', 'text'),
+      c('technologies', 'json'),
+      c('parentId', 'nullableRef'),
+      c('external', 'bool', 'is_external'),
+      c('links', 'json'),
+      c('tags', 'json'),
+      ...times,
+    ],
+    indexes: ['landscape_id', 'parent_id'],
+  },
+  connections: {
+    entity: 'connections',
+    table: 'connections',
+    columns: [
+      ...scoped,
+      c('originId', 'ref'),
+      c('targetId', 'ref'),
+      c('description', 'text'),
+      c('technology', 'name'),
+      c('direction', 'short'),
+      ...times,
+    ],
+    indexes: ['landscape_id', 'origin_id', 'target_id'],
+  },
+  diagrams: {
+    entity: 'diagrams',
+    table: 'diagrams',
+    columns: [
+      ...scoped,
+      c('level', 'short'),
+      c('scopeObjectId', 'nullableRef'),
+      c('name', 'name'),
+      ...times,
+    ],
+    indexes: ['landscape_id', 'scope_object_id'],
+  },
+  diagramObjects: {
+    entity: 'diagramObjects',
+    table: 'diagram_objects',
+    columns: [
+      ...scoped,
+      c('diagramId', 'ref'),
+      c('objectId', 'ref'),
+      c('x', 'number'),
+      c('y', 'number'),
+      c('w', 'number'),
+      c('h', 'number'),
+    ],
+    indexes: ['landscape_id', 'diagram_id', 'object_id'],
+  },
+  diagramConnections: {
+    entity: 'diagramConnections',
+    table: 'diagram_connections',
+    columns: [
+      ...scoped,
+      c('diagramId', 'ref'),
+      c('connectionId', 'ref'),
+      c('hidden', 'bool', 'is_hidden'),
+    ],
+    indexes: ['landscape_id', 'diagram_id', 'connection_id'],
+  },
+  flows: {
+    entity: 'flows',
+    table: 'flows',
+    columns: [
+      ...scoped,
+      c('diagramId', 'ref'),
+      c('name', 'name'),
+      c('description', 'text'),
+      c('steps', 'json'),
+      ...times,
+    ],
+    indexes: ['landscape_id', 'diagram_id'],
+  },
+};
+
+export function toRow(spec: EntitySpec, entity: object): Record<string, unknown> {
+  const e = entity as Record<string, unknown>;
+  const row: Record<string, unknown> = {};
+  for (const col of spec.columns) {
+    const v = e[col.field];
+    switch (col.kind) {
+      case 'json':
+        row[col.column] = JSON.stringify(v ?? []);
+        break;
+      case 'bool':
+        row[col.column] = v ? 1 : 0;
+        break;
+      case 'nullableRef':
+        row[col.column] = v ?? null;
+        break;
+      case 'text':
+      case 'name':
+        row[col.column] = v ?? '';
+        break;
+      default:
+        row[col.column] = v;
+    }
+  }
+  return row;
+}
+
+export function fromRow<T>(spec: EntitySpec, row: Record<string, unknown>): T {
+  const e: Record<string, unknown> = {};
+  for (const col of spec.columns) {
+    const v = row[col.column];
+    switch (col.kind) {
+      case 'json':
+        e[col.field] = typeof v === 'string' ? JSON.parse(v) : (v ?? []);
+        break;
+      case 'bool':
+        e[col.field] = v === true || v === 1 || v === '1';
+        break;
+      case 'number':
+        e[col.field] = typeof v === 'number' ? v : Number(v);
+        break;
+      case 'nullableRef':
+        e[col.field] = v ?? null;
+        break;
+      default:
+        e[col.field] = v ?? '';
+    }
+  }
+  return e as T;
+}
+
+export function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}

@@ -1,1 +1,2 @@
-export const STORAGE_VERSION = 1;
+export * from './types';
+export * from './spec';

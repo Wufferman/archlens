@@ -31,3 +31,16 @@ Format: date — decision — why — alternative considered.
   component → its system). They cannot be drawn on any diagram consistently.
 - **2026-12-02 — Import always remaps ids** (fresh UUIDv7 for every record). The same file can be
   imported repeatedly and into any database without id collisions.
+- **2026-12-02 — MySQL 8 auth.** MySQL 8.4 defaults to `caching_sha2_password`; over a non-TLS
+  connection mysql2 must be allowed to fetch the server key. The compose/CI URLs add
+  `?allowPublicKeyRetrieval=true` (fine on a private compose network). For production use TLS
+  (`?ssl=...`) instead. MariaDB does not need it.
+- **2026-12-02 — Schema shape.** Real columns for every field (snake_case), arrays/links/flow
+  steps as JSON text, booleans as integer, coordinates as double precision, ids as varchar(64),
+  timestamps as ISO strings. Indexed: landscape_id, parent_id, origin_id, target_id, diagram_id,
+  object_id, connection_id, scope_object_id. No foreign keys: cascades are computed in
+  `packages/core` from a pure deletion plan and applied in one transaction, identically for SQL,
+  MongoDB and IndexedDB.
+- **2026-12-02 — Browser adapter.** `MemoryRepository` (overlay transactions, serialised by a mutex)
+  is the engine; `IndexedDbRepository` loads all rows at open and writes each committed change
+  set to IndexedDB in a single IDB transaction before resolving.

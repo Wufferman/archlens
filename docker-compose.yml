@@ -47,7 +47,7 @@ services:
       # Candidates for DB_DRIVER=auto. LOCAL DEVELOPMENT DEFAULT CREDENTIALS ONLY.
       DB_AUTO_CANDIDATES: >-
         postgres=postgres://archlens:archlens@postgres:5432/archlens,
-        mysql=mysql://archlens:archlens@mysql:3306/archlens,
+        mysql=mysql://archlens:archlens@mysql:3306/archlens?allowPublicKeyRetrieval=true,
         mariadb=mariadb://archlens:archlens@mariadb:3306/archlens,
         mongodb=mongodb://mongodb:27017/archlens?replicaSet=rs0
     volumes:

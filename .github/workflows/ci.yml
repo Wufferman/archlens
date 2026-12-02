@@ -69,7 +69,7 @@ jobs:
           --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'" --health-interval 5s --health-timeout 5s --health-retries 30
     env:
       TEST_POSTGRES_URL: ${{ matrix.db == 'postgres' && 'postgres://archlens:archlens@localhost:5432/archlens_test' || '' }}
-      TEST_MYSQL_URL: ${{ matrix.db == 'mysql' && 'mysql://archlens:archlens@127.0.0.1:3306/archlens_test' || '' }}
+      TEST_MYSQL_URL: ${{ matrix.db == 'mysql' && 'mysql://archlens:archlens@127.0.0.1:3306/archlens_test?allowPublicKeyRetrieval=true' || '' }}
       TEST_MARIADB_URL: ${{ matrix.db == 'mariadb' && 'mariadb://archlens:archlens@127.0.0.1:3307/archlens_test' || '' }}
       TEST_MONGODB_URL: ${{ matrix.db == 'mongodb' && 'mongodb://127.0.0.1:27017/archlens_test' || '' }}
     steps:
