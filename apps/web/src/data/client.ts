@@ -14,6 +14,10 @@ export interface DataClient {
   diagrams: Services['diagrams'];
   placements: Services['placements'];
   flows: Services['flows'];
+  environments: Services['environments'];
+  pipelines: Services['pipelines'];
+  deployments: Services['deployments'];
+  delivery: Services['delivery'];
   /** Health info (driver for the server, storage kind for demo mode). */
   info(): Promise<{ driver: string; persistent: boolean }>;
 }

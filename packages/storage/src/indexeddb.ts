@@ -7,15 +7,28 @@ import { ENTITY_NAMES, SchemaTooNewError, type EntityName, type Repository } fro
  * migrations: APPEND-ONLY, never delete an object store that holds data, convert records in
  * place inside the upgrade transaction instead.
  */
-const IDB_UPGRADES: Record<number, (db: IDBPDatabase) => void> = {
-  1: (database) => {
-    for (const n of ENTITY_NAMES) {
-      if (!database.objectStoreNames.contains(n)) {
-        const store = database.createObjectStore(n, { keyPath: 'id' });
-        if (n !== 'landscapes') store.createIndex('landscapeId', 'landscapeId');
-      }
+function createStores(database: IDBPDatabase, names: readonly string[]) {
+  for (const n of names) {
+    if (!database.objectStoreNames.contains(n)) {
+      const store = database.createObjectStore(n, { keyPath: 'id' });
+      if (n !== 'landscapes') store.createIndex('landscapeId', 'landscapeId');
     }
-  },
+  }
+}
+
+/** APPEND-ONLY browser schema upgrades, keyed by the version they create. */
+const IDB_UPGRADES: Record<number, (db: IDBPDatabase) => void> = {
+  1: (database) =>
+    createStores(database, [
+      'landscapes',
+      'objects',
+      'connections',
+      'diagrams',
+      'diagramObjects',
+      'diagramConnections',
+      'flows',
+    ]),
+  2: (database) => createStores(database, ['environments', 'pipelines', 'deployments']),
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 

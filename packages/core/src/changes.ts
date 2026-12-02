@@ -23,6 +23,9 @@ const SNAPSHOT_KEYS: Record<ScopedEntityName, keyof Omit<LandscapeSnapshot, 'lan
   diagramObjects: 'diagramObjects',
   diagramConnections: 'diagramConnections',
   flows: 'flows',
+  environments: 'environments',
+  pipelines: 'pipelines',
+  deployments: 'deployments',
 };
 
 /** Apply a change set to a snapshot (pure; returns a new snapshot). */

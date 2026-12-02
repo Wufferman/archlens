@@ -158,5 +158,26 @@ export function buildApp(
   );
   app.delete<{ Params: Params }>('/api/flows/:id', (req) => svc.flows.delete(req.params.id));
 
+  // Delivery: environments, pipelines, deployment details and the derived view
+  app.get<{ Params: Params }>('/api/landscapes/:id/delivery', (req) =>
+    svc.delivery.view(req.params.id),
+  );
+  for (const [kind, service] of [
+    ['environments', svc.environments],
+    ['pipelines', svc.pipelines],
+    ['deployments', svc.deployments],
+  ] as const) {
+    app.get<{ Params: Params }>(`/api/landscapes/:id/${kind}`, (req) =>
+      service.list(req.params.id),
+    );
+    app.post<{ Params: Params }>(`/api/landscapes/:id/${kind}`, async (req, reply) =>
+      reply.status(201).send(await service.create(req.params.id, req.body)),
+    );
+    app.patch<{ Params: Params }>(`/api/${kind}/:id`, (req) =>
+      service.update(req.params.id, req.body),
+    );
+    app.delete<{ Params: Params }>(`/api/${kind}/:id`, (req) => service.delete(req.params.id));
+  }
+
   return { app, services: svc };
 }

@@ -35,6 +35,22 @@ import {
   UpdateObjectInputSchema,
   uuidv7,
   buildDemoLandscape,
+  computeDeliveryView,
+  CreateDeploymentInputSchema,
+  CreateEnvironmentInputSchema,
+  CreatePipelineInputSchema,
+  DeploymentSchema,
+  EnvironmentSchema,
+  PipelineSchema,
+  planEnvironmentDeletion,
+  UpdateDeploymentInputSchema,
+  UpdateEnvironmentInputSchema,
+  UpdatePipelineInputSchema,
+  type DeliveryView,
+  type Deployment,
+  type Environment,
+  type Pipeline,
+  type PipelineStageInput,
   type Connection,
   type DeletionPlan,
   type Diagram,
@@ -74,6 +90,9 @@ const RestoreRecordsSchema = z
     diagramObjects: z.array(DiagramObjectSchema),
     diagramConnections: z.array(DiagramConnectionSchema),
     flows: z.array(FlowSchema),
+    environments: z.array(EnvironmentSchema),
+    pipelines: z.array(PipelineSchema),
+    deployments: z.array(DeploymentSchema),
   })
   .partial();
 
@@ -119,6 +138,9 @@ class Ctx {
 
   /** Apply a deletion plan in reference order (safe to re-run if interrupted). */
   async applyPlan(plan: DeletionPlan) {
+    await this.remove('deployments', plan.deploymentIds);
+    for (const p of plan.pipelineUpdates)
+      await this.update('pipelines', { ...p, updatedAt: nowIso() });
     await this.remove('flows', plan.flowIds);
     for (const f of plan.flowUpdates) await this.update('flows', { ...f, updatedAt: nowIso() });
     await this.remove('diagramConnections', plan.diagramConnectionIds);
@@ -126,6 +148,7 @@ class Ctx {
     await this.remove('connections', plan.connectionIds);
     await this.remove('diagrams', plan.diagramIds);
     await this.remove('objects', plan.objectIds);
+    await this.remove('environments', plan.environmentIds);
   }
 }
 
@@ -135,16 +158,39 @@ export async function loadSnapshot(
 ): Promise<LandscapeSnapshot> {
   const landscape = await tx.landscapes.get(landscapeId);
   if (!landscape) throw notFound('Landscape', landscapeId);
-  const [objects, connections, diagrams, diagramObjects, diagramConnections, flows] =
-    await Promise.all([
-      tx.objects.list(landscapeId),
-      tx.connections.list(landscapeId),
-      tx.diagrams.list(landscapeId),
-      tx.diagramObjects.list(landscapeId),
-      tx.diagramConnections.list(landscapeId),
-      tx.flows.list(landscapeId),
-    ]);
-  return { landscape, objects, connections, diagrams, diagramObjects, diagramConnections, flows };
+  const [
+    objects,
+    connections,
+    diagrams,
+    diagramObjects,
+    diagramConnections,
+    flows,
+    environments,
+    pipelines,
+    deployments,
+  ] = await Promise.all([
+    tx.objects.list(landscapeId),
+    tx.connections.list(landscapeId),
+    tx.diagrams.list(landscapeId),
+    tx.diagramObjects.list(landscapeId),
+    tx.diagramConnections.list(landscapeId),
+    tx.flows.list(landscapeId),
+    tx.environments.list(landscapeId),
+    tx.pipelines.list(landscapeId),
+    tx.deployments.list(landscapeId),
+  ]);
+  return {
+    landscape,
+    objects,
+    connections,
+    diagrams,
+    diagramObjects,
+    diagramConnections,
+    flows,
+    environments,
+    pipelines,
+    deployments,
+  };
 }
 
 /** Insert a full snapshot (already consistent) in dependency order. */
@@ -156,6 +202,9 @@ async function insertSnapshot(ctx: Ctx, s: LandscapeSnapshot) {
   await ctx.insert('diagramObjects', s.diagramObjects);
   await ctx.insert('diagramConnections', s.diagramConnections);
   await ctx.insert('flows', s.flows);
+  await ctx.insert('environments', s.environments);
+  await ctx.insert('pipelines', s.pipelines);
+  await ctx.insert('deployments', s.deployments);
 }
 
 function newChildDiagram(o: ModelObject): Diagram | null {
@@ -253,6 +302,9 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         const l = await ctx.tx.landscapes.get(id);
         if (!l) throw notFound('Landscape', id);
         const order = [
+          'deployments',
+          'pipelines',
+          'environments',
           'flows',
           'diagramConnections',
           'diagramObjects',
@@ -287,9 +339,13 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         if (all.some((x) => x.landscapeId !== landscapeId)) {
           throw new ModelError('VALIDATION', 'Restored records must belong to this landscape');
         }
+        // Flows and pipelines may come back as updates (a cascade stripped references from them).
         const existingFlows = new Set(s.flows.map((f) => f.id));
         const newFlows = (r.flows ?? []).filter((f) => !existingFlows.has(f.id));
         const updatedFlows = (r.flows ?? []).filter((f) => existingFlows.has(f.id));
+        const existingPipelines = new Set(s.pipelines.map((p) => p.id));
+        const newPipelines = (r.pipelines ?? []).filter((p) => !existingPipelines.has(p.id));
+        const updatedPipelines = (r.pipelines ?? []).filter((p) => existingPipelines.has(p.id));
         const merged: LandscapeSnapshot = {
           landscape: s.landscape,
           objects: [...s.objects, ...(r.objects ?? [])],
@@ -298,6 +354,12 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
           diagramObjects: [...s.diagramObjects, ...(r.diagramObjects ?? [])],
           diagramConnections: [...s.diagramConnections, ...(r.diagramConnections ?? [])],
           flows: [...s.flows.map((f) => updatedFlows.find((u) => u.id === f.id) ?? f), ...newFlows],
+          environments: [...s.environments, ...(r.environments ?? [])],
+          pipelines: [
+            ...s.pipelines.map((p) => updatedPipelines.find((u) => u.id === p.id) ?? p),
+            ...newPipelines,
+          ],
+          deployments: [...s.deployments, ...(r.deployments ?? [])],
         };
         const problems = integrityProblems(merged);
         if (problems.length) {
@@ -310,6 +372,10 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         await ctx.insert('diagramConnections', r.diagramConnections ?? []);
         await ctx.insert('flows', newFlows);
         for (const f of updatedFlows) await ctx.update('flows', f);
+        await ctx.insert('environments', r.environments ?? []);
+        await ctx.insert('pipelines', newPipelines);
+        for (const p of updatedPipelines) await ctx.update('pipelines', p);
+        await ctx.insert('deployments', r.deployments ?? []);
         return { restored: all.length };
       }),
 
@@ -644,7 +710,195 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       }),
   };
 
-  return { landscapes, objects, connections, diagrams, placements, flows };
+  // --- delivery: environments, pipelines, deployments ----------------------
+
+  async function checkObjects(ctx: Ctx, landscapeId: string, ids: string[]) {
+    const s = await ctx.snapshot(landscapeId);
+    const known = new Set(s.objects.map((o) => o.id));
+    for (const id of ids) if (!known.has(id)) throw notFound('Object', id);
+  }
+
+  async function buildStages(ctx: Ctx, landscapeId: string, stages: PipelineStageInput[]) {
+    const s = await ctx.snapshot(landscapeId);
+    const envs = new Set(s.environments.map((e) => e.id));
+    return stages.map((st) => {
+      if (st.environmentId && !envs.has(st.environmentId))
+        throw notFound('Environment', st.environmentId);
+      return {
+        id: st.id ?? uuidv7(),
+        name: st.name,
+        environmentId: st.environmentId ?? null,
+        manual: st.manual ?? false,
+      };
+    });
+  }
+
+  const environments = {
+    list: (landscapeId: string) => repo.environments.list(landscapeId),
+
+    create: (landscapeId: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(CreateEnvironmentInputSchema, input);
+        const s = await ctx.snapshot(landscapeId);
+        if (v.id && s.environments.some((e) => e.id === v.id))
+          throw new ModelError('CONFLICT', `Environment ${v.id} already exists`);
+        const now = nowIso();
+        const env: Environment = {
+          id: v.id ?? uuidv7(),
+          landscapeId,
+          name: v.name,
+          description: v.description ?? '',
+          position: v.position ?? s.environments.reduce((m, e) => Math.max(m, e.position + 1), 0),
+          createdAt: now,
+          updatedAt: now,
+        };
+        await ctx.insert('environments', [env]);
+        return env;
+      }),
+
+    update: (id: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(UpdateEnvironmentInputSchema, input);
+        const current = await landscapeOf(ctx.tx, 'environments', id, 'Environment');
+        const next: Environment = { ...current, ...v, updatedAt: nowIso() };
+        await ctx.update('environments', next);
+        return next;
+      }),
+
+    /** Deletes the environment and its deployment details; pipeline stages are unlinked. */
+    delete: (id: string) =>
+      mutate(async (ctx) => {
+        const current = await landscapeOf(ctx.tx, 'environments', id, 'Environment');
+        const plan = planEnvironmentDeletion(await ctx.snapshot(current.landscapeId), id);
+        await ctx.applyPlan(plan);
+        return plan;
+      }),
+  };
+
+  const pipelines = {
+    list: (landscapeId: string) => repo.pipelines.list(landscapeId),
+
+    create: (landscapeId: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(CreatePipelineInputSchema, input);
+        const s = await ctx.snapshot(landscapeId);
+        if (v.id && s.pipelines.some((p) => p.id === v.id))
+          throw new ModelError('CONFLICT', `Pipeline ${v.id} already exists`);
+        await checkObjects(ctx, landscapeId, v.objectIds ?? []);
+        const now = nowIso();
+        const pipeline: Pipeline = {
+          id: v.id ?? uuidv7(),
+          landscapeId,
+          name: v.name,
+          description: v.description ?? '',
+          repository: v.repository ?? '',
+          branch: v.branch ?? '',
+          provider: v.provider ?? '',
+          objectIds: [...new Set(v.objectIds ?? [])],
+          stages: await buildStages(ctx, landscapeId, v.stages ?? []),
+          createdAt: now,
+          updatedAt: now,
+        };
+        await ctx.insert('pipelines', [pipeline]);
+        return pipeline;
+      }),
+
+    update: (id: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(UpdatePipelineInputSchema, input);
+        const current = await landscapeOf(ctx.tx, 'pipelines', id, 'Pipeline');
+        if (v.objectIds) await checkObjects(ctx, current.landscapeId, v.objectIds);
+        const next: Pipeline = {
+          ...current,
+          ...v,
+          objectIds: v.objectIds ? [...new Set(v.objectIds)] : current.objectIds,
+          stages: v.stages ? await buildStages(ctx, current.landscapeId, v.stages) : current.stages,
+          updatedAt: nowIso(),
+        };
+        await ctx.update('pipelines', next);
+        return next;
+      }),
+
+    delete: (id: string) =>
+      mutate(async (ctx) => {
+        await landscapeOf(ctx.tx, 'pipelines', id, 'Pipeline');
+        await ctx.remove('pipelines', [id]);
+        return { id };
+      }),
+  };
+
+  const deployments = {
+    list: (landscapeId: string) => repo.deployments.list(landscapeId),
+
+    create: (landscapeId: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(CreateDeploymentInputSchema, input);
+        const s = await ctx.snapshot(landscapeId);
+        if (!s.environments.some((e) => e.id === v.environmentId))
+          throw notFound('Environment', v.environmentId);
+        await checkObjects(ctx, landscapeId, [v.objectId]);
+        if (
+          s.deployments.some(
+            (d) =>
+              d.id === v.id || (d.environmentId === v.environmentId && d.objectId === v.objectId),
+          )
+        ) {
+          throw new ModelError(
+            'CONFLICT',
+            'This object already has deployment details for that environment',
+          );
+        }
+        const now = nowIso();
+        const deployment: Deployment = {
+          id: v.id ?? uuidv7(),
+          landscapeId,
+          environmentId: v.environmentId,
+          objectId: v.objectId,
+          url: v.url ?? '',
+          version: v.version ?? '',
+          notes: v.notes ?? '',
+          createdAt: now,
+          updatedAt: now,
+        };
+        await ctx.insert('deployments', [deployment]);
+        return deployment;
+      }),
+
+    update: (id: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(UpdateDeploymentInputSchema, input);
+        const current = await landscapeOf(ctx.tx, 'deployments', id, 'Deployment');
+        const next: Deployment = { ...current, ...v, updatedAt: nowIso() };
+        await ctx.update('deployments', next);
+        return next;
+      }),
+
+    delete: (id: string) =>
+      mutate(async (ctx) => {
+        await landscapeOf(ctx.tx, 'deployments', id, 'Deployment');
+        await ctx.remove('deployments', [id]);
+        return { id };
+      }),
+  };
+
+  const delivery = {
+    /** The derived delivery view: repositories → pipelines → environments → dependencies. */
+    view: async (landscapeId: string): Promise<DeliveryView> =>
+      computeDeliveryView(await landscapes.snapshot(landscapeId)),
+  };
+
+  return {
+    landscapes,
+    objects,
+    connections,
+    diagrams,
+    placements,
+    flows,
+    environments,
+    pipelines,
+    deployments,
+    delivery,
+  };
 }
 
 export type Services = ReturnType<typeof createServices>;

@@ -137,6 +137,9 @@ function makeTx(ov: Overlay): RepositoryTx {
     diagramObjects: store('diagramObjects') as ScopedStore<EntityMap['diagramObjects']>,
     diagramConnections: store('diagramConnections') as ScopedStore<EntityMap['diagramConnections']>,
     flows: store('flows') as ScopedStore<EntityMap['flows']>,
+    environments: store('environments') as ScopedStore<EntityMap['environments']>,
+    pipelines: store('pipelines') as ScopedStore<EntityMap['pipelines']>,
+    deployments: store('deployments') as ScopedStore<EntityMap['deployments']>,
   };
 }
 
@@ -167,6 +170,9 @@ export class MemoryRepository implements Repository {
   diagramObjects: RepositoryTx['diagramObjects'];
   diagramConnections: RepositoryTx['diagramConnections'];
   flows: RepositoryTx['flows'];
+  environments: RepositoryTx['environments'];
+  pipelines: RepositoryTx['pipelines'];
+  deployments: RepositoryTx['deployments'];
 
   constructor(options: MemoryRepositoryOptions = {}) {
     this.driver = options.driver ?? 'memory';
@@ -197,6 +203,9 @@ export class MemoryRepository implements Repository {
       diagramObjects: wrap('diagramObjects'),
       diagramConnections: wrap('diagramConnections'),
       flows: wrap('flows'),
+      environments: wrap('environments'),
+      pipelines: wrap('pipelines'),
+      deployments: wrap('deployments'),
     };
     this.landscapes = this.direct.landscapes;
     this.objects = this.direct.objects;
@@ -205,6 +214,9 @@ export class MemoryRepository implements Repository {
     this.diagramObjects = this.direct.diagramObjects;
     this.diagramConnections = this.direct.diagramConnections;
     this.flows = this.direct.flows;
+    this.environments = this.direct.environments;
+    this.pipelines = this.direct.pipelines;
+    this.deployments = this.direct.deployments;
   }
 
   async migrate(): Promise<void> {}

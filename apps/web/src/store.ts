@@ -185,5 +185,11 @@ export function restorePayload(before: LandscapeSnapshot, changes: ChangeSet) {
   const removed = removedRecords(before, changes);
   const updatedFlowIds = new Set((changes.upsert.flows ?? []).map((f) => f.id));
   const flowsBefore = before.flows.filter((f) => updatedFlowIds.has(f.id));
-  return { ...removed, flows: [...(removed.flows ?? []), ...flowsBefore] };
+  const updatedPipelineIds = new Set((changes.upsert.pipelines ?? []).map((p) => p.id));
+  const pipelinesBefore = before.pipelines.filter((p) => updatedPipelineIds.has(p.id));
+  return {
+    ...removed,
+    flows: [...(removed.flows ?? []), ...flowsBefore],
+    pipelines: [...(removed.pipelines ?? []), ...pipelinesBefore],
+  };
 }

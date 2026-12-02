@@ -73,6 +73,17 @@ describe('backwards compatibility of the export format', () => {
     }
   });
 
+  it('upgrades v1 files (before delivery data) to empty environments/pipelines/deployments', async () => {
+    const { readFileSync } = await import('node:fs');
+    const v1 = JSON.parse(
+      readFileSync(new URL('./fixtures/export-v1.json', import.meta.url), 'utf8'),
+    );
+    expect(v1.environments).toBeUndefined();
+    const doc = parseExportDocument(v1);
+    expect([doc.environments, doc.pipelines, doc.deployments]).toEqual([[], [], []]);
+    expect(doc.objects).toHaveLength(v1.objects.length);
+  });
+
   it('has a golden file for the current export version', async () => {
     const { existsSync } = await import('node:fs');
     expect(existsSync(new URL(`./fixtures/export-v${EXPORT_VERSION}.json`, import.meta.url))).toBe(

@@ -7,3 +7,4 @@ export * from './view';
 export * from './portability';
 export * from './fixtures';
 export * from './demo';
+export * from './delivery';

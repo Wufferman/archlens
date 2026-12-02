@@ -26,6 +26,9 @@ function normalise(s: LandscapeSnapshot) {
     diagramObjects: sortById(s.diagramObjects),
     diagramConnections: sortById(s.diagramConnections),
     flows: sortById(s.flows),
+    environments: sortById(s.environments),
+    pipelines: sortById(s.pipelines),
+    deployments: sortById(s.deployments),
   };
 }
 
@@ -205,17 +208,101 @@ for (const target of contractTargets().filter((t) => !t.reopen)) {
         computeDiagramView(after, after.diagrams.find((d) => d.level === 'context')!.id)!.nodes,
       ).toHaveLength(4);
 
+      // delivery data follows the model: apps leave their pipelines, their deployments go
+      expect(after.pipelines.flatMap((p) => p.objectIds)).toEqual([]);
+      expect(after.deployments.map((d) => d.objectId).sort()).toEqual(
+        before.objects
+          .filter((o) => o.name === 'Payment Provider' || o.name === 'Email Service')
+          .flatMap((o) => before.deployments.filter((d) => d.objectId === o.id))
+          .map((d) => d.objectId)
+          .sort(),
+      );
+
       const flowsBefore = before.flows.filter((f) => !r.changes.remove.flows?.includes(f.id));
+      const updatedPipelines = new Set((r.changes.upsert.pipelines ?? []).map((p) => p.id));
       await track(
         svc.landscapes.restore(seeded.id, {
           ...removed,
           flows: [...(removed.flows ?? []), ...flowsBefore],
+          pipelines: before.pipelines.filter((p) => updatedPipelines.has(p.id)),
         }),
       );
       expect(normalise(await svc.landscapes.snapshot(seeded.id))).toEqual(
         normalise({ ...before, landscape: after.landscape }),
       );
       await expectCode(svc.landscapes.restore(seeded.id, removed), 'CONFLICT');
+    });
+
+    it('manages environments, pipelines and deployment details', async () => {
+      const { landscape } = await fresh();
+      const L = landscape.id;
+      const sys = await track(svc.objects.create(L, { type: 'system', name: 'Shop' }));
+      const app = await track(
+        svc.objects.create(L, { type: 'app', name: 'API', parentId: sys.object.id }),
+      );
+      const stg = await track(svc.environments.create(L, { name: 'Staging' }));
+      const prod = await track(svc.environments.create(L, { name: 'Production' }));
+      expect([stg.position, prod.position]).toEqual([0, 1]);
+      const p = await track(
+        svc.pipelines.create(L, {
+          name: 'CI',
+          repository: 'https://github.com/acme/shop',
+          objectIds: [app.object.id, app.object.id],
+          stages: [{ name: 'Build' }, { name: 'Deploy', environmentId: stg.id }],
+        }),
+      );
+      expect(p.objectIds).toEqual([app.object.id]);
+      expect(p.stages[1]!.environmentId).toBe(stg.id);
+      await expectCode(
+        svc.pipelines.create(L, {
+          name: 'Bad',
+          objectIds: ['00000000-0000-7000-8000-000000000000'],
+        }),
+        'NOT_FOUND',
+      );
+      await expectCode(
+        svc.pipelines.update(p.id, {
+          stages: [{ name: 'x', environmentId: '00000000-0000-7000-8000-000000000000' }],
+        }),
+        'NOT_FOUND',
+      );
+      await track(
+        svc.pipelines.update(p.id, {
+          stages: [...p.stages, { name: 'Release', environmentId: prod.id, manual: true }],
+        }),
+      );
+      const d = await track(
+        svc.deployments.create(L, {
+          environmentId: prod.id,
+          objectId: app.object.id,
+          url: 'https://x',
+        }),
+      );
+      await expectCode(
+        svc.deployments.create(L, { environmentId: prod.id, objectId: app.object.id }),
+        'CONFLICT',
+      );
+      await track(svc.deployments.update(d.id, { version: '1.0.0' }));
+      let view = await svc.delivery.view(L);
+      expect(view.environments.map((e) => [e.environment.name, e.deployed.length])).toEqual([
+        ['Staging', 1],
+        ['Production', 1],
+      ]);
+      expect(view.environments[1]!.deployed[0]!.deployment!.version).toBe('1.0.0');
+
+      // deleting an environment unlinks stages and drops its deployment details
+      await track(svc.environments.delete(prod.id));
+      expect(normalise(mirror)).toEqual(normalise(await svc.landscapes.snapshot(L)));
+      expect(mirror.deployments).toEqual([]);
+      expect(mirror.pipelines[0]!.stages.map((st) => st.environmentId)).toEqual([
+        null,
+        stg.id,
+        null,
+      ]);
+      view = await svc.delivery.view(L);
+      expect(view.environments).toHaveLength(1);
+      await track(svc.pipelines.delete(p.id));
+      expect(mirror.pipelines).toEqual([]);
     });
 
     it('moves, hides and removes placements without touching the model', async () => {
@@ -291,6 +378,9 @@ for (const target of contractTargets().filter((t) => !t.reopen)) {
       const s = await svc.landscapes.snapshot(imported.id);
       expect(s.objects).toHaveLength(doc.objects.length);
       expect(s.flows.map((f) => f.steps.length)).toEqual(doc.flows.map((f) => f.steps.length));
+      expect(s.pipelines).toHaveLength(doc.pipelines.length);
+      expect(s.deployments).toHaveLength(doc.deployments.length);
+      expect((await svc.delivery.view(imported.id)).environments).toHaveLength(3);
       await expectCode(svc.landscapes.import({ format: 'nope' }), 'IMPORT_INVALID');
     });
 

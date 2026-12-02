@@ -69,6 +69,9 @@ function makeTx(db: Db, session?: ClientSession): RepositoryTx {
       EntityMap['diagramConnections']
     >,
     flows: store(db, 'flows', session) as ScopedStore<EntityMap['flows']>,
+    environments: store(db, 'environments', session) as ScopedStore<EntityMap['environments']>,
+    pipelines: store(db, 'pipelines', session) as ScopedStore<EntityMap['pipelines']>,
+    deployments: store(db, 'deployments', session) as ScopedStore<EntityMap['deployments']>,
   };
 }
 
@@ -81,7 +84,21 @@ const MONGO_INDEXES: Record<EntityName, string[]> = {
   diagramObjects: ['landscapeId', 'diagramId', 'objectId'],
   diagramConnections: ['landscapeId', 'diagramId', 'connectionId'],
   flows: ['landscapeId', 'diagramId'],
+  environments: ['landscapeId'],
+  pipelines: ['landscapeId'],
+  deployments: ['landscapeId', 'environmentId', 'objectId'],
 };
+
+/** Collections that existed in schema version 1 (frozen). */
+const V1_ENTITIES: EntityName[] = [
+  'landscapes',
+  'objects',
+  'connections',
+  'diagrams',
+  'diagramObjects',
+  'diagramConnections',
+  'flows',
+];
 
 /**
  * MongoDB schema migrations. Same policy as the SQL list: APPEND-ONLY, never edit a released
@@ -92,7 +109,18 @@ export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Prom
     version: 1,
     name: '0001_indexes',
     async up(db) {
-      for (const name of ENTITY_NAMES) {
+      for (const name of V1_ENTITIES) {
+        const col = db.collection(ENTITY_SPECS[name].table);
+        for (const field of MONGO_INDEXES[name]) await col.createIndex({ [field]: 1 });
+      }
+    },
+  },
+  {
+    version: 2,
+    name: '0002_delivery',
+    async up(db) {
+      // Collections are created on first insert; only the indexes need creating.
+      for (const name of ['environments', 'pipelines', 'deployments'] as const) {
         const col = db.collection(ENTITY_SPECS[name].table);
         for (const field of MONGO_INDEXES[name]) await col.createIndex({ [field]: 1 });
       }
@@ -117,6 +145,9 @@ export class MongoRepository implements Repository {
   readonly diagramObjects: RepositoryTx['diagramObjects'];
   readonly diagramConnections: RepositoryTx['diagramConnections'];
   readonly flows: RepositoryTx['flows'];
+  readonly environments: RepositoryTx['environments'];
+  readonly pipelines: RepositoryTx['pipelines'];
+  readonly deployments: RepositoryTx['deployments'];
   private readonly db: Db;
 
   constructor(
@@ -132,6 +163,9 @@ export class MongoRepository implements Repository {
     this.diagramObjects = tx.diagramObjects;
     this.diagramConnections = tx.diagramConnections;
     this.flows = tx.flows;
+    this.environments = tx.environments;
+    this.pipelines = tx.pipelines;
+    this.deployments = tx.deployments;
   }
 
   /** Detect transaction support (replica set or mongos). Call after connecting. */

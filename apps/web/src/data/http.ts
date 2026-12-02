@@ -87,6 +87,24 @@ export class HttpClient implements DataClient {
     update: (id, input) => this.patch(`/flows/${id}`, input),
     delete: (id) => this.del(`/flows/${id}`),
   };
+
+  private crud<K extends 'environments' | 'pipelines' | 'deployments'>(kind: K): DataClient[K] {
+    return {
+      list: (landscapeId: string) => this.get(`/landscapes/${landscapeId}/${kind}`),
+      create: (landscapeId: string, input: unknown) =>
+        this.post(`/landscapes/${landscapeId}/${kind}`, input),
+      update: (id: string, input: unknown) => this.patch(`/${kind}/${id}`, input),
+      delete: (id: string) => this.del(`/${kind}/${id}`),
+    } as DataClient[K];
+  }
+
+  environments = this.crud('environments');
+  pipelines = this.crud('pipelines');
+  deployments = this.crud('deployments');
+
+  delivery: DataClient['delivery'] = {
+    view: (landscapeId) => this.get(`/landscapes/${landscapeId}/delivery`),
+  };
 }
 
 /** Is the API reachable? Used at startup to decide whether to offer demo mode. */

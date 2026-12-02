@@ -35,6 +35,20 @@ function sampleLandscape(name = 'Contract') {
     [c1, 'first'],
     [c2, 'second'],
   ]);
+  const stg = b.environment('Staging', 'pre-prod');
+  const prod = b.environment('Production');
+  b.pipeline('CI', {
+    repository: 'https://github.com/acme/shop.git',
+    branch: 'main',
+    provider: 'GitHub Actions',
+    objects: [api, db],
+    stages: [
+      ['Build', null],
+      ['Deploy staging', stg],
+      ['Release "prod"', prod, true],
+    ],
+  });
+  b.deployment(prod, api, { url: 'https://api.example.com', version: '1.2.3', notes: 'ünïcode' });
   return b.build();
 }
 
@@ -47,6 +61,9 @@ async function insertSnapshot(repo: Repository, s: ReturnType<typeof sampleLands
     await tx.diagramObjects.insert(s.diagramObjects);
     await tx.diagramConnections.insert(s.diagramConnections);
     await tx.flows.insert(s.flows);
+    await tx.environments.insert(s.environments);
+    await tx.pipelines.insert(s.pipelines);
+    await tx.deployments.insert(s.deployments);
   });
 }
 
@@ -95,6 +112,9 @@ export function repositoryContract(target: ContractTarget): void {
         byId(s.diagramConnections),
       );
       expect(byId(await repo.flows.list(s.landscape.id))).toEqual(byId(s.flows));
+      expect(byId(await repo.environments.list(s.landscape.id))).toEqual(byId(s.environments));
+      expect(byId(await repo.pipelines.list(s.landscape.id))).toEqual(byId(s.pipelines));
+      expect(byId(await repo.deployments.list(s.landscape.id))).toEqual(byId(s.deployments));
     });
 
     it('lists landscapes', async () => {
@@ -149,6 +169,9 @@ export function repositoryContract(target: ContractTarget): void {
       await repo.connections.delete([]);
       await repo.transaction(async (tx) => {
         for (const n of [
+          'deployments',
+          'pipelines',
+          'environments',
           'flows',
           'diagramConnections',
           'diagramObjects',
@@ -230,6 +253,7 @@ export function repositoryContract(target: ContractTarget): void {
         repo = await target.reopen!(repo);
         expect(await repo.landscapes.get(s.landscape.id)).toEqual(s.landscape);
         expect(byId(await repo.flows.list(s.landscape.id))).toEqual(byId(s.flows));
+        expect(byId(await repo.pipelines.list(s.landscape.id))).toEqual(byId(s.pipelines));
       });
     }
   });

@@ -115,6 +115,48 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
     ],
     indexes: ['landscape_id', 'diagram_id'],
   },
+  environments: {
+    entity: 'environments',
+    table: 'environments',
+    columns: [
+      ...scoped,
+      c('name', 'name'),
+      c('description', 'text'),
+      c('position', 'number', 'sort_position'),
+      ...times,
+    ],
+    indexes: ['landscape_id'],
+  },
+  pipelines: {
+    entity: 'pipelines',
+    table: 'pipelines',
+    columns: [
+      ...scoped,
+      c('name', 'name'),
+      c('description', 'text'),
+      c('repository', 'text', 'repository_url'),
+      c('branch', 'name'),
+      c('provider', 'name'),
+      c('objectIds', 'json'),
+      c('stages', 'json'),
+      ...times,
+    ],
+    indexes: ['landscape_id'],
+  },
+  deployments: {
+    entity: 'deployments',
+    table: 'deployments',
+    columns: [
+      ...scoped,
+      c('environmentId', 'ref'),
+      c('objectId', 'ref'),
+      c('url', 'text', 'endpoint_url'),
+      c('version', 'name', 'version_label'),
+      c('notes', 'text'),
+      ...times,
+    ],
+    indexes: ['landscape_id', 'environment_id', 'object_id'],
+  },
 };
 
 export function toRow(spec: EntitySpec, entity: object): Record<string, unknown> {

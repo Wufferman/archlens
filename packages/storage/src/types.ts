@@ -1,9 +1,12 @@
 import type {
   Connection,
+  Deployment,
   Diagram,
   DiagramConnection,
   DiagramObject,
+  Environment,
   Flow,
+  Pipeline,
   Landscape,
   ModelObject,
 } from '@archlens/model';
@@ -27,6 +30,9 @@ export interface EntityMap {
   diagramObjects: DiagramObject;
   diagramConnections: DiagramConnection;
   flows: Flow;
+  environments: Environment;
+  pipelines: Pipeline;
+  deployments: Deployment;
 }
 export type EntityName = keyof EntityMap;
 export type ScopedEntityName = Exclude<EntityName, 'landscapes'>;
@@ -39,6 +45,9 @@ export const ENTITY_NAMES: EntityName[] = [
   'diagramObjects',
   'diagramConnections',
   'flows',
+  'environments',
+  'pipelines',
+  'deployments',
 ];
 export const SCOPED_ENTITY_NAMES: ScopedEntityName[] = ENTITY_NAMES.filter(
   (n): n is ScopedEntityName => n !== 'landscapes',
@@ -73,6 +82,9 @@ export interface RepositoryTx {
   diagramObjects: ScopedStore<DiagramObject>;
   diagramConnections: ScopedStore<DiagramConnection>;
   flows: ScopedStore<Flow>;
+  environments: ScopedStore<Environment>;
+  pipelines: ScopedStore<Pipeline>;
+  deployments: ScopedStore<Deployment>;
 }
 
 /** Where the database schema stands relative to this version of archlens. */

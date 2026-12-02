@@ -117,6 +117,74 @@ export const FlowSchema = z.object({
 });
 export type Flow = z.infer<typeof FlowSchema>;
 
+// ---------------------------------------------------------------------------
+// Delivery: where code lives, how it is built and deployed, and what each environment talks to.
+// Kept deliberately small so it stays easy to maintain: environments, pipelines (one per
+// repository/workflow, with ordered stages that may deploy to an environment) and optional
+// per-environment deployment details. Everything else is derived from the model.
+// ---------------------------------------------------------------------------
+
+const ShortText = z.string().trim().max(200);
+const Url = z.string().trim().max(2000);
+
+export const EnvironmentSchema = z.object({
+  id: IdSchema,
+  landscapeId: IdSchema,
+  name: Name,
+  description: Description.default(''),
+  /** Left-to-right order in the delivery view (dev → staging → production). */
+  position: z.number().int().min(0).max(10_000).default(0),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type Environment = z.infer<typeof EnvironmentSchema>;
+
+export const PipelineStageSchema = z.object({
+  id: IdSchema,
+  name: z.string().trim().min(1).max(100),
+  /** The environment this stage deploys to; null for build/test stages. */
+  environmentId: IdSchema.nullable().default(null),
+  /** Needs a manual approval/trigger. */
+  manual: z.boolean().default(false),
+});
+export type PipelineStage = z.infer<typeof PipelineStageSchema>;
+
+export const PipelineSchema = z.object({
+  id: IdSchema,
+  landscapeId: IdSchema,
+  name: Name,
+  description: Description.default(''),
+  /** Where the code is stored, e.g. https://github.com/acme/webshop or acme/webshop. */
+  repository: Url.default(''),
+  branch: ShortText.default(''),
+  /** CI/CD system, e.g. GitHub Actions, GitLab CI, Jenkins, Argo CD. */
+  provider: ShortText.default(''),
+  /** Model objects (usually apps and stores) this pipeline builds and deploys. */
+  objectIds: z.array(IdSchema).max(200).default([]),
+  stages: z.array(PipelineStageSchema).max(50).default([]),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type Pipeline = z.infer<typeof PipelineSchema>;
+
+/**
+ * Optional details about one object in one environment: the URL of an app in staging, the version
+ * running, or which instance of an external service (sandbox vs live) an environment uses.
+ * An explicit deployment also marks an object as present in an environment without a pipeline.
+ */
+export const DeploymentSchema = z.object({
+  id: IdSchema,
+  landscapeId: IdSchema,
+  environmentId: IdSchema,
+  objectId: IdSchema,
+  url: Url.default(''),
+  version: ShortText.default(''),
+  notes: z.string().max(2000).default(''),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type Deployment = z.infer<typeof DeploymentSchema>;
+
 /** Everything that belongs to one landscape. Also the body of the JSON export format. */
 export const LandscapeSnapshotSchema = z.object({
   landscape: LandscapeSchema,
@@ -126,11 +194,14 @@ export const LandscapeSnapshotSchema = z.object({
   diagramObjects: z.array(DiagramObjectSchema).default([]),
   diagramConnections: z.array(DiagramConnectionSchema).default([]),
   flows: z.array(FlowSchema).default([]),
+  environments: z.array(EnvironmentSchema).default([]),
+  pipelines: z.array(PipelineSchema).default([]),
+  deployments: z.array(DeploymentSchema).default([]),
 });
 export type LandscapeSnapshot = z.infer<typeof LandscapeSnapshotSchema>;
 
 export const EXPORT_FORMAT = 'archlens.landscape';
-export const EXPORT_VERSION = 1;
+export const EXPORT_VERSION = 2;
 
 export const ExportDocumentSchema = LandscapeSnapshotSchema.extend({
   format: z.literal(EXPORT_FORMAT),
@@ -275,3 +346,62 @@ export const UpdateFlowInputSchema = z
   .partial()
   .strict();
 export type UpdateFlowInput = z.infer<typeof UpdateFlowInputSchema>;
+
+// --- delivery inputs ---
+
+export const CreateEnvironmentInputSchema = z.object({
+  id: IdSchema.optional(),
+  name: Name,
+  description: Description.optional(),
+  position: z.number().int().min(0).max(10_000).optional(),
+});
+export type CreateEnvironmentInput = z.infer<typeof CreateEnvironmentInputSchema>;
+
+export const UpdateEnvironmentInputSchema = z
+  .object({ name: Name, description: Description, position: z.number().int().min(0).max(10_000) })
+  .partial()
+  .strict();
+export type UpdateEnvironmentInput = z.infer<typeof UpdateEnvironmentInputSchema>;
+
+export const PipelineStageInputSchema = z.object({
+  id: IdSchema.optional(),
+  name: z.string().trim().min(1).max(100),
+  environmentId: IdSchema.nullable().optional(),
+  manual: z.boolean().optional(),
+});
+export type PipelineStageInput = z.infer<typeof PipelineStageInputSchema>;
+
+const pipelineFields = {
+  name: Name,
+  description: Description,
+  repository: Url,
+  branch: ShortText,
+  provider: ShortText,
+  objectIds: z.array(IdSchema).max(200),
+  stages: z.array(PipelineStageInputSchema).max(50),
+};
+
+export const CreatePipelineInputSchema = z
+  .object(pipelineFields)
+  .partial()
+  .required({ name: true })
+  .extend({ id: IdSchema.optional() });
+export type CreatePipelineInput = z.infer<typeof CreatePipelineInputSchema>;
+
+export const UpdatePipelineInputSchema = z.object(pipelineFields).partial().strict();
+export type UpdatePipelineInput = z.infer<typeof UpdatePipelineInputSchema>;
+
+const deploymentFields = {
+  url: Url,
+  version: ShortText,
+  notes: z.string().max(2000),
+};
+
+export const CreateDeploymentInputSchema = z
+  .object(deploymentFields)
+  .partial()
+  .extend({ id: IdSchema.optional(), environmentId: IdSchema, objectId: IdSchema });
+export type CreateDeploymentInput = z.infer<typeof CreateDeploymentInputSchema>;
+
+export const UpdateDeploymentInputSchema = z.object(deploymentFields).partial().strict();
+export type UpdateDeploymentInput = z.infer<typeof UpdateDeploymentInputSchema>;

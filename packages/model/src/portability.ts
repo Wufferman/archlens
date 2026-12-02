@@ -21,6 +21,9 @@ export function toExportDocument(snapshot: LandscapeSnapshot): ExportDocument {
     diagramObjects: snapshot.diagramObjects,
     diagramConnections: snapshot.diagramConnections,
     flows: snapshot.flows,
+    environments: snapshot.environments,
+    pipelines: snapshot.pipelines,
+    deployments: snapshot.deployments,
   };
 }
 
@@ -34,7 +37,14 @@ export const EXPORT_UPGRADERS: Record<
   number,
   (doc: Record<string, unknown>) => Record<string, unknown>
 > = {
-  // 1: (doc) => ({ ...doc, version: 2, objects: (doc.objects as any[]).map((o) => ({ ...o, status: 'live' })) }),
+  // v1 → v2 (archlens 0.2): adds delivery data (environments, pipelines, deployments).
+  1: (doc) => ({
+    ...doc,
+    version: 2,
+    environments: doc.environments ?? [],
+    pipelines: doc.pipelines ?? [],
+    deployments: doc.deployments ?? [],
+  }),
 };
 
 /** Bring an older export document up to the current format version. */
@@ -97,6 +107,10 @@ export function integrityProblems(s: LandscapeSnapshot): string[] {
     ...s.diagramObjects,
     ...s.diagramConnections,
     ...s.flows,
+    ...s.environments,
+    ...s.pipelines,
+    ...s.deployments,
+    ...s.pipelines.flatMap((p) => p.stages),
   ];
   for (const r of all) {
     if (seen.has(r.id)) problems.push(`duplicate id ${r.id}`);
@@ -133,6 +147,23 @@ export function integrityProblems(s: LandscapeSnapshot): string[] {
       if (!connections.has(step.connectionId))
         problems.push(`flow ${f.name}: step connection missing`);
     }
+  }
+  const environments = indexById(s.environments);
+  for (const p of s.pipelines) {
+    for (const oid of p.objectIds)
+      if (!objects.has(oid)) problems.push(`pipeline ${p.name}: object ${oid} missing`);
+    for (const st of p.stages)
+      if (st.environmentId && !environments.has(st.environmentId))
+        problems.push(`pipeline ${p.name}: stage ${st.name} environment missing`);
+  }
+  const deploymentKeys = new Set<string>();
+  for (const d of s.deployments) {
+    if (!environments.has(d.environmentId) || !objects.has(d.objectId))
+      problems.push(`deployment ${d.id}: missing environment or object`);
+    const key = `${d.environmentId}:${d.objectId}`;
+    if (deploymentKeys.has(key))
+      problems.push(`deployment ${d.id}: duplicate for object/environment`);
+    deploymentKeys.add(key);
   }
   return problems;
 }
@@ -200,6 +231,25 @@ export function remapSnapshot(
       landscapeId,
       diagramId: id(f.diagramId),
       steps: f.steps.map((st) => ({ ...st, id: id(st.id), connectionId: id(st.connectionId) })),
+    })),
+    environments: s.environments.map((e) => ({ ...e, id: id(e.id), landscapeId })),
+    pipelines: s.pipelines.map((p) => ({
+      ...p,
+      id: id(p.id),
+      landscapeId,
+      objectIds: p.objectIds.map(id),
+      stages: p.stages.map((st) => ({
+        ...st,
+        id: id(st.id),
+        environmentId: ref(st.environmentId),
+      })),
+    })),
+    deployments: s.deployments.map((d) => ({
+      ...d,
+      id: id(d.id),
+      landscapeId,
+      environmentId: id(d.environmentId),
+      objectId: id(d.objectId),
     })),
   };
 }

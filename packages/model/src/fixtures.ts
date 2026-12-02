@@ -1,6 +1,9 @@
 import { nowIso, uuidv7 } from './ids';
 import { childDiagramLevel, DEFAULT_NODE_SIZE } from './rules';
 import type {
+  Deployment,
+  Environment,
+  Pipeline,
   Connection,
   ConnectionDirection,
   Diagram,
@@ -39,6 +42,9 @@ export class SnapshotBuilder {
       diagramObjects: [],
       diagramConnections: [],
       flows: [],
+      environments: [],
+      pipelines: [],
+      deployments: [],
     };
     this.rootDiagram = this.diagram('context', null, 'Context');
   }
@@ -149,6 +155,73 @@ export class SnapshotBuilder {
     };
     this.snapshot.flows.push(f);
     return f;
+  }
+
+  environment(name: string, description = ''): Environment {
+    const e: Environment = {
+      id: uuidv7(),
+      landscapeId: this.landscapeId,
+      name,
+      description,
+      position: this.snapshot.environments.length,
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.snapshot.environments.push(e);
+    return e;
+  }
+
+  pipeline(
+    name: string,
+    options: {
+      repository?: string;
+      branch?: string;
+      provider?: string;
+      description?: string;
+      objects?: ModelObject[];
+      stages?: [string, Environment | null, boolean?][];
+    } = {},
+  ): Pipeline {
+    const p: Pipeline = {
+      id: uuidv7(),
+      landscapeId: this.landscapeId,
+      name,
+      description: options.description ?? '',
+      repository: options.repository ?? '',
+      branch: options.branch ?? '',
+      provider: options.provider ?? '',
+      objectIds: (options.objects ?? []).map((o) => o.id),
+      stages: (options.stages ?? []).map(([stageName, env, manual]) => ({
+        id: uuidv7(),
+        name: stageName,
+        environmentId: env?.id ?? null,
+        manual: manual ?? false,
+      })),
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.snapshot.pipelines.push(p);
+    return p;
+  }
+
+  deployment(
+    environment: Environment,
+    object: ModelObject,
+    details: { url?: string; version?: string; notes?: string } = {},
+  ): Deployment {
+    const d: Deployment = {
+      id: uuidv7(),
+      landscapeId: this.landscapeId,
+      environmentId: environment.id,
+      objectId: object.id,
+      url: details.url ?? '',
+      version: details.version ?? '',
+      notes: details.notes ?? '',
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.snapshot.deployments.push(d);
+    return d;
   }
 
   build(): LandscapeSnapshot {

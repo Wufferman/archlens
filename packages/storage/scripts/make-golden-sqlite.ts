@@ -29,6 +29,9 @@ await repo.transaction(async (tx) => {
   await tx.diagramObjects.insert(s.diagramObjects);
   await tx.diagramConnections.insert(s.diagramConnections);
   await tx.flows.insert(s.flows);
+  await tx.environments.insert(s.environments);
+  await tx.pipelines.insert(s.pipelines);
+  await tx.deployments.insert(s.deployments);
 });
 const { sql } = await import('kysely');
 await sql`PRAGMA wal_checkpoint(TRUNCATE)`.execute((repo as never as { db: Kysely<unknown> }).db);

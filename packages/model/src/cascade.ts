@@ -1,5 +1,5 @@
 import { descendantsOf } from './rules';
-import type { Flow, LandscapeSnapshot } from './schemas';
+import type { Flow, LandscapeSnapshot, Pipeline } from './schemas';
 
 /** The set of records a delete operation removes or rewrites. Computed purely from a snapshot. */
 export interface DeletionPlan {
@@ -11,6 +11,12 @@ export interface DeletionPlan {
   flowIds: string[];
   /** Flows that survive but lose steps referencing deleted connections. */
   flowUpdates: Flow[];
+  /** Environments removed (environment deletion only). */
+  environmentIds: string[];
+  /** Deployment details of deleted objects or environments. */
+  deploymentIds: string[];
+  /** Pipelines that survive but lose references to deleted objects or environments. */
+  pipelineUpdates: Pipeline[];
 }
 
 export function emptyPlan(): DeletionPlan {
@@ -22,6 +28,9 @@ export function emptyPlan(): DeletionPlan {
     diagramConnectionIds: [],
     flowIds: [],
     flowUpdates: [],
+    environmentIds: [],
+    deploymentIds: [],
+    pipelineUpdates: [],
   };
 }
 
@@ -51,6 +60,14 @@ function finishPlan(
     const steps = flow.steps.filter((s) => !connectionIds.has(s.connectionId));
     if (steps.length !== flow.steps.length) flowUpdates.push({ ...flow, steps });
   }
+  const deploymentIds = snapshot.deployments
+    .filter((d) => objectIds.has(d.objectId))
+    .map((d) => d.id);
+  const pipelineUpdates: Pipeline[] = [];
+  for (const p of snapshot.pipelines) {
+    const kept = p.objectIds.filter((id) => !objectIds.has(id));
+    if (kept.length !== p.objectIds.length) pipelineUpdates.push({ ...p, objectIds: kept });
+  }
   return {
     objectIds: [...objectIds],
     connectionIds: [...connectionIds],
@@ -59,6 +76,9 @@ function finishPlan(
     diagramConnectionIds,
     flowIds,
     flowUpdates,
+    environmentIds: [],
+    deploymentIds,
+    pipelineUpdates,
   };
 }
 
@@ -95,14 +115,39 @@ export function planConnectionDeletion(
   return finishPlan(snapshot, new Set(), new Set([connectionId]), new Set());
 }
 
+/** Deleting an environment removes its deployment details and unlinks pipeline stages from it. */
+export function planEnvironmentDeletion(
+  snapshot: LandscapeSnapshot,
+  environmentId: string,
+): DeletionPlan {
+  if (!snapshot.environments.some((e) => e.id === environmentId)) return emptyPlan();
+  return {
+    ...emptyPlan(),
+    environmentIds: [environmentId],
+    deploymentIds: snapshot.deployments
+      .filter((d) => d.environmentId === environmentId)
+      .map((d) => d.id),
+    pipelineUpdates: snapshot.pipelines
+      .filter((p) => p.stages.some((st) => st.environmentId === environmentId))
+      .map((p) => ({
+        ...p,
+        stages: p.stages.map((st) =>
+          st.environmentId === environmentId ? { ...st, environmentId: null } : st,
+        ),
+      })),
+  };
+}
+
 /** Order in which a plan's deletes are applied: references first, referenced records last. */
 export const DELETION_ORDER = [
+  'deployments',
   'flows',
   'diagramConnections',
   'diagramObjects',
   'connections',
   'diagrams',
   'objects',
+  'environments',
 ] as const;
 
 export function planIsEmpty(plan: DeletionPlan): boolean {
@@ -113,7 +158,10 @@ export function planIsEmpty(plan: DeletionPlan): boolean {
       plan.diagramObjectIds.length +
       plan.diagramConnectionIds.length +
       plan.flowIds.length +
-      plan.flowUpdates.length ===
+      plan.flowUpdates.length +
+      plan.environmentIds.length +
+      plan.deploymentIds.length +
+      plan.pipelineUpdates.length ===
     0
   );
 }

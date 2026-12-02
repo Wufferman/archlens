@@ -154,5 +154,64 @@ export function buildDemoLandscape(): LandscapeSnapshot {
     'What happens inside the Webshop when an order is placed.',
   );
 
+  // --- Delivery: repositories, pipelines and environments ------------------
+  const dev = b.environment('Development', 'Shared dev cluster, deployed on every merge.');
+  const staging = b.environment('Staging', 'Production-like; used for release testing.');
+  const prod = b.environment('Production', 'Live shop at shop.example.com.');
+  b.pipeline('Storefront CI/CD', {
+    repository: 'https://github.com/example/webshop-web',
+    branch: 'main',
+    provider: 'GitHub Actions',
+    description: 'Builds the SPA, uploads it to the CDN.',
+    objects: [web],
+    stages: [
+      ['Build & test', null],
+      ['Deploy dev', dev],
+      ['Deploy staging', staging],
+      ['Release', prod, true],
+    ],
+  });
+  b.pipeline('Backend CI/CD', {
+    repository: 'https://github.com/example/webshop-api',
+    branch: 'main',
+    provider: 'GitHub Actions',
+    description: 'Builds container images for the API and the payment worker.',
+    objects: [api, worker],
+    stages: [
+      ['Build & test', null],
+      ['Image scan', null],
+      ['Deploy dev', dev],
+      ['Deploy staging', staging],
+      ['Release', prod, true],
+    ],
+  });
+  b.pipeline('Infrastructure', {
+    repository: 'https://github.com/example/infrastructure',
+    branch: 'main',
+    provider: 'Terraform Cloud',
+    description: 'Managed database and message broker.',
+    objects: [orderDb, queue],
+    stages: [
+      ['Plan', null],
+      ['Apply staging', staging],
+      ['Apply production', prod, true],
+    ],
+  });
+  b.deployment(dev, orderDb, { notes: 'Postgres container per developer namespace' });
+  b.deployment(dev, queue, { notes: 'RabbitMQ container' });
+  b.deployment(dev, payments, {
+    url: 'https://sandbox.payments.example',
+    notes: 'Test cards only',
+  });
+  b.deployment(dev, email, { notes: 'Captured by a local mail catcher' });
+  b.deployment(dev, web, { url: 'https://dev.shop.example.com' });
+  b.deployment(staging, web, { url: 'https://staging.shop.example.com' });
+  b.deployment(staging, payments, { url: 'https://sandbox.payments.example' });
+  b.deployment(staging, email, { url: 'smtp://sandbox.mail.example' });
+  b.deployment(prod, web, { url: 'https://shop.example.com', version: '2026.11.3' });
+  b.deployment(prod, api, { url: 'https://api.shop.example.com', version: '2026.11.3' });
+  b.deployment(prod, payments, { url: 'https://api.payments.example' });
+  b.deployment(prod, email, { url: 'smtp://mail.example' });
+
   return b.build();
 }

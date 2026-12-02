@@ -131,35 +131,93 @@ const V1_INDEXES: Record<string, string[]> = {
   flows: ['landscape_id', 'diagram_id'],
 };
 
+/** Schema version 2 additions (frozen, like V1). */
+const V2_TABLES: Record<string, [string, ColumnKind][]> = {
+  environments: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['name', 'name'],
+    ['description', 'text'],
+    ['sort_position', 'number'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+  pipelines: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['name', 'name'],
+    ['description', 'text'],
+    ['repository_url', 'text'],
+    ['branch', 'name'],
+    ['provider', 'name'],
+    ['object_ids', 'json'],
+    ['stages', 'json'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+  deployments: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['environment_id', 'ref'],
+    ['object_id', 'ref'],
+    ['endpoint_url', 'text'],
+    ['version_label', 'name'],
+    ['notes', 'text'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+};
+const V2_INDEXES: Record<string, string[]> = {
+  environments: ['landscape_id'],
+  pipelines: ['landscape_id'],
+  deployments: ['landscape_id', 'environment_id', 'object_id'],
+};
+
+async function createTables(
+  db: Kysely<any>,
+  driver: SqlDriver,
+  tables: Record<string, [string, ColumnKind][]>,
+  indexes: Record<string, string[]>,
+) {
+  for (const [table, columns] of Object.entries(tables)) {
+    let t = db.schema.createTable(table).ifNotExists();
+    for (const [column, kind] of columns) {
+      t = t.addColumn(column, sql.raw(columnType(kind)) as any, (c) => {
+        let b = c;
+        if (kind === 'id') b = b.primaryKey();
+        if (kind !== 'nullableRef') b = b.notNull();
+        return b;
+      });
+    }
+    if (isMysqlLike(driver))
+      t = t.modifyEnd(sql`default character set utf8mb4 collate utf8mb4_bin`);
+    await t.execute();
+    for (const column of indexes[table]!) {
+      // MySQL has no CREATE INDEX IF NOT EXISTS; the migrator guarantees this runs once.
+      let idx = db.schema.createIndex(`idx_${table}_${column}`).on(table).column(column);
+      if (!isMysqlLike(driver)) idx = idx.ifNotExists();
+      await idx.execute();
+    }
+  }
+}
+
 export const SQL_MIGRATIONS: SqlMigration[] = [
   {
     name: '0001_initial_schema',
     async up(db, driver) {
-      for (const [table, columns] of Object.entries(V1_TABLES)) {
-        let t = db.schema.createTable(table).ifNotExists();
-        for (const [column, kind] of columns) {
-          t = t.addColumn(column, sql.raw(columnType(kind)) as any, (c) => {
-            let b = c;
-            if (kind === 'id') b = b.primaryKey();
-            if (kind !== 'nullableRef') b = b.notNull();
-            return b;
-          });
-        }
-        if (isMysqlLike(driver))
-          t = t.modifyEnd(sql`default character set utf8mb4 collate utf8mb4_bin`);
-        await t.execute();
-        for (const column of V1_INDEXES[table]!) {
-          // MySQL has no CREATE INDEX IF NOT EXISTS; the migrator guarantees this runs once.
-          let idx = db.schema.createIndex(`idx_${table}_${column}`).on(table).column(column);
-          if (!isMysqlLike(driver)) idx = idx.ifNotExists();
-          await idx.execute();
-        }
-      }
+      await createTables(db, driver, V1_TABLES, V1_INDEXES);
+    },
+  },
+  {
+    // archlens 0.2: delivery view (environments, pipelines, deployments). New tables only.
+    name: '0002_delivery',
+    async up(db, driver) {
+      await createTables(db, driver, V2_TABLES, V2_INDEXES);
     },
   },
   // Append new migrations here. Example of a safe, data-preserving change:
   // {
-  //   name: '0002_object_status',
+  //   name: '0003_object_status',
   //   async up(db) {
   //     await db.schema.alterTable('model_objects')
   //       .addColumn('status', sql.raw('varchar(32)') as any, (c) => c.notNull().defaultTo('live'))

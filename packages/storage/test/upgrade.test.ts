@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
 import { sql, type Kysely } from 'kysely';
-import { integrityProblems, type LandscapeSnapshot } from '@archlens/model';
+import { buildDemoLandscape, integrityProblems, type LandscapeSnapshot } from '@archlens/model';
 import { connectWithRetry, prepareDatabase, SchemaTooNewError, type Repository } from '../src/node';
 import { SQL_MIGRATIONS } from '../src/sql-migrations';
 import { MONGO_MIGRATIONS } from '../src/mongo';
@@ -25,6 +25,9 @@ async function snapshotOf(repo: Repository): Promise<LandscapeSnapshot> {
     diagramObjects: await repo.diagramObjects.list(id),
     diagramConnections: await repo.diagramConnections.list(id),
     flows: await repo.flows.list(id),
+    environments: await repo.environments.list(id),
+    pipelines: await repo.pipelines.list(id),
+    deployments: await repo.deployments.list(id),
   };
 }
 
@@ -141,6 +144,44 @@ describe('upgrading installed databases', () => {
     ).rejects.toBeInstanceOf(SchemaTooNewError);
     await expect(repo.migrate()).rejects.toThrow(/newer version of archlens/);
     expect(await repo.dumpRaw()).toEqual(before);
+    await repo.close();
+  });
+
+  it('upgrades a version-1 browser database (before delivery data) without losing data', async () => {
+    const name = `v1-${Date.now()}`;
+    const v1Stores = [
+      'landscapes',
+      'objects',
+      'connections',
+      'diagrams',
+      'diagramObjects',
+      'diagramConnections',
+      'flows',
+    ];
+    const old = await openDB(name, 1, {
+      upgrade(d) {
+        for (const n of v1Stores) {
+          const st = d.createObjectStore(n, { keyPath: 'id' });
+          if (n !== 'landscapes') st.createIndex('landscapeId', 'landscapeId');
+        }
+      },
+    });
+    const s = buildDemoLandscape();
+    const tx = old.transaction(v1Stores, 'readwrite');
+    for (const n of v1Stores) {
+      const rows =
+        n === 'landscapes' ? [s.landscape] : (s as never as Record<string, unknown[]>)[n]!;
+      for (const r of rows) await tx.objectStore(n).put(r);
+    }
+    await tx.done;
+    old.close();
+    const repo = await IndexedDbRepository.open(name);
+    const after = await snapshotOf(repo);
+    expect(after.objects).toHaveLength(s.objects.length);
+    expect(after.flows).toHaveLength(s.flows.length);
+    expect(after.environments).toEqual([]);
+    await repo.environments.insert(s.environments);
+    expect(await repo.environments.list(s.landscape.id)).toHaveLength(s.environments.length);
     await repo.close();
   });
 

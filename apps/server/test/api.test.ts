@@ -96,6 +96,43 @@ describe('REST API', () => {
     expect(snap.body.diagrams).toHaveLength(1);
   });
 
+  it('serves delivery CRUD and the derived delivery view', async () => {
+    const created = await call('POST', '/api/landscapes', { name: 'Delivery' });
+    const L = created.body.data.landscape.id;
+    const sys = await call('POST', `/api/landscapes/${L}/objects`, { type: 'system', name: 'S' });
+    const appObj = await call('POST', `/api/landscapes/${L}/objects`, {
+      type: 'app',
+      name: 'A',
+      parentId: sys.body.data.object.id,
+    });
+    const env = await call('POST', `/api/landscapes/${L}/environments`, { name: 'Prod' });
+    expect(env.status).toBe(201);
+    const pipe = await call('POST', `/api/landscapes/${L}/pipelines`, {
+      name: 'CI',
+      repository: 'acme/s',
+      objectIds: [appObj.body.data.object.id],
+      stages: [{ name: 'Deploy', environmentId: env.body.data.id }],
+    });
+    expect(pipe.status).toBe(201);
+    const dep = await call('POST', `/api/landscapes/${L}/deployments`, {
+      environmentId: env.body.data.id,
+      objectId: appObj.body.data.object.id,
+      url: 'https://a.example',
+    });
+    expect(dep.status).toBe(201);
+    expect(
+      (await call('PATCH', `/api/deployments/${dep.body.data.id}`, { version: 'v2' })).body.data
+        .version,
+    ).toBe('v2');
+    expect((await call('GET', `/api/landscapes/${L}/pipelines`)).body).toHaveLength(1);
+    const view = await call('GET', `/api/landscapes/${L}/delivery`);
+    expect(view.body.environments[0].deployed[0].object.name).toBe('A');
+    expect(view.body.repositories[0].repository).toBe('acme/s');
+    const del = await call('DELETE', `/api/environments/${env.body.data.id}`);
+    expect(del.body.changes.remove.deployments).toHaveLength(1);
+    expect((await call('DELETE', `/api/pipelines/${pipe.body.data.id}`)).status).toBe(200);
+  });
+
   it('maps domain errors to HTTP status codes', async () => {
     const created = await call('POST', '/api/landscapes', { name: 'Errors' });
     const L = created.body.data.landscape.id;
