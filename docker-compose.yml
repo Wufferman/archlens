@@ -1,0 +1,130 @@
+# archlens — default stack: web (nginx) + API server with SQLite on a named volume.
+#
+#   docker compose up --build                       -> http://localhost:8080 (SQLite)
+#   docker compose --profile postgres up --build    -> PostgreSQL
+#   docker compose --profile mysql up --build       -> MySQL
+#   docker compose --profile mariadb up --build     -> MariaDB
+#   docker compose --profile mongodb up --build     -> MongoDB
+#
+# A profile starts that database container; the single `server` service detects it
+# (DB_DRIVER=auto) and connects to it. Without a profile it uses SQLite.
+#
+# All database credentials below are LOCAL DEVELOPMENT DEFAULTS ONLY. Change them
+# (or use DB_PASSWORD_FILE with Docker secrets) before exposing anything.
+
+services:
+  web:
+    image: archlens-web:local
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - '${ARCHLENS_PORT:-8080}:80'
+    environment:
+      API_UPSTREAM: http://server:3000
+    depends_on:
+      server:
+        condition: service_healthy
+
+  # One server for every profile. With DB_DRIVER=auto (compose only) it picks the
+  # database whose container is running on this network (postgres, mysql, mariadb or
+  # mongodb, i.e. whichever profile you enabled) and falls back to SQLite otherwise.
+  # Set DB_DRIVER/DATABASE_URL explicitly to point at your own database instead.
+  server:
+    image: archlens-server:local
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: '3000'
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      DB_DRIVER: ${DB_DRIVER:-auto}
+      DATABASE_URL: ${DATABASE_URL:-}
+      DB_SQLITE_PATH: /data/archlens.db
+      # Candidates for DB_DRIVER=auto. LOCAL DEVELOPMENT DEFAULT CREDENTIALS ONLY.
+      DB_AUTO_CANDIDATES: >-
+        postgres=postgres://archlens:archlens@postgres:5432/archlens,
+        mysql=mysql://archlens:archlens@mysql:3306/archlens,
+        mariadb=mariadb://archlens:archlens@mariadb:3306/archlens,
+        mongodb=mongodb://mongodb:27017/archlens?replicaSet=rs0
+    volumes:
+      - archlens-data:/data
+    depends_on:
+      postgres: { condition: service_healthy, required: false }
+      mysql: { condition: service_healthy, required: false }
+      mariadb: { condition: service_healthy, required: false }
+      mongodb: { condition: service_healthy, required: false }
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: ['postgres']
+    environment:
+      POSTGRES_USER: archlens # local dev default
+      POSTGRES_PASSWORD: archlens # local dev default
+      POSTGRES_DB: archlens
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U archlens -d archlens']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mysql:
+    image: mysql:8.4
+    profiles: ['mysql']
+    environment:
+      MYSQL_DATABASE: archlens
+      MYSQL_USER: archlens # local dev default
+      MYSQL_PASSWORD: archlens # local dev default
+      MYSQL_ROOT_PASSWORD: archlens-root # local dev default
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 -uarchlens -parchlens --silent']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  mariadb:
+    image: mariadb:11.4
+    profiles: ['mariadb']
+    environment:
+      MARIADB_DATABASE: archlens
+      MARIADB_USER: archlens # local dev default
+      MARIADB_PASSWORD: archlens # local dev default
+      MARIADB_ROOT_PASSWORD: archlens-root # local dev default
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  mongodb:
+    image: mongo:7
+    profiles: ['mongodb']
+    command: ['--replSet', 'rs0', '--bind_ip_all']
+    volumes:
+      - mongodb-data:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongodb:27017' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+volumes:
+  archlens-data:
+  postgres-data:
+  mysql-data:
+  mariadb-data:
+  mongodb-data:

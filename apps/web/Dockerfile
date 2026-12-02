@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1.7
+# archlens web UI (static build served by nginx, /api proxied to the server).
+# Build from the repository root:
+#   docker build -f apps/web/Dockerfile -t archlens-web .
+FROM node:22-bookworm-slim AS build
+WORKDIR /repo
+ENV NODE_EXTRA_CA_CERTS=/run/secrets/ca
+RUN --mount=type=secret,id=ca,required=false \
+    [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
+    npm install -g pnpm@10.28.0 --no-fund --no-audit
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY apps/web/package.json apps/web/
+COPY packages/model/package.json packages/model/
+COPY packages/core/package.json packages/core/
+COPY packages/storage/package.json packages/storage/
+RUN --mount=type=secret,id=ca,required=false \
+    [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
+    pnpm install --frozen-lockfile --filter @archlens/web... --ignore-scripts
+COPY tsconfig.base.json ./
+COPY apps/web apps/web
+COPY packages packages
+RUN pnpm --filter @archlens/web build
+
+FROM nginx:1.27-alpine AS runtime
+ENV API_UPSTREAM=http://server:3000
+COPY apps/web/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
+EXPOSE 80
+HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD wget -qO- http://127.0.0.1/healthz || exit 1

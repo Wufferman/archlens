@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  adapters:
+    name: Adapter contract tests (${{ matrix.db }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [postgres, mysql, mariadb, mongodb]
+    services:
+      postgres:
+        image: ${{ matrix.db == 'postgres' && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_USER: archlens
+          POSTGRES_PASSWORD: archlens
+          POSTGRES_DB: archlens_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U archlens" --health-interval 5s --health-timeout 3s --health-retries 20
+      mysql:
+        image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
+        env:
+          MYSQL_DATABASE: archlens_test
+          MYSQL_USER: archlens
+          MYSQL_PASSWORD: archlens
+          MYSQL_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent" --health-interval 5s --health-timeout 3s --health-retries 30
+      mariadb:
+        image: ${{ matrix.db == 'mariadb' && 'mariadb:11.4' || '' }}
+        env:
+          MARIADB_DATABASE: archlens_test
+          MARIADB_USER: archlens
+          MARIADB_PASSWORD: archlens
+          MARIADB_ROOT_PASSWORD: root
+        ports: ['3307:3306']
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 3s --health-retries 30
+      mongodb:
+        image: ${{ matrix.db == 'mongodb' && 'mongo:7' || '' }}
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'" --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      TEST_POSTGRES_URL: ${{ matrix.db == 'postgres' && 'postgres://archlens:archlens@localhost:5432/archlens_test' || '' }}
+      TEST_MYSQL_URL: ${{ matrix.db == 'mysql' && 'mysql://archlens:archlens@127.0.0.1:3306/archlens_test' || '' }}
+      TEST_MARIADB_URL: ${{ matrix.db == 'mariadb' && 'mariadb://archlens:archlens@127.0.0.1:3307/archlens_test' || '' }}
+      TEST_MONGODB_URL: ${{ matrix.db == 'mongodb' && 'mongodb://127.0.0.1:27017/archlens_test' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @archlens/storage test
+      - run: pnpm --filter @archlens/core test
+
+  e2e:
+    name: Playwright smoke tests (full stack + static demo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e --trace off
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: |
+            docs/screenshots
+            test-results
+          if-no-files-found: ignore
+
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build server image
+        run: docker build -f apps/server/Dockerfile -t archlens-server:local .
+      - name: Build web image
+        run: docker build -f apps/web/Dockerfile -t archlens-web:local .
+      - name: Smoke test default compose stack (SQLite)
+        run: |
+          docker compose up -d
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:8080/api/health | grep '"driver":"sqlite"'
+          curl -fsS http://localhost:8080/ | grep -i '<div id="root">'
+      - if: failure()
+        run: docker compose logs
