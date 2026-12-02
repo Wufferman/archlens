@@ -18,6 +18,7 @@ import { HeaderBar, Logo, ThemeToggle, ViewTabs } from '../components/Header';
 import { Button, Field, inputClass, Modal } from '../components/ui';
 import { client, mutate, useStore } from '../store';
 import { colorFor, TypeIcon } from '../lib/c4';
+import { AiAssistant } from '../components/AiAssistant';
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -119,6 +120,7 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
   const snapshot = useStore((s) => s.snapshot)!;
   const view = useMemo(() => computeDeliveryView(snapshot), [snapshot]);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [aiOpen, setAiOpen] = useState(false);
   const L = landscapeId;
   const envs = view.environments;
 
@@ -145,6 +147,13 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
         <ViewTabs active="delivery" />
         <span className="truncate text-sm text-slate-500">{snapshot.landscape.name}</span>
         <div className="ml-auto flex items-center gap-1">
+          <Button
+            variant="ghost"
+            onClick={() => setAiOpen(true)}
+            title="Let an AI agent map your CI/CD and environments"
+          >
+            ✦ AI
+          </Button>
           <Button
             variant="ghost"
             onClick={() => setDialog({ kind: 'environment', environment: null })}
@@ -268,6 +277,7 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
         </div>
       </main>
 
+      {aiOpen && <AiAssistant onClose={() => setAiOpen(false)} />}
       {dialog?.kind === 'environment' && (
         <EnvironmentDialog
           landscapeId={L}

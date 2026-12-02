@@ -255,3 +255,17 @@ describe('connection rules', () => {
     expect(() => assertValidConnection(stranger.id, app1.id, idx)).toThrow(/same landscape/);
   });
 });
+
+describe('freeSpotNear', () => {
+  it('keeps the spot when it is free and moves to the nearest free one otherwise', async () => {
+    const { freeSpotNear } = await import('../src');
+    const size = { w: 200, h: 100 };
+    expect(freeSpotNear({ x: 0, y: 0 }, size, [])).toEqual({ x: 0, y: 0 });
+    const taken = [{ x: 0, y: 0, w: 240, h: 140 }];
+    const spot = freeSpotNear({ x: 10, y: 10 }, size, taken);
+    const overlaps = (r: { x: number; y: number; w: number; h: number }) =>
+      spot.x < r.x + r.w && spot.x + size.w > r.x && spot.y < r.y + r.h && spot.y + size.h > r.y;
+    expect(taken.some(overlaps)).toBe(false);
+    expect(Math.hypot(spot.x - 10, spot.y - 10)).toBeLessThan(400);
+  });
+});

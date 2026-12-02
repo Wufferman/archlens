@@ -279,3 +279,60 @@ export function childDiagramOf(
 ): Diagram | undefined {
   return diagrams.find((d) => d.scopeObjectId === objectId);
 }
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The free position closest to `at` (top-left) for a box of `size`, so that new objects never
+ * land on top of existing ones. Searches rings of grid positions around `at`.
+ */
+export function freeSpotNear(
+  at: { x: number; y: number },
+  size: { w: number; h: number },
+  taken: readonly Rect[],
+  gap = 40,
+  /** Prefer spots fully inside this area (e.g. the visible part of the canvas). */
+  within?: Rect,
+): { x: number; y: number } {
+  const inside = (x: number, y: number) =>
+    !within ||
+    (x >= within.x &&
+      y >= within.y &&
+      x + size.w <= within.x + within.w &&
+      y + size.h <= within.y + within.h);
+  const overlaps = (x: number, y: number) =>
+    taken.some(
+      (r) =>
+        x < r.x + r.w + gap &&
+        x + size.w + gap > r.x &&
+        y < r.y + r.h + gap &&
+        y + size.h + gap > r.y,
+    );
+  if (!overlaps(at.x, at.y) && inside(at.x, at.y)) return at;
+  let fallback: { x: number; y: number } | null = null;
+  const stepX = size.w / 2 + gap;
+  const stepY = size.h / 2 + gap;
+  for (let ring = 1; ring <= 40; ring++) {
+    const candidates: { x: number; y: number; d: number }[] = [];
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+        const x = at.x + i * stepX;
+        const y = at.y + j * stepY;
+        candidates.push({ x, y, d: Math.hypot(i * stepX, j * stepY) });
+      }
+    }
+    candidates.sort((a, b) => a.d - b.d);
+    for (const c of candidates) {
+      if (overlaps(c.x, c.y)) continue;
+      if (inside(c.x, c.y)) return { x: Math.round(c.x), y: Math.round(c.y) };
+      fallback ??= { x: Math.round(c.x), y: Math.round(c.y) };
+    }
+  }
+  return fallback ?? at;
+}

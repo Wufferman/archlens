@@ -73,3 +73,19 @@ Format: date — decision — why — alternative considered.
   new tables/collections (migration `0002_delivery`, Mongo v2, IndexedDB v2). Export format v2 is
   imported from v1 by adding empty lists. Delivery edits are not on the undo stack (it is scoped to
   diagram editing), but deleting objects with undo restores their pipeline membership.
+- **2026-12-02 — AI agents and MCP (requested).** One declarative, idempotent `sync` (in
+  `packages/model` as a pure planner, applied by core in one transaction) is the single write
+  path for agents. Its properties: name matching within the parent; omitted fields are untouched;
+  deletes only with `prune` and only inside listed scopes; dry runs; new objects are auto-placed on
+  their parent's diagram. The model can be exported in the same format (`toSyncSpec`), so an agent
+  reads and writes one shape, and spec → sync round-trips with no changes (tested). The MCP server
+  (`packages/mcp`) is transport-agnostic over a `McpBackend` (core services in-process, or the
+  REST API). It is served statelessly over Streamable HTTP at `/mcp` (no session store, scales
+  like REST; optional `MCP_TOKEN`) and over stdio (`dist/mcp.js`). The in-app "AI assistant" uses
+  the same prompts and the same sync (paste → preview → apply), so it also works in the static
+  demo. No external AI calls are made by archlens (no keys, no telemetry). Alternative: an
+  in-app LLM call. Rejected, because the brief forbids external services, and agents already
+  have the codebase context.
+- **2026-12-02 — New objects never overlap.** Toolbar-created objects take the free spot nearest
+  the viewport centre, preferring the area not covered by panels (`freeSpotNear`). Sync places
+  objects below the existing ones.

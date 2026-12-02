@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
-import { childDiagramOf, diagramPath, type ObjectType } from '@archlens/model';
+import {
+  childDiagramOf,
+  DEFAULT_NODE_SIZE,
+  diagramPath,
+  freeSpotNear,
+  type ObjectType,
+} from '@archlens/model';
 import { Canvas, useDiagramView } from '../canvas/Canvas';
 import { SidePanel } from '../components/SidePanel';
 import { ModelTree } from '../components/ModelTree';
@@ -10,6 +16,7 @@ import { AddExistingDialog } from '../components/AddExistingDialog';
 import { ShortcutsHelp } from '../components/ShortcutsHelp';
 import { Breadcrumbs, HeaderBar, Logo, ThemeToggle, ViewTabs } from '../components/Header';
 import { Button } from '../components/ui';
+import { AiAssistant } from '../components/AiAssistant';
 import {
   createObjectOnDiagram,
   deleteConnectionFromModel,
@@ -39,6 +46,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
   const view = useDiagramView(diagramId);
   const rf = useReactFlow();
   const [flowsOpen, setFlowsOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   useEffect(() => useStore.setState({ lastDiagramId: diagramId }), [diagramId]);
   const diagramFlows = snapshot.flows.filter((f) => f.diagramId === diagramId && f.steps.length);
   const flowPlay = useStore((s) => s.flowPlay);
@@ -63,16 +71,24 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
     return { x: Math.round(p.x - 110), y: Math.round(p.y - 65) };
   };
 
+  /** The canvas area not covered by the toolbar and the properties panel, in flow coordinates. */
+  const visibleArea = () => {
+    const el = document.querySelector('[data-testid=canvas]')?.getBoundingClientRect();
+    if (!el) return undefined;
+    const tl = rf.screenToFlowPosition({ x: el.left + 16, y: el.top + 64 });
+    const br = rf.screenToFlowPosition({ x: el.right - 352, y: el.bottom - 16 });
+    return { x: tl.x, y: tl.y, w: Math.max(0, br.x - tl.x), h: Math.max(0, br.y - tl.y) };
+  };
+
   const addType = (type: ObjectType) => {
-    const c = center();
-    const n = view?.nodes.length ?? 0;
-    void createObjectOnDiagram(
-      type,
-      `New ${TYPE_LABELS[type]}`,
-      diagramId,
-      c.x + (n % 5) * 24,
-      c.y + (n % 5) * 24,
+    const spot = freeSpotNear(
+      center(),
+      DEFAULT_NODE_SIZE[type],
+      (view?.nodes ?? []).map((n) => n.placement),
+      40,
+      visibleArea(),
     );
+    void createObjectOnDiagram(type, `New ${TYPE_LABELS[type]}`, diagramId, spot.x, spot.y);
   };
 
   const layout = async () => {
@@ -188,6 +204,13 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
         <div className="ml-auto flex items-center gap-1">
           <Button
             variant="ghost"
+            onClick={() => setAiOpen(true)}
+            title="Let an AI agent document your codebase into this model"
+          >
+            ✦ AI
+          </Button>
+          <Button
+            variant="ghost"
             onClick={() => exportLandscapeJson(landscapeId)}
             title="Download the whole landscape as JSON"
           >
@@ -287,6 +310,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
         />
       )}
       {help && <ShortcutsHelp onClose={() => setHelp(false)} />}
+      {aiOpen && <AiAssistant onClose={() => setAiOpen(false)} />}
     </>
   );
 }

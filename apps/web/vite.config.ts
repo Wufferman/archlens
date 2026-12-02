@@ -36,8 +36,8 @@ function noNodeDrivers(): Plugin {
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
   plugins: [noNodeDrivers(), react(), tailwindcss()],
-  server: { port: 5173, proxy: { '/api': apiTarget } },
-  preview: { port: 4173, proxy: { '/api': apiTarget } },
+  server: { port: 5173, proxy: { '/api': apiTarget, '/mcp': apiTarget } },
+  preview: { port: 4173, proxy: { '/api': apiTarget, '/mcp': apiTarget } },
   build: {
     chunkSizeWarningLimit: 2000,
     rollupOptions: {

@@ -112,6 +112,65 @@ test('delivery view shows repositories, pipelines, environments and what they ta
   await expect(node(page, 'Webshop')).toBeVisible();
 });
 
+test('AI assistant: prompt, paste an answer, preview and apply it', async ({ page }) => {
+  await openHome(page);
+  await page.getByRole('button', { name: '✦ AI' }).click();
+  await expect(page.getByTestId('ai-prompt')).toContainText('Webshop');
+  await expect(page.getByTestId('ai-prompt')).toContainText('"Payment Worker"');
+  await page.getByRole('button', { name: '2 · Apply answer' }).click();
+  const answer = {
+    systems: [
+      {
+        name: 'Search',
+        description: 'Product search',
+        apps: [{ name: 'Indexer', technologies: ['OpenSearch'] }],
+      },
+    ],
+    connections: [
+      { from: 'Webshop/API', to: 'Search/Indexer', description: 'Queries', technology: 'HTTPS' },
+    ],
+  };
+  await page
+    .getByLabel('AI answer')
+    .fill(`Here you go:\n\`\`\`json\n${JSON.stringify(answer, null, 2)}\n\`\`\``);
+  await page.getByRole('button', { name: 'Preview changes' }).click();
+  const preview = page.getByTestId('sync-preview');
+  await expect(preview).toContainText('+ system Search');
+  await expect(preview).toContainText('+ connection Webshop/API → Search/Indexer');
+  await shot(page, 'ai-assistant');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByText(/Applied 3 change/)).toBeVisible();
+  await page.getByRole('button', { name: 'Connect via MCP' }).click();
+  if (test.info().project.name === 'demo') {
+    await expect(page.getByRole('dialog')).toContainText('in-browser demo');
+  } else {
+    await expect(page.getByTestId('mcp-url')).toContainText('/mcp');
+  }
+  await page.keyboard.press('Escape');
+  await expect(node(page, 'Search')).toBeVisible();
+  await page.reload();
+  await expect(node(page, 'Search')).toBeVisible({ timeout: 20_000 });
+});
+
+test('MCP endpoint answers through the web proxy', async ({ page, request }) => {
+  test.skip(test.info().project.name === 'demo', 'no server in the static demo');
+  await page.goto('./');
+  const url = new URL('mcp', page.url()).toString();
+  const headers = { accept: 'application/json, text/event-stream' };
+  const r = await request.post(url, {
+    headers,
+    data: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'get_delivery', arguments: { landscape: 'Webshop' } },
+    },
+  });
+  expect(r.ok()).toBe(true);
+  const body = await r.json();
+  expect(body.result.content[0].text).toContain('Production');
+});
+
 test('drills down from context to apps to components', async ({ page }) => {
   await openHome(page);
   await zoomInto(page, 'Webshop');
@@ -167,15 +226,10 @@ test('creates a system, zooms in, adds an app and a store and connects them', as
   await page.getByLabel('Object name').fill('Invoices DB');
   await page.getByLabel('Object name').press('Enter');
   await expect(node(page, 'Invoices DB')).toBeVisible();
-  // close the side panel, then move the store away so both are easy to target
+  // close the side panel (new objects are placed next to, never on top of, existing ones)
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('object-panel')).toHaveCount(0);
   const db = node(page, 'Invoices DB');
-  const box = (await db.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 - 40, box.y + 260, { steps: 8 });
-  await page.mouse.up();
   // drag from the API's right handle onto the store
   const api = node(page, 'Billing API');
   await api.hover();
