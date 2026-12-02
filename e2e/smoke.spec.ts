@@ -1,0 +1,200 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+
+mkdirSync('docs/screenshots', { recursive: true });
+test.describe.configure({ mode: 'serial' });
+
+const node = (page: Page, name: string) => page.getByTestId(`node-${name}`);
+const shot = (page: Page, name: string) =>
+  page.screenshot({ path: `docs/screenshots/${test.info().project.name}-${name}.png` });
+
+async function openHome(page: Page) {
+  await page.goto('./');
+  await expect(node(page, 'Webshop')).toBeVisible({ timeout: 20_000 });
+}
+
+async function zoomInto(page: Page, name: string) {
+  await node(page, name)
+    .getByRole('button', { name: `Zoom into ${name}` })
+    .click();
+  await expect(page.getByTestId('breadcrumbs')).toContainText(name);
+}
+
+test('loads the seeded webshop on the context diagram with lifted connections', async ({
+  page,
+}) => {
+  await openHome(page);
+  await expect(page.getByTestId('breadcrumbs')).toContainText('Context');
+  for (const n of ['Customer', 'Support Agent', 'Payment Provider', 'Email Service'])
+    await expect(node(page, n)).toBeVisible();
+  // lifted (implied) connection from an app inside Webshop to the external payment provider
+  await expect(page.getByTestId('edge-label-Charges the card')).toBeVisible();
+  if (test.info().project.name === 'demo')
+    await expect(page.getByTestId('demo-banner')).toBeVisible();
+  else await expect(page.getByTestId('demo-banner')).toHaveCount(0);
+  await page.waitForTimeout(400);
+  await shot(page, 'context');
+});
+
+test('drills down from context to apps to components', async ({ page }) => {
+  await openHome(page);
+  await zoomInto(page, 'Webshop');
+  for (const n of ['Web App', 'API', 'Order DB', 'Payment Worker'])
+    await expect(node(page, n)).toBeVisible();
+  await page.waitForTimeout(400);
+  await shot(page, 'app-diagram');
+  await zoomInto(page, 'API');
+  await expect(node(page, 'Order Service')).toBeVisible();
+  await expect(page.getByTestId('breadcrumbs')).toContainText('Webshop');
+  await page.waitForTimeout(400);
+  await shot(page, 'component-diagram');
+  // breadcrumb back up
+  await page.getByTestId('breadcrumbs').getByRole('button', { name: 'Context' }).click();
+  await expect(node(page, 'Webshop')).toBeVisible();
+});
+
+test('renaming an object on one diagram updates every other diagram', async ({ page }) => {
+  await openHome(page);
+  await zoomInto(page, 'Webshop');
+  await node(page, 'Customer').dblclick();
+  const input = page.getByLabel('Object name');
+  await input.fill('Shopper');
+  await input.press('Enter');
+  await expect(node(page, 'Shopper')).toBeVisible();
+  await page.getByTestId('breadcrumbs').getByRole('button', { name: 'Context' }).click();
+  await expect(node(page, 'Shopper')).toBeVisible();
+  await expect(page.getByTestId('tree-Shopper')).toBeVisible();
+  // edits survive a reload, and the deep link survives too
+  await page.reload();
+  await expect(node(page, 'Shopper')).toBeVisible({ timeout: 20_000 });
+  // undo the rename through the side panel for the next tests
+  await node(page, 'Shopper').click();
+  const name = page.getByLabel('Name', { exact: true });
+  await name.fill('Customer');
+  await name.press('Enter');
+  await expect(node(page, 'Customer')).toBeVisible();
+});
+
+test('creates a system, zooms in, adds an app and a store and connects them', async ({ page }) => {
+  await openHome(page);
+  await page.getByTestId('add-system').click();
+  const input = page.getByLabel('Object name');
+  await input.fill('Billing');
+  await input.press('Enter');
+  await expect(node(page, 'Billing')).toBeVisible();
+  await zoomInto(page, 'Billing');
+  await expect(page.getByText('This diagram is empty')).toBeVisible();
+  await page.getByTestId('add-app').click();
+  await page.getByLabel('Object name').fill('Billing API');
+  await page.getByLabel('Object name').press('Enter');
+  await page.getByTestId('add-store').click();
+  await page.getByLabel('Object name').fill('Invoices DB');
+  await page.getByLabel('Object name').press('Enter');
+  await expect(node(page, 'Invoices DB')).toBeVisible();
+  // close the side panel, then move the store away so both are easy to target
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('object-panel')).toHaveCount(0);
+  const db = node(page, 'Invoices DB');
+  const box = (await db.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 40, box.y + 260, { steps: 8 });
+  await page.mouse.up();
+  // drag from the API's right handle onto the store
+  const api = node(page, 'Billing API');
+  await api.hover();
+  const handle = api.locator('.react-flow__handle-right');
+  const hb = (await handle.boundingBox())!;
+  const tb = (await db.boundingBox())!;
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect(page.getByTestId('connection-panel')).toBeVisible();
+  await page.getByLabel('Connection description').fill('Stores invoices in');
+  await page.getByLabel('Connection description').press('Enter');
+  await expect(page.getByTestId('edge-label-Stores invoices in')).toBeVisible();
+  await shot(page, 'new-system');
+  // the context diagram now shows nothing new between Billing and others, but the tree has it all
+  await expect(page.getByTestId('tree-Invoices DB')).toBeVisible();
+  // undo removes the connection, redo restores it
+  await page.keyboard.press('Escape');
+  await page.getByTestId('undo').click();
+  await page.getByTestId('undo').click();
+  await expect(page.getByTestId('edge-label-Stores invoices in')).toHaveCount(0);
+  await page.getByTestId('redo').click();
+  await page.getByTestId('redo').click();
+  await expect(page.getByTestId('edge-label-Stores invoices in')).toBeVisible();
+});
+
+test('plays a flow step by step', async ({ page }) => {
+  await openHome(page);
+  await page.getByTestId('play-flow-pill').click();
+  await expect(page.getByTestId('flow-player')).toContainText('step 1 of 4');
+  await expect(page.getByTestId('flow-step-text')).toContainText('checks out');
+  await page.getByRole('button', { name: 'Next step' }).click();
+  await expect(page.getByTestId('flow-player')).toContainText('step 2 of 4');
+  await expect(page.getByTestId('flow-step-text')).toContainText('charges the card');
+  await page.waitForTimeout(300);
+  await shot(page, 'flow');
+  await page.getByRole('button', { name: 'Previous step' }).click();
+  await expect(page.getByTestId('flow-player')).toContainText('step 1 of 4');
+});
+
+test('exports SVG, PNG and JSON', async ({ page }) => {
+  await openHome(page);
+  for (const [id, ext] of [
+    ['export-svg', '.svg'],
+    ['export-png', '.png'],
+  ] as const) {
+    const dl = page.waitForEvent('download');
+    await page.getByTestId(id).click();
+    expect((await dl).suggestedFilename()).toMatch(new RegExp(`\\${ext}$`));
+  }
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export JSON' }).first().click();
+  const file = await dl;
+  expect(file.suggestedFilename()).toMatch(/\.archlens\.json$/);
+  const path = await file.path();
+  const doc = JSON.parse(await (await import('node:fs/promises')).readFile(path!, 'utf8'));
+  expect(doc.format).toBe('archlens.landscape');
+});
+
+test('read-only share view has no editing UI and survives reload', async ({ page }) => {
+  await openHome(page);
+  await zoomInto(page, 'Webshop');
+  const url = page.url();
+  const diagramId = url.split('/d/')[1]!;
+  await page.goto(`./${test.info().project.name === 'demo' ? '#' : ''}/view/${diagramId}`);
+  await expect(page.getByTestId('read-only-view')).toBeVisible({ timeout: 20_000 });
+  await expect(node(page, 'API')).toBeVisible();
+  await expect(page.getByRole('toolbar')).toHaveCount(0);
+  await page.reload();
+  await expect(node(page, 'API')).toBeVisible({ timeout: 20_000 });
+  await shot(page, 'read-only');
+});
+
+test('dark mode', async ({ page }) => {
+  await openHome(page);
+  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await zoomInto(page, 'Webshop');
+  await page.waitForTimeout(400);
+  await shot(page, 'dark');
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+});
+
+test('demo: reset restores the seed', async ({ page }) => {
+  test.skip(test.info().project.name !== 'demo', 'demo mode only');
+  await openHome(page);
+  await node(page, 'Customer').dblclick();
+  await page.getByLabel('Object name').fill('Changed');
+  await page.getByLabel('Object name').press('Enter');
+  await expect(node(page, 'Changed')).toBeVisible();
+  await page.reload();
+  await expect(node(page, 'Changed')).toBeVisible({ timeout: 20_000 });
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Reset demo' }).click();
+  await expect(node(page, 'Customer')).toBeVisible({ timeout: 20_000 });
+  await expect(node(page, 'Changed')).toHaveCount(0);
+});
