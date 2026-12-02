@@ -71,6 +71,18 @@ export function repositoryContract(target: ContractTarget): void {
       await repo.ping();
     });
 
+    it('reports an up-to-date schema after migrating and can dump all data for backups', async () => {
+      const status = await repo.schemaStatus();
+      expect(status.pending).toEqual([]);
+      expect(status.unknown).toEqual([]);
+      const s = sampleLandscape('Dumped');
+      await insertSnapshot(repo, s);
+      expect((await repo.schemaStatus()).hasData).toBe(true);
+      const dump = await repo.dumpRaw();
+      const rows = Object.values(dump).flat() as Record<string, unknown>[];
+      expect(rows.some((r) => r.id === s.landscape.id || r._id === s.landscape.id)).toBe(true);
+    });
+
     it('round-trips every entity type with all field types intact', async () => {
       const s = sampleLandscape();
       await insertSnapshot(repo, s);

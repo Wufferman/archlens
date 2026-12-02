@@ -1,0 +1,172 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * SQL schema migrations — shared by SQLite, PostgreSQL, MySQL and MariaDB.
+ *
+ * UPGRADE POLICY (read before changing anything here):
+ *  - This list is APPEND-ONLY. Never edit, rename, reorder or remove a migration that has been
+ *    released; installed databases have already applied it. Add a new entry instead.
+ *  - Names sort lexicographically in application order: `NNNN_description`.
+ *  - Migrations must never lose data: add columns/tables (with defaults for existing rows), copy
+ *    data before dropping anything, and keep every step portable across all four dialects.
+ *  - Every new migration needs an upgrade test in `packages/storage/test/upgrade.test.ts` that
+ *    opens a database created by the previous release (golden fixture) and checks the data.
+ *  - The server backs up all data before applying pending migrations (see `prepareDatabase`).
+ */
+import { sql, type Kysely } from 'kysely';
+import { ENTITY_SPECS, type ColumnKind } from './spec';
+import { ENTITY_NAMES } from './types';
+import type { SqlDriver } from './sql';
+
+export interface SqlMigration {
+  name: string;
+  up(db: Kysely<any>, driver: SqlDriver): Promise<void>;
+}
+
+/** Portable column types: identical schema on SQLite, PostgreSQL, MySQL and MariaDB. */
+export function columnType(kind: ColumnKind): string {
+  switch (kind) {
+    case 'id':
+    case 'ref':
+    case 'nullableRef':
+      return 'varchar(64)';
+    case 'short':
+      return 'varchar(32)';
+    case 'time':
+      return 'varchar(40)';
+    case 'name':
+      return 'varchar(255)';
+    case 'text':
+    case 'json':
+      return 'text';
+    case 'number':
+      return 'double precision';
+    case 'bool':
+      return 'integer';
+  }
+}
+
+const isMysqlLike = (d: SqlDriver) => d === 'mysql' || d === 'mariadb';
+
+/**
+ * Schema version 1. Frozen: it uses the column list as of release 0.1.0 (copied here rather than
+ * derived from ENTITY_SPECS, so that later spec changes cannot alter what this migration does).
+ */
+const V1_TABLES: Record<string, [string, ColumnKind][]> = {
+  landscapes: [
+    ['id', 'id'],
+    ['name', 'name'],
+    ['description', 'text'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+  model_objects: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['type', 'short'],
+    ['name', 'name'],
+    ['description', 'text'],
+    ['technologies', 'json'],
+    ['parent_id', 'nullableRef'],
+    ['is_external', 'bool'],
+    ['links', 'json'],
+    ['tags', 'json'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+  connections: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['origin_id', 'ref'],
+    ['target_id', 'ref'],
+    ['description', 'text'],
+    ['technology', 'name'],
+    ['direction', 'short'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+  diagrams: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['level', 'short'],
+    ['scope_object_id', 'nullableRef'],
+    ['name', 'name'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+  diagram_objects: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['diagram_id', 'ref'],
+    ['object_id', 'ref'],
+    ['x', 'number'],
+    ['y', 'number'],
+    ['w', 'number'],
+    ['h', 'number'],
+  ],
+  diagram_connections: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['diagram_id', 'ref'],
+    ['connection_id', 'ref'],
+    ['is_hidden', 'bool'],
+  ],
+  flows: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['diagram_id', 'ref'],
+    ['name', 'name'],
+    ['description', 'text'],
+    ['steps', 'json'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+};
+const V1_INDEXES: Record<string, string[]> = {
+  landscapes: [],
+  model_objects: ['landscape_id', 'parent_id'],
+  connections: ['landscape_id', 'origin_id', 'target_id'],
+  diagrams: ['landscape_id', 'scope_object_id'],
+  diagram_objects: ['landscape_id', 'diagram_id', 'object_id'],
+  diagram_connections: ['landscape_id', 'diagram_id', 'connection_id'],
+  flows: ['landscape_id', 'diagram_id'],
+};
+
+export const SQL_MIGRATIONS: SqlMigration[] = [
+  {
+    name: '0001_initial_schema',
+    async up(db, driver) {
+      for (const [table, columns] of Object.entries(V1_TABLES)) {
+        let t = db.schema.createTable(table).ifNotExists();
+        for (const [column, kind] of columns) {
+          t = t.addColumn(column, sql.raw(columnType(kind)) as any, (c) => {
+            let b = c;
+            if (kind === 'id') b = b.primaryKey();
+            if (kind !== 'nullableRef') b = b.notNull();
+            return b;
+          });
+        }
+        if (isMysqlLike(driver))
+          t = t.modifyEnd(sql`default character set utf8mb4 collate utf8mb4_bin`);
+        await t.execute();
+        for (const column of V1_INDEXES[table]!) {
+          // MySQL has no CREATE INDEX IF NOT EXISTS; the migrator guarantees this runs once.
+          let idx = db.schema.createIndex(`idx_${table}_${column}`).on(table).column(column);
+          if (!isMysqlLike(driver)) idx = idx.ifNotExists();
+          await idx.execute();
+        }
+      }
+    },
+  },
+  // Append new migrations here. Example of a safe, data-preserving change:
+  // {
+  //   name: '0002_object_status',
+  //   async up(db) {
+  //     await db.schema.alterTable('model_objects')
+  //       .addColumn('status', sql.raw('varchar(32)') as any, (c) => c.notNull().defaultTo('live'))
+  //       .execute();
+  //   },
+  // },
+];
+
+/** Sanity check used by tests: the current entity specs match the tables the migrations create. */
+export const CURRENT_TABLES = ENTITY_NAMES.map((n) => ENTITY_SPECS[n].table);

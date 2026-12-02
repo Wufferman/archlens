@@ -75,6 +75,18 @@ export interface RepositoryTx {
   flows: ScopedStore<Flow>;
 }
 
+/** Where the database schema stands relative to this version of archlens. */
+export interface SchemaStatus {
+  /** Migrations (or schema versions) already applied, oldest first. */
+  applied: string[];
+  /** Migrations this version will apply. */
+  pending: string[];
+  /** Applied migrations this version does not know: the database was upgraded by a newer archlens. */
+  unknown: string[];
+  /** Whether the database already holds archlens data (decides whether a backup is needed). */
+  hasData: boolean;
+}
+
 /**
  * Storage abstraction used by `@archlens/core`. Every adapter (SQL via Kysely, MongoDB, IndexedDB,
  * memory) implements it and must pass the shared contract tests in `test/contract.ts`.
@@ -83,11 +95,28 @@ export interface Repository extends RepositoryTx {
   readonly driver: DriverName;
   /** False only for MongoDB without a replica set (cascades then run as ordered, idempotent steps). */
   readonly supportsTransactions: boolean;
-  /** Create/upgrade the schema (idempotent). */
+  /**
+   * Create/upgrade the schema by applying pending migrations in order (idempotent). Migrations are
+   * append-only and never drop data. Throws SchemaTooNewError when the database was migrated by a
+   * newer version of archlens.
+   */
   migrate(): Promise<void>;
+  schemaStatus(): Promise<SchemaStatus>;
+  /** Every archlens row as stored (schema-agnostic), keyed by table/collection — for backups. */
+  dumpRaw(): Promise<Record<string, unknown[]>>;
   /** Run `fn` atomically. Nested calls are not supported. */
   transaction<T>(fn: (tx: RepositoryTx) => Promise<T>): Promise<T>;
   /** Cheap connectivity check (used by /api/health and the startup retry loop). */
   ping(): Promise<void>;
   close(): Promise<void>;
+}
+
+export class SchemaTooNewError extends Error {
+  constructor(readonly unknownMigrations: string[]) {
+    super(
+      `The database was upgraded by a newer version of archlens (unknown migrations: ${unknownMigrations.join(', ')}). ` +
+        'Refusing to start so no data is lost: run the newer version, or restore a backup made before the upgrade.',
+    );
+    this.name = 'SchemaTooNewError';
+  }
 }

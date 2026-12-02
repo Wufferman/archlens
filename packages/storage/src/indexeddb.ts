@@ -1,8 +1,23 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import { emptyTables, MemoryRepository, type CommitSet, type Tables } from './memory';
-import { ENTITY_NAMES, type EntityName, type Repository } from './types';
+import { ENTITY_NAMES, SchemaTooNewError, type EntityName, type Repository } from './types';
 
-const DB_VERSION = 1;
+/**
+ * IndexedDB schema upgrades, keyed by the version they upgrade TO. Same policy as the server
+ * migrations: APPEND-ONLY, never delete an object store that holds data, convert records in
+ * place inside the upgrade transaction instead.
+ */
+const IDB_UPGRADES: Record<number, (db: IDBPDatabase) => void> = {
+  1: (database) => {
+    for (const n of ENTITY_NAMES) {
+      if (!database.objectStoreNames.contains(n)) {
+        const store = database.createObjectStore(n, { keyPath: 'id' });
+        if (n !== 'landscapes') store.createIndex('landscapeId', 'landscapeId');
+      }
+    }
+  },
+};
+export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 
 /**
  * Browser repository backed by IndexedDB (one object store per entity). All data is also held in
@@ -18,16 +33,19 @@ export class IndexedDbRepository extends MemoryRepository {
   }
 
   static async open(name = 'archlens'): Promise<IndexedDbRepository> {
-    const db = await openDB(name, DB_VERSION, {
-      upgrade(database) {
-        for (const n of ENTITY_NAMES) {
-          if (!database.objectStoreNames.contains(n)) {
-            const store = database.createObjectStore(n, { keyPath: 'id' });
-            if (n !== 'landscapes') store.createIndex('landscapeId', 'landscapeId');
-          }
-        }
-      },
-    });
+    let db: IDBPDatabase;
+    try {
+      db = await openDB(name, IDB_VERSION, {
+        upgrade(database, oldVersion) {
+          for (let v = oldVersion + 1; v <= IDB_VERSION; v++) IDB_UPGRADES[v]?.(database);
+        },
+      });
+    } catch (err) {
+      if ((err as Error).name === 'VersionError') {
+        throw new SchemaTooNewError([`browser database version newer than ${IDB_VERSION}`]);
+      }
+      throw err;
+    }
     const tables = emptyTables();
     for (const n of ENTITY_NAMES) {
       const rows = (await db.getAll(n)) as { id: string }[];
@@ -72,7 +90,9 @@ export async function openBrowserRepository(
   try {
     if (typeof indexedDB === 'undefined') throw new Error('IndexedDB unavailable');
     return { repo: await IndexedDbRepository.open(name), persistent: true };
-  } catch {
+  } catch (err) {
+    // Never silently replace data written by a newer version with an empty in-memory store.
+    if (err instanceof SchemaTooNewError) throw err;
     return { repo: new MemoryRepository({ driver: 'memory' }), persistent: false };
   }
 }

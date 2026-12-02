@@ -6,6 +6,8 @@ import {
   parseExportDocument,
   remapSnapshot,
   toExportDocument,
+  EXPORT_UPGRADERS,
+  EXPORT_VERSION,
 } from '../src';
 
 describe('export documents', () => {
@@ -54,5 +56,42 @@ describe('remapSnapshot', () => {
     expect(integrityProblems(r)).toEqual([]);
     expect(r.objects.every((o) => o.landscapeId === r.landscape.id)).toBe(true);
     expect(r.flows[0]!.steps).toHaveLength(s.flows[0]!.steps.length);
+  });
+});
+
+describe('backwards compatibility of the export format', () => {
+  it('imports every golden export file ever produced (one per format version)', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const dir = new URL('./fixtures/', import.meta.url);
+    const files = readdirSync(dir).filter((f) => /^export-v\d+\.json$/.test(f));
+    expect(files.length).toBeGreaterThanOrEqual(1);
+    for (const f of files) {
+      const doc = parseExportDocument(JSON.parse(readFileSync(new URL(f, dir), 'utf8')));
+      expect(doc.version).toBe(EXPORT_VERSION);
+      expect(doc.objects.length).toBeGreaterThan(0);
+      expect(integrityProblems(doc)).toEqual([]);
+    }
+  });
+
+  it('has a golden file for the current export version', async () => {
+    const { existsSync } = await import('node:fs');
+    expect(existsSync(new URL(`./fixtures/export-v${EXPORT_VERSION}.json`, import.meta.url))).toBe(
+      true,
+    );
+  });
+
+  it('has an upgrader for every older version', () => {
+    for (let v = 1; v < EXPORT_VERSION; v++) expect(EXPORT_UPGRADERS[v]).toBeTypeOf('function');
+  });
+
+  it('refuses files from a newer archlens with a clear message', () => {
+    const doc = { ...toExportDocument(buildDemoLandscape()), version: EXPORT_VERSION + 1 };
+    expect(() => parseExportDocument(doc)).toThrow(/newer archlens/);
+  });
+
+  it('ignores unknown extra fields (forward-compatible within a version)', () => {
+    const doc = toExportDocument(buildDemoLandscape()) as unknown as Record<string, unknown>;
+    (doc.objects as Record<string, unknown>[])[0]!.futureField = 'x';
+    expect(() => parseExportDocument(doc)).not.toThrow();
   });
 });

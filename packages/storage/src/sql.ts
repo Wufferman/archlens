@@ -8,7 +8,8 @@ import {
   type MigrationProvider,
   type Transaction,
 } from 'kysely';
-import { chunk, ENTITY_SPECS, fromRow, toRow, type ColumnKind, type EntitySpec } from './spec';
+import { chunk, ENTITY_SPECS, fromRow, toRow, type EntitySpec } from './spec';
+import { SQL_MIGRATIONS } from './sql-migrations';
 import {
   ENTITY_NAMES,
   type DriverName,
@@ -18,64 +19,13 @@ import {
   type Repository,
   type RepositoryTx,
   type ScopedStore,
+  type SchemaStatus,
+  SchemaTooNewError,
 } from './types';
 
 export type SqlDriver = Extract<DriverName, 'sqlite' | 'postgres' | 'mysql' | 'mariadb'>;
 type Db = Kysely<any> | Transaction<any>;
-
-/** Portable column types: identical schema on SQLite, PostgreSQL, MySQL and MariaDB. */
-function columnType(kind: ColumnKind): string {
-  switch (kind) {
-    case 'id':
-    case 'ref':
-    case 'nullableRef':
-      return 'varchar(64)';
-    case 'short':
-      return 'varchar(32)';
-    case 'time':
-      return 'varchar(40)';
-    case 'name':
-      return 'varchar(255)';
-    case 'text':
-    case 'json':
-      return 'text';
-    case 'number':
-      return 'double precision';
-    case 'bool':
-      return 'integer';
-  }
-}
-
-function initialMigration(driver: SqlDriver): Migration {
-  const mysqlLike = driver === 'mysql' || driver === 'mariadb';
-  return {
-    async up(db: Kysely<any>) {
-      for (const name of ENTITY_NAMES) {
-        const spec = ENTITY_SPECS[name];
-        let t = db.schema.createTable(spec.table).ifNotExists();
-        for (const col of spec.columns) {
-          t = t.addColumn(col.column, sql.raw(columnType(col.kind)) as any, (c) => {
-            let b = c;
-            if (col.kind === 'id') b = b.primaryKey();
-            if (col.kind !== 'nullableRef') b = b.notNull();
-            return b;
-          });
-        }
-        if (mysqlLike) t = t.modifyEnd(sql`default character set utf8mb4 collate utf8mb4_bin`);
-        await t.execute();
-        for (const column of spec.indexes) {
-          // MySQL has no CREATE INDEX IF NOT EXISTS; the migrator guarantees this runs once.
-          let idx = db.schema
-            .createIndex(`idx_${spec.table}_${column}`)
-            .on(spec.table)
-            .column(column);
-          if (!mysqlLike) idx = idx.ifNotExists();
-          await idx.execute();
-        }
-      }
-    },
-  };
-}
+export const MIGRATION_TABLE = 'archlens_migrations';
 
 class StaticProvider implements MigrationProvider {
   constructor(private readonly migrations: Record<string, Migration>) {}
@@ -182,15 +132,73 @@ export class SqlRepository implements Repository {
     this.flows = tx.flows;
   }
 
-  async migrate(): Promise<void> {
-    const migrator = new Migrator({
+  private migrator(): Migrator {
+    const migrations: Record<string, Migration> = {};
+    for (const m of SQL_MIGRATIONS) migrations[m.name] = { up: (db) => m.up(db, this.driver) };
+    return new Migrator({
       db: this.db,
-      provider: new StaticProvider({ '0001_initial_schema': initialMigration(this.driver) }),
-      migrationTableName: 'archlens_migrations',
+      provider: new StaticProvider(migrations),
+      migrationTableName: MIGRATION_TABLE,
       migrationLockTableName: 'archlens_migrations_lock',
     });
-    const { error } = await migrator.migrateToLatest();
+  }
+
+  private async tableExists(name: string): Promise<boolean> {
+    const tables = await this.db.introspection.getTables({ withInternalKyselyTables: true });
+    return tables.some((t) => t.name === name);
+  }
+
+  async schemaStatus(): Promise<SchemaStatus> {
+    const known = SQL_MIGRATIONS.map((m) => m.name);
+    let applied: string[] = [];
+    if (await this.tableExists(MIGRATION_TABLE)) {
+      const rows = await this.db
+        .selectFrom(MIGRATION_TABLE)
+        .select('name')
+        .orderBy('name')
+        .execute();
+      applied = rows.map((r) => r.name as string);
+    }
+    let hasData = false;
+    if (await this.tableExists(ENTITY_SPECS.landscapes.table)) {
+      hasData = !!(await this.db
+        .selectFrom(ENTITY_SPECS.landscapes.table)
+        .select('id')
+        .limit(1)
+        .executeTakeFirst());
+    }
+    return {
+      applied,
+      pending: known.filter((n) => !applied.includes(n)),
+      unknown: applied.filter((n) => !known.includes(n)),
+      hasData,
+    };
+  }
+
+  async migrate(): Promise<void> {
+    const status = await this.schemaStatus();
+    if (status.unknown.length) throw new SchemaTooNewError(status.unknown);
+    if (!status.pending.length) return;
+    const { error } = await this.migrator().migrateToLatest();
     if (error) throw error;
+  }
+
+  /** Apply migrations up to and including `name` (used by upgrade tests). */
+  async migrateTo(name: string): Promise<void> {
+    const { error } = await this.migrator().migrateTo(name);
+    if (error) throw error;
+  }
+
+  async dumpRaw(): Promise<Record<string, unknown[]>> {
+    const out: Record<string, unknown[]> = {};
+    const tables = await this.db.introspection.getTables({ withInternalKyselyTables: true });
+    for (const t of tables) {
+      if (t.name === 'archlens_migrations_lock') continue;
+      const isOurs =
+        t.name === MIGRATION_TABLE || ENTITY_NAMES.some((n) => ENTITY_SPECS[n].table === t.name);
+      if (isOurs) out[t.name] = await this.db.selectFrom(t.name).selectAll().execute();
+    }
+    return out;
   }
 
   transaction<T>(fn: (tx: RepositoryTx) => Promise<T>): Promise<T> {

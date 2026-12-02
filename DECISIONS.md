@@ -44,3 +44,10 @@ Format: date — decision — why — alternative considered.
 - **2026-12-02 — Browser adapter.** `MemoryRepository` (overlay transactions, serialised by a mutex)
   is the engine; `IndexedDbRepository` loads all rows at open and writes each committed change
   set to IndexedDB in a single IDB transaction before resolving.
+- **2026-12-02 — Seamless upgrades (requested).** Versioned, append-only migrations for SQL
+  (Kysely migrator), MongoDB (`archlens_meta.version`) and IndexedDB (`IDB_UPGRADES`). Before
+  pending migrations run on a non-empty database, the server writes a raw JSON dump of every table
+  (plus a `VACUUM INTO` copy for SQLite). It refuses to start against a schema that a newer
+  version wrote. Export files are versioned and upgraded on import. Golden fixtures (an old SQLite
+  database, old export files) are opened by the tests. See `UPGRADING.md`. Alternative: a manual
+  "run migrations" CLI step. Rejected, because the brief wants upgrades to be automatic.

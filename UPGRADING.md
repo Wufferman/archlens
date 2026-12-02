@@ -1,0 +1,63 @@
+# Upgrading archlens
+
+Every new version of archlens upgrades an existing installation automatically, without data loss.
+You don't need to run anything by hand.
+
+## What happens when a new version starts
+
+1. **Version check.** If the database was already upgraded by a _newer_ archlens, the server
+   refuses to start and says so. It never "downgrades" or rewrites data it doesn't understand.
+   Run the newer version again, or restore a backup.
+2. **Automatic backup.** If schema migrations are pending and the database contains data, the
+   server first writes a full backup to `DB_BACKUP_DIR` (default: `backups/` next to the SQLite
+   file, or `/data/backups` in Docker):
+   - `archlens-<driver>-<timestamp>-before-<migration>.json`: every archlens row, as stored
+     (works for every database)
+   - for SQLite, also `…​.db`: a consistent copy of the database file (`VACUUM INTO`)
+3. **Migrations.** Pending migrations are applied in order. Each one runs exactly once, and the
+   applied list is recorded in `archlens_migrations` (SQL) or `archlens_meta` (MongoDB).
+
+With `DB_AUTO_MIGRATE=false`, a version that needs migrations stops with a message instead of
+running against a schema it doesn't match. Back up the database, then start it once with
+`DB_AUTO_MIGRATE=true`.
+
+### Docker
+
+```bash
+git pull
+```
+
+```bash
+docker compose up --build -d
+```
+
+Data lives in named volumes (`archlens-data`, `postgres-data`, …), which survive rebuilds. Use
+the same `--profile` you used before. Avoid `docker compose down -v`, because `-v` deletes the
+volumes.
+
+### Demo mode (browser)
+
+Demo data in IndexedDB is upgraded in place by versioned upgrade steps when the new page loads.
+If the browser holds data from a newer build, the page shows an error and does not wipe it.
+
+### Backups and moving between databases
+
+**Export JSON** (UI or `GET /api/landscapes/:id/export`) is the portable backup format. Exports
+from every past version stay importable: older format versions are upgraded on import, and a
+golden file for each version is kept in `packages/model/test/fixtures/` and imported by the test
+suite.
+
+## Rules for contributors (enforced by tests)
+
+- Migrations are **append-only**: `packages/storage/src/sql-migrations.ts`,
+  `MONGO_MIGRATIONS` in `mongo.ts`, `IDB_UPGRADES` in `indexeddb.ts`. Never edit, reorder or
+  remove a released migration. Add a new one.
+- Migrations must never lose data: add columns with defaults, and copy before you drop anything.
+  Keep SQL portable across SQLite, PostgreSQL, MySQL and MariaDB.
+- When you add a SQL migration, generate a golden database for the new schema and commit it:
+  `pnpm --filter @archlens/storage exec tsx scripts/make-golden-sqlite.ts`. Never regenerate an
+  old one. `test/upgrade.test.ts` opens every golden database with the latest code.
+- When the export format changes, bump `EXPORT_VERSION`, add an upgrader to `EXPORT_UPGRADERS`,
+  and commit a new `export-vN.json` golden file. Keep the old ones.
+- The shared adapter contract checks that every database reports an up-to-date schema after
+  migrating and can dump all of its data for backups.

@@ -1,0 +1,40 @@
+/**
+ * Creates a golden SQLite database for the CURRENT schema, filled with the demo landscape.
+ * Run once per release that adds migrations and COMMIT the file; never regenerate old ones:
+ *   pnpm --filter @archlens/storage exec tsx scripts/make-golden-sqlite.ts
+ * `test/upgrade.test.ts` opens every golden file with the latest code to prove upgrades work.
+ */
+import { rmSync } from 'node:fs';
+import { buildDemoLandscape } from '@archlens/model';
+import { connectWithRetry } from '../src/node';
+import { SQL_MIGRATIONS } from '../src/sql-migrations';
+
+const latest = SQL_MIGRATIONS[SQL_MIGRATIONS.length - 1]!.name;
+const path = new URL(`../test/fixtures/sqlite-${latest}.db`, import.meta.url).pathname;
+rmSync(path, { force: true });
+const repo = await connectWithRetry({
+  driver: 'sqlite',
+  sqlitePath: path,
+  autoMigrate: true,
+  connectTimeoutMs: 5000,
+});
+await repo.migrate();
+const s = buildDemoLandscape();
+await repo.transaction(async (tx) => {
+  await tx.landscapes.insert([s.landscape]);
+  await tx.objects.insert(s.objects);
+  await tx.diagrams.insert(s.diagrams);
+  await tx.connections.insert(s.connections);
+  await tx.diagramObjects.insert(s.diagramObjects);
+  await tx.diagramConnections.insert(s.diagramConnections);
+  await tx.flows.insert(s.flows);
+});
+const { sql } = await import('kysely');
+await sql`PRAGMA wal_checkpoint(TRUNCATE)`.execute(
+  (repo as never as { db: import('kysely').Kysely<unknown> }).db,
+);
+await sql`PRAGMA journal_mode = DELETE`.execute(
+  (repo as never as { db: import('kysely').Kysely<unknown> }).db,
+);
+await repo.close();
+console.log(`wrote ${path}`);

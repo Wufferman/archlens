@@ -124,3 +124,79 @@ export async function resolveAutoDriver(
   }
   return { driver: 'sqlite' };
 }
+
+export interface PrepareOptions {
+  autoMigrate: boolean;
+  /** Directory for automatic pre-migration backups. */
+  backupDir: string;
+  log?: (msg: string) => void;
+  now?: () => Date;
+}
+
+export interface PrepareResult {
+  applied: string[];
+  backupFile?: string;
+}
+
+/**
+ * Bring an existing installation up to date without data loss:
+ *  1. refuse to run against a database migrated by a newer archlens (SchemaTooNewError);
+ *  2. if migrations are pending and the database holds data, write a full backup first
+ *     (raw rows of every archlens table as JSON; for SQLite also a consistent copy of the file);
+ *  3. apply pending migrations in order (each runs once; Kysely/Mongo record what was applied).
+ * With autoMigrate=false and pending migrations, it stops with instructions instead of running an
+ * app version against a schema it does not match.
+ */
+export async function prepareDatabase(
+  repo: Repository,
+  options: PrepareOptions,
+): Promise<PrepareResult> {
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const status = await repo.schemaStatus();
+  if (status.unknown.length) {
+    const { SchemaTooNewError } = await import('./types');
+    throw new SchemaTooNewError(status.unknown);
+  }
+  if (!status.pending.length) return { applied: [] };
+  if (!options.autoMigrate) {
+    throw new Error(
+      `Database schema needs upgrading (pending: ${status.pending.join(', ')}) but DB_AUTO_MIGRATE=false. ` +
+        'Back up the database, then start once with DB_AUTO_MIGRATE=true.',
+    );
+  }
+  let backupFile: string | undefined;
+  if (status.hasData) {
+    const stamp = (options.now?.() ?? new Date()).toISOString().replace(/[:.]/g, '-');
+    await mkdir(options.backupDir, { recursive: true });
+    backupFile = join(
+      options.backupDir,
+      `archlens-${repo.driver}-${stamp}-before-${status.pending[0]}.json`,
+    );
+    const dump = await repo.dumpRaw();
+    await writeFile(
+      backupFile,
+      JSON.stringify({
+        kind: 'archlens.raw-backup',
+        driver: repo.driver,
+        createdAt: stamp,
+        schema: status,
+        tables: dump,
+      }),
+    );
+    options.log?.(`Backed up all data to ${backupFile} before upgrading the schema`);
+    if (repo.driver === 'sqlite' && 'db' in repo) {
+      const { sql } = await import('kysely');
+      const copy = backupFile.replace(/\.json$/, '.db');
+      await sql`VACUUM INTO ${sql.lit(copy)}`.execute(
+        (repo as unknown as { db: import('kysely').Kysely<unknown> }).db,
+      );
+      options.log?.(`SQLite file copy: ${copy}`);
+    }
+  }
+  options.log?.(
+    `Applying ${status.pending.length} schema migration(s): ${status.pending.join(', ')}`,
+  );
+  await repo.migrate();
+  return { applied: status.pending, backupFile };
+}

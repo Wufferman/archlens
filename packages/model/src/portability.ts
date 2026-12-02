@@ -24,9 +24,43 @@ export function toExportDocument(snapshot: LandscapeSnapshot): ExportDocument {
   };
 }
 
+/**
+ * Upgraders for older export documents, keyed by the version they upgrade FROM (v → v+1).
+ * APPEND-ONLY: when the export format changes, bump EXPORT_VERSION and add an upgrader here, so
+ * that every backup ever written by archlens can still be imported. Golden files for every past
+ * version live in `packages/model/test/fixtures/` and are imported in tests.
+ */
+export const EXPORT_UPGRADERS: Record<
+  number,
+  (doc: Record<string, unknown>) => Record<string, unknown>
+> = {
+  // 1: (doc) => ({ ...doc, version: 2, objects: (doc.objects as any[]).map((o) => ({ ...o, status: 'live' })) }),
+};
+
+/** Bring an older export document up to the current format version. */
+export function upgradeExportDocument(input: unknown): unknown {
+  if (typeof input !== 'object' || input === null) return input;
+  let doc = input as Record<string, unknown>;
+  if (doc.format !== EXPORT_FORMAT) return doc;
+  const version = doc.version;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) return doc;
+  if (version > EXPORT_VERSION) {
+    throw new ModelError(
+      'IMPORT_INVALID',
+      `This file was exported by a newer archlens (format v${version}; this version reads up to v${EXPORT_VERSION}). Upgrade archlens to import it.`,
+    );
+  }
+  for (let v = version; v < EXPORT_VERSION; v++) {
+    const up = EXPORT_UPGRADERS[v];
+    if (!up) throw new ModelError('IMPORT_INVALID', `No upgrade path from export format v${v}`);
+    doc = up(doc);
+  }
+  return doc;
+}
+
 /** Parse and validate an export document (shape + referential integrity). Throws ModelError. */
 export function parseExportDocument(input: unknown): ExportDocument {
-  const parsed = ExportDocumentSchema.safeParse(input);
+  const parsed = ExportDocumentSchema.safeParse(upgradeExportDocument(input));
   if (!parsed.success) {
     const issues = parsed.error.issues
       .slice(0, 10)

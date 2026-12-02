@@ -8,6 +8,8 @@ import {
   type Repository,
   type RepositoryTx,
   type ScopedStore,
+  type SchemaStatus,
+  SchemaTooNewError,
 } from './types';
 
 type Doc = Record<string, unknown> & { _id: string };
@@ -81,7 +83,24 @@ const MONGO_INDEXES: Record<EntityName, string[]> = {
   flows: ['landscapeId', 'diagramId'],
 };
 
-export const MONGO_SCHEMA_VERSION = 1;
+/**
+ * MongoDB schema migrations. Same policy as the SQL list: APPEND-ONLY, never edit a released
+ * entry, never lose data. The applied version is stored in `archlens_meta` ({_id: 'schema'}).
+ */
+export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Promise<void> }[] = [
+  {
+    version: 1,
+    name: '0001_indexes',
+    async up(db) {
+      for (const name of ENTITY_NAMES) {
+        const col = db.collection(ENTITY_SPECS[name].table);
+        for (const field of MONGO_INDEXES[name]) await col.createIndex({ [field]: 1 });
+      }
+    },
+  },
+];
+export const MONGO_SCHEMA_VERSION = MONGO_MIGRATIONS[MONGO_MIGRATIONS.length - 1]!.version;
+type Meta = { _id: string; version: number };
 
 /**
  * MongoDB repository: one collection per entity. Uses multi-document transactions when the server
@@ -124,14 +143,46 @@ export class MongoRepository implements Repository {
     this.supportsTransactions = !!hello.setName || hello.msg === 'isdbgrid';
   }
 
+  private async storedVersion(): Promise<number> {
+    const meta = await this.db.collection<Meta>('archlens_meta').findOne({ _id: 'schema' });
+    return meta?.version ?? 0;
+  }
+
+  async schemaStatus(): Promise<SchemaStatus> {
+    const version = await this.storedVersion();
+    const unknown: string[] = [];
+    for (let v = MONGO_SCHEMA_VERSION + 1; v <= version; v++) unknown.push(`mongo schema v${v}`);
+    const hasData = !!(await this.db.collection(ENTITY_SPECS.landscapes.table).findOne({}));
+    return {
+      applied: MONGO_MIGRATIONS.filter((m) => m.version <= version).map((m) => m.name),
+      pending: MONGO_MIGRATIONS.filter((m) => m.version > version).map((m) => m.name),
+      unknown,
+      hasData,
+    };
+  }
+
   async migrate(): Promise<void> {
-    for (const name of ENTITY_NAMES) {
-      const col = this.db.collection(ENTITY_SPECS[name].table);
-      for (const field of MONGO_INDEXES[name]) await col.createIndex({ [field]: 1 });
+    const version = await this.storedVersion();
+    if (version > MONGO_SCHEMA_VERSION) {
+      throw new SchemaTooNewError([
+        `mongo schema v${version} (this version knows v${MONGO_SCHEMA_VERSION})`,
+      ]);
     }
-    await this.db
-      .collection<{ _id: string; version: number }>('archlens_meta')
-      .updateOne({ _id: 'schema' }, { $max: { version: MONGO_SCHEMA_VERSION } }, { upsert: true });
+    for (const m of MONGO_MIGRATIONS) {
+      if (m.version <= version) continue;
+      await m.up(this.db); // each step is idempotent (createIndex etc.)
+      await this.db
+        .collection<Meta>('archlens_meta')
+        .updateOne({ _id: 'schema' }, { $max: { version: m.version } }, { upsert: true });
+    }
+  }
+
+  async dumpRaw(): Promise<Record<string, unknown[]>> {
+    const out: Record<string, unknown[]> = {};
+    for (const name of [...ENTITY_NAMES.map((n) => ENTITY_SPECS[n].table), 'archlens_meta']) {
+      out[name] = await this.db.collection(name).find({}).toArray();
+    }
+    return out;
   }
 
   async transaction<T>(fn: (tx: RepositoryTx) => Promise<T>): Promise<T> {

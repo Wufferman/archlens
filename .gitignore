@@ -11,3 +11,4 @@ test-results
 .data
 *.tsbuildinfo
 .DS_Store
+!packages/storage/test/fixtures/*.db

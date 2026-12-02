@@ -7,6 +7,7 @@ import type {
   Repository,
   RepositoryTx,
   ScopedStore,
+  SchemaStatus,
 } from './types';
 import { ENTITY_NAMES } from './types';
 
@@ -207,6 +208,14 @@ export class MemoryRepository implements Repository {
   }
 
   async migrate(): Promise<void> {}
+  async schemaStatus(): Promise<SchemaStatus> {
+    return { applied: [], pending: [], unknown: [], hasData: this.tables.landscapes.size > 0 };
+  }
+  async dumpRaw(): Promise<Record<string, unknown[]>> {
+    return Object.fromEntries(
+      ENTITY_NAMES.map((n) => [n, [...(this.tables[n] as Map<string, Row>).values()].map(clone)]),
+    );
+  }
   async ping(): Promise<void> {}
   async close(): Promise<void> {}
 
