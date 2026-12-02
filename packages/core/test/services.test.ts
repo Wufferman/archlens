@@ -1,0 +1,314 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  computeDiagramView,
+  isModelError,
+  type LandscapeSnapshot,
+  type ModelError,
+} from '@archlens/model';
+import type { Repository } from '@archlens/storage';
+import {
+  applyChanges,
+  createServices,
+  removedRecords,
+  type MutationResult,
+  type Services,
+} from '../src';
+import { contractTargets } from '../../storage/test/targets';
+
+const sortById = <T extends { id: string }>(a: T[]) =>
+  [...a].sort((x, y) => x.id.localeCompare(y.id));
+function normalise(s: LandscapeSnapshot) {
+  return {
+    landscape: s.landscape,
+    objects: sortById(s.objects),
+    connections: sortById(s.connections),
+    diagrams: sortById(s.diagrams),
+    diagramObjects: sortById(s.diagramObjects),
+    diagramConnections: sortById(s.diagramConnections),
+    flows: sortById(s.flows),
+  };
+}
+
+async function expectCode(p: Promise<unknown>, code: ModelError['code']) {
+  try {
+    await p;
+  } catch (e) {
+    expect(isModelError(e)).toBe(true);
+    expect((e as ModelError).code).toBe(code);
+    return;
+  }
+  throw new Error(`expected ${code}`);
+}
+
+for (const target of contractTargets().filter((t) => !t.reopen)) {
+  describe(`core services on ${target.name}`, () => {
+    let repo: Repository;
+    let svc: Services;
+    /** Client-side mirror kept in sync only through returned change sets. */
+    let mirror: LandscapeSnapshot;
+
+    async function track<T>(p: Promise<MutationResult<T>>): Promise<T> {
+      const r = await p;
+      mirror = applyChanges(mirror, r.changes);
+      return r.data;
+    }
+
+    beforeAll(async () => {
+      repo = await target.create();
+      await repo.migrate();
+      svc = createServices(repo);
+    });
+    afterAll(() => repo.close());
+
+    async function fresh() {
+      const { data } = await svc.landscapes.create({ name: 'Test' });
+      mirror = await svc.landscapes.snapshot(data.landscape.id);
+      return data;
+    }
+
+    it('creating a landscape creates its context diagram', async () => {
+      const { landscape, rootDiagram } = await fresh();
+      expect(rootDiagram.level).toBe('context');
+      const s = await svc.landscapes.snapshot(landscape.id);
+      expect(s.diagrams).toHaveLength(1);
+      expect((await svc.landscapes.list()).map((l) => l.id)).toContain(landscape.id);
+    });
+
+    it('builds a system, zooms in, adds apps and stores and connects them', async () => {
+      const { landscape, rootDiagram } = await fresh();
+      const L = landscape.id;
+      const sys = await track(
+        svc.objects.create(L, {
+          type: 'system',
+          name: 'Shop',
+          placement: { diagramId: rootDiagram.id, x: 0, y: 0 },
+        }),
+      );
+      expect(sys.childDiagram?.level).toBe('app');
+      expect(sys.placement?.w).toBeGreaterThan(0);
+      const appD = sys.childDiagram!;
+      const api = await track(
+        svc.objects.create(L, {
+          type: 'app',
+          name: 'API',
+          placement: { diagramId: appD.id, x: 10, y: 10 },
+        }),
+      );
+      const db = await track(
+        svc.objects.create(L, {
+          type: 'store',
+          name: 'DB',
+          placement: { diagramId: appD.id, x: 300, y: 10 },
+        }),
+      );
+      expect(api.object.parentId).toBe(sys.object.id);
+      expect(db.object.parentId).toBe(sys.object.id);
+      expect(api.childDiagram?.level).toBe('component');
+      expect(db.childDiagram).toBeNull();
+      const conn = await track(
+        svc.connections.create(L, {
+          originId: api.object.id,
+          targetId: db.object.id,
+          description: 'reads',
+        }),
+      );
+      const s = await svc.landscapes.snapshot(L);
+      expect(normalise(mirror)).toEqual(normalise(s));
+      const view = computeDiagramView(s, appD.id)!;
+      expect(view.edges.map((e) => e.connection?.id)).toEqual([conn.id]);
+    });
+
+    it('renaming an object updates it on every diagram and its child diagram name', async () => {
+      const { landscape, rootDiagram } = await fresh();
+      const L = landscape.id;
+      const user = await track(
+        svc.objects.create(L, {
+          type: 'actor',
+          name: 'User',
+          placement: { diagramId: rootDiagram.id, x: 0, y: 0 },
+        }),
+      );
+      const sys = await track(svc.objects.create(L, { type: 'system', name: 'Shop' }));
+      await track(
+        svc.placements.create(sys.childDiagram!.id, { objectId: user.object.id, x: 5, y: 5 }),
+      );
+      await track(svc.objects.update(user.object.id, { name: 'Customer' }));
+      await track(svc.objects.update(sys.object.id, { name: 'Store' }));
+      const s = await svc.landscapes.snapshot(L);
+      for (const d of [rootDiagram.id, sys.childDiagram!.id]) {
+        const names = computeDiagramView(s, d)!.nodes.map((n) => n.object.name);
+        expect(names).toContain('Customer');
+      }
+      expect(s.diagrams.find((d) => d.scopeObjectId === sys.object.id)!.name).toBe('Store');
+      expect(normalise(mirror)).toEqual(normalise(s));
+    });
+
+    it('enforces parent, placement and connection rules', async () => {
+      const { landscape, rootDiagram } = await fresh();
+      const L = landscape.id;
+      await expectCode(
+        svc.objects.create(L, {
+          type: 'app',
+          name: 'X',
+          placement: { diagramId: rootDiagram.id, x: 0, y: 0 },
+        }),
+        'INVALID_PLACEMENT',
+      );
+      await expectCode(svc.objects.create(L, { type: 'app', name: 'Orphan' }), 'INVALID_PARENT');
+      await expectCode(svc.objects.create(L, { type: 'bogus', name: 'X' }), 'VALIDATION');
+      await expectCode(svc.objects.create(L, { type: 'actor', name: '' }), 'VALIDATION');
+      const sys = (await svc.objects.create(L, { type: 'system', name: 'S' })).data;
+      const app = (await svc.objects.create(L, { type: 'app', name: 'A', parentId: sys.object.id }))
+        .data;
+      await expectCode(
+        svc.connections.create(L, { originId: app.object.id, targetId: sys.object.id }),
+        'INVALID_CONNECTION',
+      );
+      await expectCode(
+        svc.objects.update(sys.object.id, { parentId: app.object.id }),
+        'INVALID_PARENT',
+      );
+      await expectCode(
+        svc.placements.create(rootDiagram.id, { objectId: app.object.id, x: 0, y: 0 }),
+        'INVALID_PLACEMENT',
+      );
+      await svc.placements.create(rootDiagram.id, { objectId: sys.object.id, x: 0, y: 0 });
+      await expectCode(
+        svc.placements.create(rootDiagram.id, { objectId: sys.object.id, x: 0, y: 0 }),
+        'CONFLICT',
+      );
+      await expectCode(
+        svc.objects.update('00000000-0000-7000-8000-000000000000', { name: 'x' }),
+        'NOT_FOUND',
+      );
+    });
+
+    it('deleting from the model cascades atomically; restore brings everything back', async () => {
+      const seeded = (await svc.landscapes.seedDemo()).data;
+      mirror = await svc.landscapes.snapshot(seeded.id);
+      const before = mirror;
+      const webshop = before.objects.find((o) => o.name === 'Webshop')!;
+      const r = await svc.objects.delete(webshop.id);
+      const removed = removedRecords(mirror, r.changes);
+      mirror = applyChanges(mirror, r.changes);
+      const after = await svc.landscapes.snapshot(seeded.id);
+      expect(normalise(mirror)).toEqual(normalise(after));
+      expect(after.objects.some((o) => o.parentId === webshop.id)).toBe(false);
+      expect(after.objects.map((o) => o.name)).not.toContain('Order Service');
+      expect(after.diagrams.some((d) => d.scopeObjectId === webshop.id)).toBe(false);
+      expect(after.diagrams).toHaveLength(3); // context + the two external systems
+      const conns = new Set(after.connections.map((c) => c.id));
+      for (const f of after.flows)
+        for (const st of f.steps) expect(conns.has(st.connectionId)).toBe(true);
+      // the context diagram keeps the other systems
+      expect(
+        computeDiagramView(after, after.diagrams.find((d) => d.level === 'context')!.id)!.nodes,
+      ).toHaveLength(4);
+
+      const flowsBefore = before.flows.filter((f) => !r.changes.remove.flows?.includes(f.id));
+      await track(
+        svc.landscapes.restore(seeded.id, {
+          ...removed,
+          flows: [...(removed.flows ?? []), ...flowsBefore],
+        }),
+      );
+      expect(normalise(await svc.landscapes.snapshot(seeded.id))).toEqual(
+        normalise({ ...before, landscape: after.landscape }),
+      );
+      await expectCode(svc.landscapes.restore(seeded.id, removed), 'CONFLICT');
+    });
+
+    it('moves, hides and removes placements without touching the model', async () => {
+      const seeded = (await svc.landscapes.seedDemo()).data;
+      mirror = await svc.landscapes.snapshot(seeded.id);
+      const ctx = mirror.diagrams.find((d) => d.level === 'context')!;
+      const placement = mirror.diagramObjects.find((p) => p.diagramId === ctx.id)!;
+      await track(svc.placements.move(ctx.id, { moves: [{ id: placement.id, x: 123.5, y: -4 }] }));
+      const conn = mirror.connections.find((c) => c.description === 'Delivers emails')!;
+      await track(
+        svc.diagrams.setConnectionVisibility(ctx.id, { connectionId: conn.id, hidden: true }),
+      );
+      expect(
+        computeDiagramView(mirror, ctx.id)!.edges.some((e) => e.connection?.id === conn.id),
+      ).toBe(false);
+      await track(
+        svc.diagrams.setConnectionVisibility(ctx.id, { connectionId: conn.id, hidden: false }),
+      );
+      expect(
+        computeDiagramView(mirror, ctx.id)!.edges.some((e) => e.connection?.id === conn.id),
+      ).toBe(true);
+      const objectCount = mirror.objects.length;
+      await track(svc.placements.delete(placement.id));
+      expect(mirror.objects).toHaveLength(objectCount);
+      expect(normalise(mirror)).toEqual(normalise(await svc.landscapes.snapshot(seeded.id)));
+      await expectCode(
+        svc.placements.move(ctx.id, { moves: [{ id: placement.id, x: 0, y: 0 }] }),
+        'NOT_FOUND',
+      );
+    });
+
+    it('manages flows and strips steps of deleted connections', async () => {
+      const seeded = (await svc.landscapes.seedDemo()).data;
+      mirror = await svc.landscapes.snapshot(seeded.id);
+      const ctx = mirror.diagrams.find((d) => d.level === 'context')!;
+      const [c1, c2] = mirror.connections;
+      const flow = await track(
+        svc.flows.create(seeded.id, {
+          diagramId: ctx.id,
+          name: 'New flow',
+          steps: [{ connectionId: c1!.id, description: 'a' }, { connectionId: c2!.id }],
+        }),
+      );
+      expect(flow.steps).toHaveLength(2);
+      await track(
+        svc.flows.update(flow.id, {
+          name: 'Renamed',
+          steps: [{ connectionId: c2!.id, description: 'b' }],
+        }),
+      );
+      await track(svc.connections.delete(c2!.id));
+      expect(mirror.flows.find((f) => f.id === flow.id)!.steps).toEqual([]);
+      await expectCode(
+        svc.flows.create(seeded.id, {
+          diagramId: ctx.id,
+          name: 'x',
+          steps: [{ connectionId: c2!.id }],
+        }),
+        'NOT_FOUND',
+      );
+      await track(svc.flows.delete(flow.id));
+      expect(normalise(mirror)).toEqual(normalise(await svc.landscapes.snapshot(seeded.id)));
+    });
+
+    it('exports and re-imports a landscape with fresh ids', async () => {
+      const seeded = (await svc.landscapes.seedDemo()).data;
+      const doc = await svc.landscapes.export(seeded.id);
+      const imported = (
+        await svc.landscapes.import(JSON.parse(JSON.stringify(doc)), { name: 'Copy' })
+      ).data;
+      expect(imported.id).not.toBe(seeded.id);
+      expect(imported.name).toBe('Copy');
+      const s = await svc.landscapes.snapshot(imported.id);
+      expect(s.objects).toHaveLength(doc.objects.length);
+      expect(s.flows.map((f) => f.steps.length)).toEqual(doc.flows.map((f) => f.steps.length));
+      await expectCode(svc.landscapes.import({ format: 'nope' }), 'IMPORT_INVALID');
+    });
+
+    it('deletes a whole landscape', async () => {
+      const seeded = (await svc.landscapes.seedDemo()).data;
+      await svc.landscapes.delete(seeded.id);
+      await expectCode(svc.landscapes.get(seeded.id), 'NOT_FOUND');
+      expect(await repo.objects.list(seeded.id)).toEqual([]);
+    });
+  });
+}
+
+describe('seedDemoIfEmpty', () => {
+  it('seeds exactly once', async () => {
+    const { MemoryRepository } = await import('../../storage/src/memory');
+    const svc = createServices(new MemoryRepository());
+    expect(await svc.landscapes.seedDemoIfEmpty()).not.toBeNull();
+    expect(await svc.landscapes.seedDemoIfEmpty()).toBeNull();
+    expect(await svc.landscapes.list()).toHaveLength(1);
+  });
+});
