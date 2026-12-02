@@ -1,5 +1,79 @@
-import Fastify from 'fastify';
+import 'dotenv/config';
+import {
+  ConfigError,
+  connectWithRetry,
+  describeTarget,
+  prepareDatabase,
+  resolveAutoDriver,
+  SchemaTooNewError,
+} from '@archlens/storage/node';
+import { buildApp } from './app';
+import { loadServerConfig } from './config';
 
-const app = Fastify({ logger: true });
-app.get('/api/health', async () => ({ status: 'ok', driver: 'sqlite' }));
-await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 3000) });
+const VERSION = process.env.npm_package_version ?? '0.1.0';
+
+async function main() {
+  let config;
+  try {
+    config = loadServerConfig(process.env);
+  } catch (e) {
+    if (e instanceof ConfigError) {
+      console.error(`archlens: ${e.message}`);
+      process.exit(2);
+    }
+    throw e;
+  }
+  const log = (msg: string) => console.log(`[archlens] ${msg}`);
+
+  if (config.db.auto) {
+    const picked = await resolveAutoDriver(config.db.auto);
+    config.db = { ...config.db, driver: picked.driver, url: picked.url };
+    log(`DB_DRIVER=auto selected ${picked.driver}`);
+  }
+  // Never log credentials: driver and host only.
+  log(`Connecting to ${config.db.driver} (${describeTarget(config.db)})`);
+  const repo = await connectWithRetry(config.db, { log });
+  if (repo.driver === 'mongodb' && !repo.supportsTransactions) {
+    log(
+      'WARNING: MongoDB is not a replica set; multi-document transactions are unavailable, cascades run as ordered idempotent steps',
+    );
+  }
+  try {
+    const result = await prepareDatabase(repo, {
+      autoMigrate: config.db.autoMigrate,
+      backupDir: config.backupDir,
+      log,
+    });
+    if (result.applied.length)
+      log(`Schema up to date (${result.applied.length} migration(s) applied)`);
+  } catch (e) {
+    if (e instanceof SchemaTooNewError) {
+      console.error(`archlens: ${e.message}`);
+      process.exit(3);
+    }
+    throw e;
+  }
+
+  const { app, services } = buildApp(repo, {
+    logger: { level: config.logLevel },
+    bodyLimit: config.bodyLimit,
+    version: VERSION,
+  });
+  if (config.seedDemo) await services.landscapes.seedDemoIfEmpty();
+
+  const shutdown = async (signal: string) => {
+    log(`${signal} received, shutting down`);
+    await app.close();
+    await repo.close();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+
+  await app.listen({ host: config.host, port: config.port });
+}
+
+main().catch((e) => {
+  console.error('archlens: fatal startup error:', (e as Error).message);
+  process.exit(1);
+});

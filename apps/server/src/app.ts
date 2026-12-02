@@ -1,0 +1,162 @@
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { createServices, type Services } from '@archlens/core';
+import { computeDiagramView, isModelError, ModelError, type ModelErrorCode } from '@archlens/model';
+import type { Repository } from '@archlens/storage';
+
+const STATUS: Record<ModelErrorCode, number> = {
+  NOT_FOUND: 404,
+  VALIDATION: 400,
+  INVALID_PARENT: 422,
+  INVALID_PLACEMENT: 422,
+  INVALID_CONNECTION: 422,
+  CONFLICT: 409,
+  IMPORT_INVALID: 400,
+};
+
+export interface AppOptions {
+  logger?: FastifyServerOptions['logger'];
+  bodyLimit?: number;
+  version?: string;
+}
+
+type Params = { id: string; connectionId?: string };
+
+/**
+ * The REST API. Route handlers only parse the request and call `@archlens/core`; all rules live
+ * there, so the browser demo (which runs core directly) behaves identically.
+ */
+export function buildApp(
+  repo: Repository,
+  options: AppOptions = {},
+): { app: FastifyInstance; services: Services } {
+  const app = Fastify({
+    logger: options.logger ?? false,
+    bodyLimit: options.bodyLimit ?? 20 * 1024 * 1024,
+  });
+  const svc = createServices(repo, { log: (m) => app.log.info(m) });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (isModelError(err)) {
+      const e = err as ModelError;
+      return reply
+        .status(STATUS[e.code] ?? 400)
+        .send({ error: e.code, message: e.message, details: e.details });
+    }
+    const fe = err as { statusCode?: number; message: string; code?: string };
+    if (fe.statusCode && fe.statusCode < 500) {
+      return reply
+        .status(fe.statusCode)
+        .send({ error: fe.code ?? 'BAD_REQUEST', message: fe.message });
+    }
+    req.log.error(err);
+    return reply.status(500).send({ error: 'INTERNAL', message: 'Internal server error' });
+  });
+  app.setNotFoundHandler((req, reply) =>
+    reply.status(404).send({ error: 'NOT_FOUND', message: `No route ${req.method} ${req.url}` }),
+  );
+
+  app.get('/api/health', async (_req, reply) => {
+    try {
+      await repo.ping();
+      return {
+        status: 'ok',
+        driver: repo.driver,
+        transactions: repo.supportsTransactions,
+        version: options.version,
+      };
+    } catch {
+      return reply
+        .status(503)
+        .send({ status: 'unavailable', driver: repo.driver, version: options.version });
+    }
+  });
+
+  // Landscapes
+  app.get('/api/landscapes', () => svc.landscapes.list());
+  app.post('/api/landscapes', async (req, reply) =>
+    reply.status(201).send(await svc.landscapes.create(req.body)),
+  );
+  app.post<{ Querystring: { name?: string } }>('/api/landscapes/import', async (req, reply) =>
+    reply.status(201).send(await svc.landscapes.import(req.body, { name: req.query.name })),
+  );
+  app.get<{ Params: Params }>('/api/landscapes/:id', (req) => svc.landscapes.get(req.params.id));
+  app.patch<{ Params: Params }>('/api/landscapes/:id', (req) =>
+    svc.landscapes.update(req.params.id, req.body),
+  );
+  app.delete<{ Params: Params }>('/api/landscapes/:id', (req) =>
+    svc.landscapes.delete(req.params.id),
+  );
+  app.get<{ Params: Params }>('/api/landscapes/:id/snapshot', (req) =>
+    svc.landscapes.snapshot(req.params.id),
+  );
+  app.get<{ Params: Params }>('/api/landscapes/:id/export', async (req, reply) => {
+    const doc = await svc.landscapes.export(req.params.id);
+    const file = `${doc.landscape.name.replace(/[^a-z0-9-_]+/gi, '-').toLowerCase() || 'landscape'}.archlens.json`;
+    return reply.header('content-disposition', `attachment; filename="${file}"`).send(doc);
+  });
+  app.post<{ Params: Params }>('/api/landscapes/:id/restore', (req) =>
+    svc.landscapes.restore(req.params.id, req.body),
+  );
+
+  // Objects
+  app.post<{ Params: Params }>('/api/landscapes/:id/objects', async (req, reply) =>
+    reply.status(201).send(await svc.objects.create(req.params.id, req.body)),
+  );
+  app.get<{ Params: Params }>('/api/objects/:id', (req) => svc.objects.get(req.params.id));
+  app.patch<{ Params: Params }>('/api/objects/:id', (req) =>
+    svc.objects.update(req.params.id, req.body),
+  );
+  app.delete<{ Params: Params }>('/api/objects/:id', (req) => svc.objects.delete(req.params.id));
+
+  // Connections
+  app.post<{ Params: Params }>('/api/landscapes/:id/connections', async (req, reply) =>
+    reply.status(201).send(await svc.connections.create(req.params.id, req.body)),
+  );
+  app.get<{ Params: Params }>('/api/connections/:id', (req) => svc.connections.get(req.params.id));
+  app.patch<{ Params: Params }>('/api/connections/:id', (req) =>
+    svc.connections.update(req.params.id, req.body),
+  );
+  app.delete<{ Params: Params }>('/api/connections/:id', (req) =>
+    svc.connections.delete(req.params.id),
+  );
+
+  // Diagrams and placements
+  app.get<{ Params: Params }>('/api/diagrams/:id', (req) => svc.diagrams.get(req.params.id));
+  app.get<{ Params: Params }>('/api/diagrams/:id/view', async (req) => {
+    const d = await svc.diagrams.get(req.params.id);
+    const view = computeDiagramView(await svc.landscapes.snapshot(d.landscapeId), d.id);
+    if (!view) throw new ModelError('NOT_FOUND', `Diagram ${req.params.id} not found`);
+    return view;
+  });
+  app.patch<{ Params: Params }>('/api/diagrams/:id', (req) =>
+    svc.diagrams.update(req.params.id, req.body),
+  );
+  app.post<{ Params: Params }>('/api/diagrams/:id/placements', async (req, reply) =>
+    reply.status(201).send(await svc.placements.create(req.params.id, req.body)),
+  );
+  app.patch<{ Params: Params }>('/api/diagrams/:id/placements', (req) =>
+    svc.placements.move(req.params.id, req.body),
+  );
+  app.delete<{ Params: Params }>('/api/placements/:id', (req) =>
+    svc.placements.delete(req.params.id),
+  );
+  app.put<{ Params: Params; Body: { hidden?: unknown } }>(
+    '/api/diagrams/:id/connections/:connectionId',
+    (req) =>
+      svc.diagrams.setConnectionVisibility(req.params.id, {
+        connectionId: req.params.connectionId,
+        hidden: (req.body ?? {}).hidden,
+      }),
+  );
+
+  // Flows
+  app.post<{ Params: Params }>('/api/landscapes/:id/flows', async (req, reply) =>
+    reply.status(201).send(await svc.flows.create(req.params.id, req.body)),
+  );
+  app.patch<{ Params: Params }>('/api/flows/:id', (req) =>
+    svc.flows.update(req.params.id, req.body),
+  );
+  app.delete<{ Params: Params }>('/api/flows/:id', (req) => svc.flows.delete(req.params.id));
+
+  return { app, services: svc };
+}

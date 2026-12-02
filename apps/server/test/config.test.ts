@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { describeTarget, resolveAutoDriver } from '@archlens/storage/node';
+import { loadServerConfig } from '../src/config';
+
+describe('configuration', () => {
+  it('defaults to SQLite with no configuration', () => {
+    const c = loadServerConfig({});
+    expect(c.db.driver).toBe('sqlite');
+    expect(c.db.sqlitePath).toBe('/data/archlens.db');
+    expect(c.port).toBe(3000);
+    expect(c.backupDir).toBe('/data/backups');
+    expect(c.db.autoMigrate).toBe(true);
+  });
+
+  it('infers the driver from DATABASE_URL', () => {
+    expect(loadServerConfig({ DATABASE_URL: 'postgres://u:p@h:5432/db' }).db.driver).toBe(
+      'postgres',
+    );
+    expect(loadServerConfig({ DATABASE_URL: 'postgresql://u:p@h/db' }).db.driver).toBe('postgres');
+    expect(loadServerConfig({ DATABASE_URL: 'mysql://u:p@h/db' }).db.driver).toBe('mysql');
+    expect(loadServerConfig({ DATABASE_URL: 'mariadb://u:p@h/db' }).db.driver).toBe('mariadb');
+    expect(loadServerConfig({ DATABASE_URL: 'mongodb://h/db' }).db.driver).toBe('mongodb');
+    expect(loadServerConfig({ DATABASE_URL: 'sqlite:///tmp/x.db' }).db.sqlitePath).toBe(
+      '/tmp/x.db',
+    );
+  });
+
+  it('builds a URL from split variables and reads DB_PASSWORD_FILE', () => {
+    const c = loadServerConfig({
+      DB_DRIVER: 'postgres',
+      DB_HOST: 'db',
+      DB_NAME: 'arch',
+      DB_USER: 'me',
+      DB_PASSWORD_FILE: new URL('./fixtures/password.txt', import.meta.url).pathname,
+    });
+    expect(c.db.url).toBe('postgres://me:s%40cret@db:5432/arch');
+    expect(describeTarget(c.db)).toBe('db:5432');
+  });
+
+  it('rejects invalid configuration with clear messages', () => {
+    expect(() => loadServerConfig({ DB_DRIVER: 'oracle' })).toThrow(/DB_DRIVER/);
+    expect(() => loadServerConfig({ DATABASE_URL: 'redis://x' })).toThrow(/Cannot infer DB_DRIVER/);
+    expect(() => loadServerConfig({ DB_DRIVER: 'postgres' })).toThrow(/needs DATABASE_URL/);
+    expect(() => loadServerConfig({ DB_DRIVER: 'mysql', DATABASE_URL: 'postgres://x/y' })).toThrow(
+      /does not match/,
+    );
+    expect(() => loadServerConfig({ PORT: 'abc' })).toThrow(/PORT/);
+    expect(() => loadServerConfig({ DB_AUTO_MIGRATE: 'maybe' })).toThrow(/DB_AUTO_MIGRATE/);
+  });
+
+  it('never exposes the password when describing the target', () => {
+    const c = loadServerConfig({ DATABASE_URL: 'mysql://root:topsecret@db.example:3306/x' });
+    expect(describeTarget(c.db)).not.toContain('topsecret');
+  });
+
+  it('DB_DRIVER=auto picks the reachable compose database or falls back to SQLite', async () => {
+    const c = loadServerConfig({
+      DB_DRIVER: 'auto',
+      DB_AUTO_CANDIDATES:
+        'postgres=postgres://a:b@postgres:5432/x, mongodb=mongodb://mongodb:27017/x',
+    });
+    expect(c.db.auto).toHaveLength(2);
+    const onlyMongo = (h: string) =>
+      h === 'mongodb' ? Promise.resolve() : Promise.reject(new Error('nx'));
+    expect((await resolveAutoDriver(c.db.auto!, onlyMongo)).driver).toBe('mongodb');
+    const none = () => Promise.reject(new Error('nx'));
+    expect((await resolveAutoDriver(c.db.auto!, none)).driver).toBe('sqlite');
+  });
+});

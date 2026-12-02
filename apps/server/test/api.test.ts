@@ -1,0 +1,135 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { connectWithRetry, prepareDatabase, type Repository } from '@archlens/storage/node';
+import { buildApp } from '../src/app';
+
+let app: FastifyInstance;
+let repo: Repository;
+
+beforeAll(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-api-'));
+  repo = await connectWithRetry({
+    driver: 'sqlite',
+    sqlitePath: join(dir, 'a.db'),
+    autoMigrate: true,
+    connectTimeoutMs: 5000,
+  });
+  await prepareDatabase(repo, { autoMigrate: true, backupDir: dir });
+  app = buildApp(repo).app;
+  await app.ready();
+});
+afterAll(async () => {
+  await app.close();
+  await repo.close();
+});
+
+const call = async (method: string, url: string, payload?: unknown) => {
+  const r = await app.inject({ method: method as 'GET', url, payload: payload as object });
+  return { status: r.statusCode, body: r.body ? r.json() : undefined };
+};
+
+describe('REST API', () => {
+  it('reports health and the active driver', async () => {
+    const r = await call('GET', '/api/health');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ status: 'ok', driver: 'sqlite', transactions: true });
+  });
+
+  it('runs a full modelling workflow', async () => {
+    const created = await call('POST', '/api/landscapes', { name: 'API test' });
+    expect(created.status).toBe(201);
+    const L = created.body.data.landscape.id;
+    const ctx = created.body.data.rootDiagram.id;
+    const sys = await call('POST', `/api/landscapes/${L}/objects`, {
+      type: 'system',
+      name: 'Shop',
+      placement: { diagramId: ctx, x: 0, y: 0 },
+    });
+    expect(sys.status).toBe(201);
+    expect(sys.body.changes.upsert.objects).toHaveLength(1);
+    const appDiagram = sys.body.data.childDiagram.id;
+    const a = await call('POST', `/api/landscapes/${L}/objects`, {
+      type: 'app',
+      name: 'A',
+      placement: { diagramId: appDiagram, x: 0, y: 0 },
+    });
+    const b = await call('POST', `/api/landscapes/${L}/objects`, {
+      type: 'store',
+      name: 'B',
+      placement: { diagramId: appDiagram, x: 300, y: 0 },
+    });
+    const conn = await call('POST', `/api/landscapes/${L}/connections`, {
+      originId: a.body.data.object.id,
+      targetId: b.body.data.object.id,
+      description: 'reads',
+    });
+    expect(conn.status).toBe(201);
+    const view = await call('GET', `/api/diagrams/${appDiagram}/view`);
+    expect(view.body.edges).toHaveLength(1);
+    const renamed = await call('PATCH', `/api/objects/${a.body.data.object.id}`, {
+      name: 'Renamed',
+    });
+    expect(renamed.body.data.name).toBe('Renamed');
+    const moved = await call('PATCH', `/api/diagrams/${appDiagram}/placements`, {
+      moves: [{ id: a.body.data.placement.id, x: 50, y: 60 }],
+    });
+    expect(moved.body.data[0].x).toBe(50);
+    const hidden = await call(
+      'PUT',
+      `/api/diagrams/${appDiagram}/connections/${conn.body.data.id}`,
+      { hidden: true },
+    );
+    expect(hidden.body.data.hidden).toBe(true);
+    const flow = await call('POST', `/api/landscapes/${L}/flows`, {
+      diagramId: appDiagram,
+      name: 'F',
+      steps: [{ connectionId: conn.body.data.id }],
+    });
+    expect(flow.status).toBe(201);
+    const del = await call('DELETE', `/api/objects/${sys.body.data.object.id}`);
+    expect(del.body.changes.remove.objects).toHaveLength(3);
+    const snap = await call('GET', `/api/landscapes/${L}/snapshot`);
+    expect(snap.body.objects).toEqual([]);
+    expect(snap.body.diagrams).toHaveLength(1);
+  });
+
+  it('maps domain errors to HTTP status codes', async () => {
+    const created = await call('POST', '/api/landscapes', { name: 'Errors' });
+    const L = created.body.data.landscape.id;
+    expect((await call('POST', '/api/landscapes', { name: '' })).status).toBe(400);
+    const bad = await call('POST', `/api/landscapes/${L}/objects`, { type: 'app', name: 'Orphan' });
+    expect(bad.status).toBe(422);
+    expect(bad.body.error).toBe('INVALID_PARENT');
+    expect((await call('GET', '/api/objects/00000000-0000-7000-8000-000000000000')).status).toBe(
+      404,
+    );
+    expect((await call('GET', '/api/nope')).status).toBe(404);
+    expect((await call('POST', '/api/landscapes/import', { format: 'x' })).status).toBe(400);
+  });
+
+  it('exports and imports landscapes', async () => {
+    const created = await call('POST', '/api/landscapes', { name: 'Exported' });
+    const L = created.body.data.landscape.id;
+    const r = await app.inject({ method: 'GET', url: `/api/landscapes/${L}/export` });
+    expect(r.headers['content-disposition']).toMatch(/exported\.archlens\.json/);
+    const imported = await call('POST', '/api/landscapes/import?name=Again', r.json());
+    expect(imported.status).toBe(201);
+    expect(imported.body.data.name).toBe('Again');
+    expect(imported.body.data.id).not.toBe(L);
+  });
+
+  it('imports the golden export file from older releases', async () => {
+    const { readFileSync } = await import('node:fs');
+    const doc = JSON.parse(
+      readFileSync(
+        new URL('../../../packages/model/test/fixtures/export-v1.json', import.meta.url),
+        'utf8',
+      ),
+    );
+    const r = await call('POST', '/api/landscapes/import', doc);
+    expect(r.status).toBe(201);
+  });
+});

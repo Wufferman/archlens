@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/main.ts",
+    "dev": "DB_SQLITE_PATH=${DB_SQLITE_PATH:-../../.data/archlens.db} tsx watch src/main.ts",
     "start": "node dist/main.js",
     "build": "node build.mjs",
-    "seed": "tsx src/seed-cli.ts",
+    "seed": "DB_SQLITE_PATH=${DB_SQLITE_PATH:-../../.data/archlens.db} tsx src/seed-cli.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
