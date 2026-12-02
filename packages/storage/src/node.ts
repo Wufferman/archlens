@@ -1,3 +1,4 @@
+import type { Kysely } from 'kysely';
 // Node.js entry point: database drivers live here, never in the browser bundle.
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -189,7 +190,7 @@ export async function prepareDatabase(
       const { sql } = await import('kysely');
       const copy = backupFile.replace(/\.json$/, '.db');
       await sql`VACUUM INTO ${sql.lit(copy)}`.execute(
-        (repo as unknown as { db: import('kysely').Kysely<unknown> }).db,
+        (repo as unknown as { db: Kysely<unknown> }).db,
       );
       options.log?.(`SQLite file copy: ${copy}`);
     }

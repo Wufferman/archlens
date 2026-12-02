@@ -1,3 +1,4 @@
+import type { Kysely } from 'kysely';
 /**
  * Creates a golden SQLite database for the CURRENT schema, filled with the demo landscape.
  * Run once per release that adds migrations and COMMIT the file; never regenerate old ones:
@@ -30,11 +31,7 @@ await repo.transaction(async (tx) => {
   await tx.flows.insert(s.flows);
 });
 const { sql } = await import('kysely');
-await sql`PRAGMA wal_checkpoint(TRUNCATE)`.execute(
-  (repo as never as { db: import('kysely').Kysely<unknown> }).db,
-);
-await sql`PRAGMA journal_mode = DELETE`.execute(
-  (repo as never as { db: import('kysely').Kysely<unknown> }).db,
-);
+await sql`PRAGMA wal_checkpoint(TRUNCATE)`.execute((repo as never as { db: Kysely<unknown> }).db);
+await sql`PRAGMA journal_mode = DELETE`.execute((repo as never as { db: Kysely<unknown> }).db);
 await repo.close();
 console.log(`wrote ${path}`);
