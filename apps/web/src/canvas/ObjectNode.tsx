@@ -77,7 +77,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             <input
               ref={input}
               aria-label="Object name"
-              className="nodrag w-full rounded border border-slate-300 bg-white px-1 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              className="nodrag w-full rounded border border-slate-300 bg-white px-1 text-sm font-semibold text-slate-900 outline-none focus:border-brand-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -122,7 +122,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
           type="button"
           title="Zoom in (Z)"
           aria-label={`Zoom into ${o.name}`}
-          className="nodrag absolute right-1.5 bottom-1.5 flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 opacity-70 transition hover:border-indigo-400 hover:text-indigo-600 hover:opacity-100 group-hover:opacity-100 dark:border-slate-700 dark:bg-slate-800"
+          className="nodrag absolute right-1.5 bottom-1.5 flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 opacity-70 transition hover:border-brand-400 hover:text-brand-600 hover:opacity-100 group-hover:opacity-100 dark:border-slate-700 dark:bg-slate-800"
           onClick={(e) => {
             e.stopPropagation();
             data.onZoom();

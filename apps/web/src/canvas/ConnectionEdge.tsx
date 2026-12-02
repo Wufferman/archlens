@@ -69,7 +69,11 @@ function ConnectionEdgeInner({
     curvature: 0.15,
   });
   const lifted = data.view.kind === 'lifted';
-  const stroke = data.highlighted ? '#4f46e5' : selected ? '#6366f1' : 'var(--edge-color)';
+  const stroke = data.highlighted
+    ? 'var(--brand)'
+    : selected
+      ? 'color-mix(in oklab, var(--brand) 85%, white)'
+      : 'var(--edge-color)';
   const width = data.highlighted ? 3 : selected ? 2.25 : 1.5;
   return (
     <>
@@ -92,7 +96,7 @@ function ConnectionEdgeInner({
           <div
             className={`nodrag nopan absolute max-w-[180px] rounded-md border px-2 py-1 text-center text-[11px] leading-tight shadow-sm transition-opacity ${
               data.highlighted
-                ? 'border-indigo-400 bg-indigo-50 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100'
+                ? 'border-brand-400 bg-brand-50 text-brand-900 dark:bg-brand-950 dark:text-brand-100'
                 : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
             } ${lifted ? 'border-dashed' : ''}`}
             style={{
@@ -103,7 +107,7 @@ function ConnectionEdgeInner({
             data-testid={`edge-label-${data.view.label}`}
           >
             {data.stepNumber !== undefined && (
-              <span className="mr-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-bold text-white">
+              <span className="mr-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white">
                 {data.stepNumber}
               </span>
             )}

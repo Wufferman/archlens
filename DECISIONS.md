@@ -51,3 +51,12 @@ Format: date — decision — why — alternative considered.
   version wrote. Export files are versioned and upgraded on import. Golden fixtures (an old SQLite
   database, old export files) are opened by the tests. See `UPGRADING.md`. Alternative: a manual
   "run migrations" CLI step. Rejected, because the brief wants upgrades to be automatic.
+- **2026-12-02 — White labeling (requested).** Branding is a runtime file, `branding.json` next to
+  `index.html`, with fields name, logoUrl, faviconUrl, primaryColor and poweredBy. The web Docker
+  image writes it from `BRAND_*` env vars at start; static builds can also set `VITE_BRAND_*`.
+  Everything is validated in the browser (CSS colour check, no `javascript:` URLs), and invalid
+  values fall back to the defaults. Accent shades 50–950 come from one CSS variable `--brand` via
+  `color-mix`, mapped into Tailwind as `brand-*`. A single colour is enough to re-theme, and no
+  rebuild is needed. The C4 type colours (actor, system, app, store, component) stay fixed, because
+  they encode meaning rather than brand. Alternative: build-time theming only. Rejected, because
+  Docker users would need to rebuild images to rebrand.

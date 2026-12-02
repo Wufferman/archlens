@@ -36,6 +36,33 @@ test('loads the seeded webshop on the context diagram with lifted connections', 
   await shot(page, 'context');
 });
 
+test('white labeling: name, logo, favicon and colour come from branding.json', async ({ page }) => {
+  const logo =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#0f766e"/></svg>';
+  await page.route('**/branding.json', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name: 'Acme Architecture',
+        primaryColor: '#0f766e',
+        logoUrl: `data:image/svg+xml,${encodeURIComponent(logo)}`,
+      }),
+    }),
+  );
+  await openHome(page);
+  await expect(page.getByTestId('brand-name')).toHaveText('Acme Architecture');
+  await expect(page).toHaveTitle('Acme Architecture');
+  await expect(page.locator('img[data-testid="brand-logo"]')).toBeVisible();
+  const brand = await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--brand').trim(),
+  );
+  expect(brand).toBe('#0f766e');
+  const favicon = await page.locator('link[rel="icon"]').getAttribute('href');
+  expect(favicon).toContain('data:image/svg+xml');
+  await page.waitForTimeout(300);
+  await shot(page, 'white-label');
+});
+
 test('drills down from context to apps to components', async ({ page }) => {
   await openHome(page);
   await zoomInto(page, 'Webshop');

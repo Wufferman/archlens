@@ -2,7 +2,27 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * White labeling: every accent shade derives from one runtime variable, --brand,
+ * set from branding.json at boot (see src/lib/branding.ts). Use `brand-*` classes,
+ * never a fixed palette such as brand-*, for accents.
+ */
+@theme inline {
+  --color-brand-50: color-mix(in oklab, var(--brand) 7%, white);
+  --color-brand-100: color-mix(in oklab, var(--brand) 14%, white);
+  --color-brand-200: color-mix(in oklab, var(--brand) 28%, white);
+  --color-brand-300: color-mix(in oklab, var(--brand) 45%, white);
+  --color-brand-400: color-mix(in oklab, var(--brand) 68%, white);
+  --color-brand-500: color-mix(in oklab, var(--brand) 85%, white);
+  --color-brand-600: var(--brand);
+  --color-brand-700: color-mix(in oklab, var(--brand) 82%, black);
+  --color-brand-800: color-mix(in oklab, var(--brand) 66%, black);
+  --color-brand-900: color-mix(in oklab, var(--brand) 50%, black);
+  --color-brand-950: color-mix(in oklab, var(--brand) 32%, black);
+}
+
 :root {
+  --brand: #4f46e5;
   --canvas-bg: #f6f7f9;
   --dot-color: #d4d8e0;
   --edge-color: #64748b;

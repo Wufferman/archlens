@@ -1,3 +1,5 @@
+import { branding } from '../lib/branding';
+import { REPO_URL } from '../components/DemoBanner';
 import { useEffect, useState } from 'react';
 import type { Landscape } from '@archlens/model';
 import { HeaderBar, Logo, ThemeToggle } from '../components/Header';
@@ -84,7 +86,7 @@ export function LandscapesPage() {
                 className="min-w-0 flex-1 text-left"
                 onClick={() => navigate(`/l/${l.id}`)}
               >
-                <div className="font-semibold text-slate-900 hover:text-indigo-600 dark:text-white">
+                <div className="font-semibold text-slate-900 hover:text-brand-600 dark:text-white">
                   {l.name}
                 </div>
                 {l.description && (
@@ -110,6 +112,14 @@ export function LandscapesPage() {
             </li>
           ))}
         </ul>
+        {branding().poweredBy && branding().name !== 'archlens' && (
+          <p className="mt-10 text-center text-xs text-slate-400" data-testid="powered-by">
+            Powered by{' '}
+            <a className="underline" href={REPO_URL} target="_blank" rel="noreferrer">
+              archlens
+            </a>
+          </p>
+        )}
       </main>
     </>
   );

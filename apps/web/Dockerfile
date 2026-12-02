@@ -25,5 +25,9 @@ FROM nginx:1.27-alpine AS runtime
 ENV API_UPSTREAM=http://server:3000
 COPY apps/web/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
+# White labeling: BRAND_NAME, BRAND_LOGO_URL, BRAND_FAVICON_URL, BRAND_PRIMARY_COLOR,
+# BRAND_POWERED_BY. Custom logo files can be mounted at /usr/share/nginx/html/brand/.
+COPY --chmod=755 apps/web/docker/40-archlens-branding.sh /docker-entrypoint.d/40-archlens-branding.sh
+RUN mkdir -p /usr/share/nginx/html/brand && chown nginx /usr/share/nginx/html/branding.json
 EXPOSE 80
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD wget -qO- http://127.0.0.1/healthz || exit 1

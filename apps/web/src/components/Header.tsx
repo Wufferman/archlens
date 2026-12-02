@@ -2,8 +2,32 @@ import type { ReactNode } from 'react';
 import { diagramPath, diagramTitle, indexById, type Diagram } from '@archlens/model';
 import { setTheme, useStore } from '../store';
 import { href, navigate } from '../lib/router';
+import { branding } from '../lib/branding';
+
+export function BrandMark({ size = 22 }: { size?: number }) {
+  const b = branding();
+  if (b.logoUrl) {
+    return (
+      <img
+        src={b.logoUrl}
+        alt=""
+        height={size}
+        style={{ height: size, width: 'auto', maxWidth: size * 6 }}
+        data-testid="brand-logo"
+      />
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden data-testid="brand-logo">
+      <rect x="2" y="2" width="28" height="28" rx="7" style={{ fill: 'var(--brand)' }} />
+      <rect x="8" y="8" width="16" height="16" rx="4" fill="none" stroke="#fff" strokeWidth="2.5" />
+      <circle cx="16" cy="16" r="3.5" fill="#fff" />
+    </svg>
+  );
+}
 
 export function Logo() {
+  const b = branding();
   return (
     <a
       href={href('/landscapes')}
@@ -12,23 +36,10 @@ export function Logo() {
         navigate('/landscapes');
       }}
       className="flex items-center gap-2 font-semibold tracking-tight text-slate-900 dark:text-white"
-      aria-label="archlens home"
+      aria-label={`${b.name} home`}
     >
-      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden>
-        <rect x="2" y="2" width="28" height="28" rx="7" fill="#4f46e5" />
-        <rect
-          x="8"
-          y="8"
-          width="16"
-          height="16"
-          rx="4"
-          fill="none"
-          stroke="#fff"
-          strokeWidth="2.5"
-        />
-        <circle cx="16" cy="16" r="3.5" fill="#fff" />
-      </svg>
-      archlens
+      <BrandMark />
+      <span data-testid="brand-name">{b.name}</span>
     </a>
   );
 }
@@ -70,7 +81,7 @@ export function Breadcrumbs({
             ) : (
               <button
                 type="button"
-                className="truncate text-slate-600 hover:text-indigo-600 hover:underline dark:text-slate-300"
+                className="truncate text-slate-600 hover:text-brand-600 hover:underline dark:text-slate-300"
                 onClick={() => onOpen(d.id)}
               >
                 {label}

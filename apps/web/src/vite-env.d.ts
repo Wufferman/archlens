@@ -1,0 +1,10 @@
+/// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+  readonly VITE_DEMO_MODE?: string;
+  readonly VITE_BRAND_NAME?: string;
+  readonly VITE_BRAND_LOGO_URL?: string;
+  readonly VITE_BRAND_FAVICON_URL?: string;
+  readonly VITE_BRAND_PRIMARY_COLOR?: string;
+  readonly VITE_BRAND_POWERED_BY?: string;
+}

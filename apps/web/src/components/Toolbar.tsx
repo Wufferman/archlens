@@ -23,7 +23,7 @@ function ToolButton({
       aria-label={title}
       data-testid={testId}
       onClick={onClick}
-      className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-medium transition ${active ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+      className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-medium transition ${active ? 'bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
     >
       {children}
     </button>

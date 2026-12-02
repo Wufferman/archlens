@@ -174,7 +174,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         type: MarkerType.ArrowClosed,
         width: 16,
         height: 16,
-        color: hl ? '#4f46e5' : 'var(--edge-color)',
+        color: hl ? 'var(--brand)' : 'var(--edge-color)',
       };
       return {
         id: e.id,

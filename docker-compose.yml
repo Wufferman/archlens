@@ -23,6 +23,12 @@ services:
       - '${ARCHLENS_PORT:-8080}:80'
     environment:
       API_UPSTREAM: http://server:3000
+      # White labeling (all optional; see README "White labeling")
+      BRAND_NAME: ${BRAND_NAME:-}
+      BRAND_LOGO_URL: ${BRAND_LOGO_URL:-}
+      BRAND_FAVICON_URL: ${BRAND_FAVICON_URL:-}
+      BRAND_PRIMARY_COLOR: ${BRAND_PRIMARY_COLOR:-}
+      BRAND_POWERED_BY: ${BRAND_POWERED_BY:-}
     depends_on:
       server:
         condition: service_healthy

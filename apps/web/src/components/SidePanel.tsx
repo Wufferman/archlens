@@ -186,7 +186,7 @@ function ObjectPanel({
               href={l.url}
               target="_blank"
               rel="noreferrer"
-              className="block truncate text-sm text-indigo-600 hover:underline"
+              className="block truncate text-sm text-brand-600 hover:underline"
             >
               {l.label || l.url}
             </a>
@@ -206,7 +206,7 @@ function ObjectPanel({
             <li key={d.id}>
               <button
                 type="button"
-                className={`text-left text-sm hover:underline ${d.id === diagram.id ? 'font-semibold text-slate-900 dark:text-white' : 'text-indigo-600'}`}
+                className={`text-left text-sm hover:underline ${d.id === diagram.id ? 'font-semibold text-slate-900 dark:text-white' : 'text-brand-600'}`}
                 onClick={() => onOpenDiagram(d.id)}
               >
                 {diagramTitle(d, index)}{' '}

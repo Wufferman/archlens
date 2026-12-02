@@ -7,6 +7,7 @@ import { useStore } from './store';
 import { HttpClient, apiReachable } from './data/http';
 import type { DataClient } from './data/client';
 import { Button, Spinner } from './components/ui';
+import { branding, loadBranding } from './lib/branding';
 
 const DEMO_BUILD = import.meta.env.VITE_DEMO_MODE === 'true';
 const root = createRoot(document.getElementById('root')!);
@@ -26,10 +27,10 @@ function ApiUnavailable() {
   return (
     <div className="flex h-full items-center justify-center p-6">
       <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="text-lg font-semibold">Can't reach the archlens server</div>
+        <div className="text-lg font-semibold">Can't reach the {branding().name} server</div>
         <p className="mt-2 text-sm text-slate-500">
           The API at <code>/api</code> did not answer. Check that the server is running, or try
-          archlens without one.
+          {branding().name} without one.
         </p>
         <div className="mt-5 flex flex-col gap-2">
           <Button variant="primary" disabled={busy} onClick={() => location.reload()}>
@@ -52,9 +53,10 @@ function ApiUnavailable() {
 }
 
 async function boot() {
+  await loadBranding();
   render(
     <div className="flex h-full items-center justify-center">
-      <Spinner label="Starting archlens…" />
+      <Spinner label={`Starting ${branding().name}…`} />
     </div>,
   );
   try {
@@ -71,7 +73,7 @@ async function boot() {
     render(
       <div className="flex h-full items-center justify-center p-6 text-center">
         <div>
-          <div className="text-lg font-semibold">archlens could not start</div>
+          <div className="text-lg font-semibold">{branding().name} could not start</div>
           <p className="mt-2 max-w-md text-sm text-slate-500">{(e as Error).message}</p>
         </div>
       </div>,

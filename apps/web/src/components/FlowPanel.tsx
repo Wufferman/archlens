@@ -70,10 +70,10 @@ export function FlowPanel({
       <div className="flex-1 space-y-3 overflow-y-auto p-3">
         {active && flowPlay && (
           <div
-            className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-900 dark:bg-indigo-950"
+            className="rounded-lg border border-brand-200 bg-brand-50 p-3 dark:border-brand-900 dark:bg-brand-950"
             data-testid="flow-player"
           >
-            <div className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+            <div className="text-xs font-semibold uppercase tracking-wide text-brand-600">
               Playing · step {flowPlay.step + 1} of {active.steps.length}
             </div>
             <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
@@ -147,7 +147,7 @@ export function FlowPanel({
                   {f.steps.map((s, i) => (
                     <li
                       key={s.id}
-                      className={`flex gap-1.5 rounded px-1 ${flowPlay?.flowId === f.id && flowPlay.step === i ? 'bg-indigo-100 dark:bg-indigo-900' : ''}`}
+                      className={`flex gap-1.5 rounded px-1 ${flowPlay?.flowId === f.id && flowPlay.step === i ? 'bg-brand-100 dark:bg-brand-900' : ''}`}
                     >
                       <span className="font-semibold text-slate-400">{i + 1}.</span>
                       <button

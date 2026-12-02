@@ -49,7 +49,7 @@ export function ModelTree({ diagramId }: { diagramId: string }) {
     return (
       <li key={o.id}>
         <div
-          className={`group flex cursor-pointer items-center gap-1 rounded-md py-1 pr-1.5 text-sm ${selected ? 'bg-indigo-50 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+          className={`group flex cursor-pointer items-center gap-1 rounded-md py-1 pr-1.5 text-sm ${selected ? 'bg-brand-50 text-brand-900 dark:bg-brand-950 dark:text-brand-100' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
           style={{ paddingLeft: 4 + depth * 14 }}
           draggable
           onDragStart={(e) => {
@@ -83,7 +83,7 @@ export function ModelTree({ diagramId }: { diagramId: string }) {
           <TypeIcon type={o.type} size={13} color={color} />
           <span className={`flex-1 truncate ${o.external ? 'text-slate-400' : ''}`}>{o.name}</span>
           {onDiagram.has(o.id) && (
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" title="On this diagram" />
+            <span className="h-1.5 w-1.5 rounded-full bg-brand-500" title="On this diagram" />
           )}
           <span className="text-[10px] text-slate-400" title={`On ${count} diagram(s)`}>
             {count}

@@ -256,7 +256,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
             <button
               type="button"
               data-testid="play-flow-pill"
-              className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-indigo-200 bg-white px-4 py-2 text-sm font-medium text-indigo-700 shadow-md transition hover:shadow-lg dark:border-indigo-900 dark:bg-slate-900 dark:text-indigo-200"
+              className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-brand-200 bg-white px-4 py-2 text-sm font-medium text-brand-700 shadow-md transition hover:shadow-lg dark:border-brand-900 dark:bg-slate-900 dark:text-brand-200"
               onClick={() => {
                 setFlowsOpen(true);
                 useStore.setState({
@@ -265,7 +265,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
                 });
               }}
             >
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[10px] text-white">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-600 text-[10px] text-white">
                 ▶
               </span>
               Play flow: {diagramFlows[0].name}
