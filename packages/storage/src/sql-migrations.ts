@@ -195,6 +195,40 @@ const V3_TABLES: Record<string, [string, ColumnKind][]> = {
 };
 const V3_INDEXES: Record<string, string[]> = { hosts: ['landscape_id', 'parent_id'] };
 
+/** Schema version 5 additions (frozen): landscape links and connected instances. */
+const V5_TABLES: Record<string, [string, ColumnKind][]> = {
+  landscape_links: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['from_object_id', 'nullableRef'],
+    ['peer_id', 'nullableRef'],
+    ['target_landscape_id', 'ref'],
+    ['target_object_id', 'nullableRef'],
+    ['target_landscape_name', 'name'],
+    ['target_object_name', 'name'],
+    ['description', 'text'],
+    ['technology', 'name'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+  instance_peers: [
+    ['id', 'id'],
+    ['name', 'name'],
+    ['peer_url', 'text'],
+    ['our_secret_hash', 'name'],
+    ['their_secret', 'name'],
+    ['peer_status', 'short'],
+    ['note', 'text'],
+    ['last_seen_at', 'time'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+};
+const V5_INDEXES: Record<string, string[]> = {
+  landscape_links: ['landscape_id', 'target_landscape_id'],
+  instance_peers: [],
+};
+
 async function createTables(
   db: Kysely<any>,
   driver: SqlDriver,
@@ -260,6 +294,14 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
           c.notNull().defaultTo(''),
         )
         .execute();
+    },
+  },
+  {
+    // archlens 0.5: links between landscapes, and connections to other archlens instances.
+    // New tables only.
+    name: '0005_landscape_links',
+    async up(db, driver) {
+      await createTables(db, driver, V5_TABLES, V5_INDEXES);
     },
   },
   // Append new migrations here.

@@ -178,6 +178,39 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
     ],
     indexes: ['landscape_id', 'parent_id'],
   },
+  landscapeLinks: {
+    entity: 'landscapeLinks',
+    table: 'landscape_links',
+    columns: [
+      ...scoped,
+      c('fromObjectId', 'nullableRef'),
+      c('peerId', 'nullableRef'),
+      c('targetLandscapeId', 'ref'),
+      c('targetObjectId', 'nullableRef'),
+      c('targetLandscapeName', 'name'),
+      c('targetObjectName', 'name'),
+      c('description', 'text'),
+      c('technology', 'name'),
+      ...times,
+    ],
+    indexes: ['landscape_id', 'target_landscape_id'],
+  },
+  peers: {
+    entity: 'peers',
+    table: 'instance_peers',
+    columns: [
+      c('id', 'id'),
+      c('name', 'name'),
+      c('url', 'text', 'peer_url'),
+      c('ourSecretHash', 'name'),
+      c('theirSecret', 'name'),
+      c('status', 'short', 'peer_status'),
+      c('note', 'text'),
+      c('lastSeenAt', 'time'),
+      ...times,
+    ],
+    indexes: [],
+  },
 };
 
 export function toRow(spec: EntitySpec, entity: object): Record<string, unknown> {

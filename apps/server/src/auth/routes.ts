@@ -36,7 +36,12 @@ const FLOW_COOKIE = 'archlens_oauth';
 const FLOW_TTL_SECONDS = 10 * 60;
 
 /** Paths reachable without signing in. */
-const PUBLIC = [/^\/api\/health$/, /^\/api\/auth(\/|$)/];
+const PUBLIC = [
+  /^\/api\/health$/,
+  /^\/api\/auth(\/|$)/,
+  // Other archlens instances: they authenticate with the secret from our connection key.
+  /^\/api\/federation\/peer\//,
+];
 
 // --- cookies (tiny, to avoid a plugin for two cookies) -------------------------------------------
 

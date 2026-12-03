@@ -34,7 +34,6 @@ import {
   UpdateLandscapeInputSchema,
   UpdateObjectInputSchema,
   uuidv7,
-  buildDemoLandscape,
   computeDeliveryView,
   CreateDeploymentInputSchema,
   CreateEnvironmentInputSchema,
@@ -79,6 +78,13 @@ import {
   type Landscape,
   type LandscapeSnapshot,
   type ModelObject,
+  buildDemoWorkspace,
+  catalogOf,
+  CreateLandscapeLinkInputSchema,
+  LandscapeLinkSchema,
+  UpdateLandscapeLinkInputSchema,
+  type CatalogLandscape,
+  type LandscapeLink,
 } from '@archlens/model';
 import type { EntityMap, EntityName, Repository, RepositoryTx } from '@archlens/storage';
 import { z, type ZodType, type ZodTypeDef } from 'zod';
@@ -112,6 +118,7 @@ const RestoreRecordsSchema = z
     pipelines: z.array(PipelineSchema),
     deployments: z.array(DeploymentSchema),
     hosts: z.array(HostSchema),
+    links: z.array(LandscapeLinkSchema),
   })
   .partial();
 
@@ -169,6 +176,7 @@ class Ctx {
 
   /** Apply a deletion plan in reference order (safe to re-run if interrupted). */
   async applyPlan(plan: DeletionPlan) {
+    await this.remove('landscapeLinks', plan.linkIds);
     await this.remove('deployments', plan.deploymentIds);
     for (const h of plan.hostUpdates) await this.update('hosts', { ...h, updatedAt: nowIso() });
     // Nested hosts first, so a parent is never removed while a child still points at it.
@@ -203,6 +211,7 @@ export async function loadSnapshot(
     pipelines,
     deployments,
     hosts,
+    links,
   ] = await Promise.all([
     tx.objects.list(landscapeId),
     tx.connections.list(landscapeId),
@@ -214,6 +223,7 @@ export async function loadSnapshot(
     tx.pipelines.list(landscapeId),
     tx.deployments.list(landscapeId),
     tx.hosts.list(landscapeId),
+    tx.landscapeLinks.list(landscapeId),
   ]);
   return {
     landscape,
@@ -227,6 +237,7 @@ export async function loadSnapshot(
     pipelines,
     deployments,
     hosts,
+    links,
   };
 }
 
@@ -260,6 +271,7 @@ async function insertSnapshot(ctx: Ctx, s: LandscapeSnapshot) {
   await ctx.insert('pipelines', s.pipelines);
   await ctx.insert('deployments', s.deployments);
   await ctx.insert('hosts', hostsParentFirst(s.hosts));
+  await ctx.insert('landscapeLinks', s.links);
 }
 
 function newChildDiagram(o: ModelObject): Diagram | null {
@@ -640,6 +652,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         const l = await ctx.tx.landscapes.get(id);
         if (!l) throw notFound('Landscape', id);
         const order = [
+          'landscapeLinks',
           'hosts',
           'deployments',
           'pipelines',
@@ -708,6 +721,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
           ],
           deployments: [...s.deployments, ...(r.deployments ?? [])],
           hosts: [...s.hosts.map((h) => updatedHosts.find((u) => u.id === h.id) ?? h), ...newHosts],
+          links: [...s.links, ...(r.links ?? [])],
         };
         const problems = integrityProblems(merged);
         if (problems.length) {
@@ -726,6 +740,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         await ctx.insert('deployments', r.deployments ?? []);
         await ctx.insert('hosts', hostsParentFirst(newHosts));
         for (const h of updatedHosts) await ctx.update('hosts', h);
+        await ctx.insert('landscapeLinks', r.links ?? []);
         return { restored: all.length };
       }),
 
@@ -744,11 +759,12 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       }),
 
     /** Create the demo landscape (used for first start and demo mode). */
+    /** Seeds the demo: the webshop and the back office it is linked to. Returns the webshop. */
     seedDemo: () =>
       mutate(async (ctx) => {
-        const s = buildDemoLandscape();
-        await insertSnapshot(ctx, s);
-        return s.landscape;
+        const [shop, ...others] = buildDemoWorkspace();
+        for (const s of [shop!, ...others]) await insertSnapshot(ctx, s);
+        return shop!.landscape;
       }),
 
     /** Seed the demo landscape only when there are no landscapes yet. */
@@ -1347,6 +1363,109 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       computeDeliveryView(await landscapes.snapshot(landscapeId)),
   };
 
+  // --- links between landscapes ---------------------------------------------------------
+
+  /** Objects a link may start from or point at: the parts other landscapes can see. */
+  const LINKABLE = new Set(['system', 'app', 'store']);
+
+  const links = {
+    list: (landscapeId: string) => repo.landscapeLinks.list(landscapeId),
+
+    create: (landscapeId: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(CreateLandscapeLinkInputSchema, input);
+        const s = await ctx.snapshot(landscapeId);
+        if (v.id && s.links.some((l) => l.id === v.id))
+          throw new ModelError('CONFLICT', `Link ${v.id} already exists`);
+        checkLinkSource(s, v.fromObjectId ?? null);
+        const peerId = v.peerId ?? null;
+        let targetLandscapeName = v.targetLandscapeName ?? '';
+        let targetObjectName = v.targetObjectName ?? '';
+        if (!peerId) {
+          // A landscape on this instance: it must exist, and so must the object.
+          if (v.targetLandscapeId === landscapeId)
+            throw new ModelError('VALIDATION', 'A link must point at another landscape');
+          const target = await ctx.tx.landscapes.get(v.targetLandscapeId);
+          if (!target) throw notFound('Landscape', v.targetLandscapeId);
+          targetLandscapeName = target.name;
+          targetObjectName = '';
+          if (v.targetObjectId) {
+            const o = await ctx.tx.objects.get(v.targetObjectId);
+            if (!o || o.landscapeId !== target.id)
+              throw new ModelError(
+                'VALIDATION',
+                `${target.name} has no object ${v.targetObjectId}`,
+              );
+            if (!LINKABLE.has(o.type))
+              throw new ModelError('VALIDATION', 'Links point at systems, apps or stores');
+            targetObjectName = o.name;
+          }
+        } else {
+          // A landscape on a connected instance: remember the names it showed us.
+          const peer = await ctx.tx.peers.get(peerId);
+          if (!peer) throw notFound('Connected instance', peerId);
+          if (!targetLandscapeName)
+            throw new ModelError('VALIDATION', 'The remote landscape name is required');
+        }
+        const now = nowIso();
+        const link: LandscapeLink = {
+          id: v.id ?? uuidv7(),
+          landscapeId,
+          fromObjectId: v.fromObjectId ?? null,
+          peerId,
+          targetLandscapeId: v.targetLandscapeId,
+          targetObjectId: v.targetObjectId ?? null,
+          targetLandscapeName,
+          targetObjectName,
+          description: v.description ?? '',
+          technology: v.technology ?? '',
+          createdAt: now,
+          updatedAt: now,
+        };
+        await ctx.insert('landscapeLinks', [link]);
+        return link;
+      }),
+
+    update: (id: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(UpdateLandscapeLinkInputSchema, input);
+        const current = await landscapeOf(ctx.tx, 'landscapeLinks', id, 'Link');
+        if (v.fromObjectId !== undefined)
+          checkLinkSource(await ctx.snapshot(current.landscapeId), v.fromObjectId);
+        const next: LandscapeLink = { ...current, ...v, updatedAt: nowIso() };
+        await ctx.update('landscapeLinks', next);
+        return next;
+      }),
+
+    delete: (id: string) =>
+      mutate(async (ctx) => {
+        const current = await landscapeOf(ctx.tx, 'landscapeLinks', id, 'Link');
+        await ctx.snapshot(current.landscapeId); // so live updates reach that landscape
+        await ctx.remove('landscapeLinks', [id]);
+        return current;
+      }),
+  };
+
+  function checkLinkSource(s: LandscapeSnapshot, fromObjectId: string | null) {
+    if (!fromObjectId) return;
+    const o = s.objects.find((x) => x.id === fromObjectId);
+    if (!o) throw new ModelError('VALIDATION', `This landscape has no object ${fromObjectId}`);
+    if (!LINKABLE.has(o.type))
+      throw new ModelError('VALIDATION', 'Links start from systems, apps or stores');
+  }
+
+  /** Every landscape on this instance (what it shares) and every link between landscapes. */
+  async function workspace(): Promise<{ landscapes: CatalogLandscape[]; links: LandscapeLink[] }> {
+    const all = await landscapes.list();
+    const snapshots = await Promise.all(
+      all.map((l) => repo.transaction((tx) => loadSnapshot(tx, l.id))),
+    );
+    return {
+      landscapes: snapshots.map(catalogOf),
+      links: snapshots.flatMap((s) => s.links),
+    };
+  }
+
   return {
     landscapes,
     objects,
@@ -1360,6 +1479,8 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
     delivery,
     hosts,
     analysis,
+    links,
+    workspace,
   };
 }
 

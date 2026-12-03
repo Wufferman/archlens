@@ -9,7 +9,10 @@ type TextResult = { content: { type: string; text: string }[]; isError?: boolean
 
 async function connect() {
   const svc = createServices(new MemoryRepository());
-  const server = createArchlensMcpServer(svc, { name: 'Acme Arch' });
+  const server = createArchlensMcpServer(
+    { ...svc, map: async () => ({ local: await svc.workspace() }) },
+    { name: 'Acme Arch' },
+  );
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   const client = new Client({ name: 'test', version: '1.0.0' });
@@ -158,16 +161,26 @@ describe('archlens MCP server', () => {
   it('answers what-if questions about infrastructure', async () => {
     const { call, svc } = ctx;
     await svc.landscapes.seedDemo();
-    const infra = (await call('get_infrastructure')).text;
+    // The demo has two landscapes: tools say which one they mean.
+    expect((await call('get_infrastructure')).text).toMatch(/Several landscapes exist/);
+    const infra = (await call('get_infrastructure', { landscape: 'Webshop' })).text;
     expect(infra).toContain('**NAS Docker** (container-runtime, Docker Compose)');
-    const vm = await call('analyze_impact', { target: 'message broker vm' });
+    const map = (await call('get_landscape_map')).text;
+    expect(map).toContain('- Webshop / API → Back office / ERP: Sends paid orders [REST]');
+    const vm = await call('analyze_impact', { landscape: 'Webshop', target: 'message broker vm' });
     expect(vm.isError).toBe(false);
     expect(vm.text).toMatch(/^## If Message broker VM goes down/);
     expect(vm.text).toContain('**Order Queue**: down');
-    const slow = await call('analyze_impact', { target: 'Webshop/Order DB', mode: 'slow' });
+    const slow = await call('analyze_impact', {
+      landscape: 'Webshop',
+      target: 'Webshop/Order DB',
+      mode: 'slow',
+    });
     expect(slow.text).toContain('**API**: slowed down');
-    expect((await call('analyze_impact', { target: 'nothing' })).isError).toBe(true);
-    const rep = (await call('resilience_report')).text;
+    expect(
+      (await call('analyze_impact', { landscape: 'Webshop', target: 'nothing' })).isError,
+    ).toBe(true);
+    const rep = (await call('resilience_report', { landscape: 'Webshop' })).text;
     expect(rep).toContain('## Single points of failure (worst first)');
     expect(rep).toContain('Message broker VM');
   });

@@ -21,6 +21,8 @@ import {
   type Landscape,
   type LandscapeSnapshot,
   type ModelObject,
+  buildLandscapeMap,
+  landscapeMapMarkdown,
 } from '@archlens/model';
 import type { McpBackend } from './backend';
 
@@ -220,6 +222,23 @@ export function createArchlensMcpServer(
           ? { kind: 'host' as const, id: host.id }
           : { kind: 'object' as const, id: findObject(s, target).id };
         return text(impactMarkdown(computeImpact(s, t, mode)));
+      }),
+  );
+
+  server.registerTool(
+    'get_landscape_map',
+    {
+      title: 'Landscape map',
+      description:
+        'All landscapes and the links between them: which system in one landscape depends on which system in another, including landscapes on connected archlens instances.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      guard(async () => {
+        if (!backend.map) throw new Error('This archlens server does not provide a landscape map.');
+        const m = await backend.map();
+        return text(landscapeMapMarkdown(buildLandscapeMap(m.local, m.remotes ?? [])));
       }),
   );
 

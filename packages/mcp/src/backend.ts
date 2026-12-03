@@ -1,4 +1,5 @@
 import type { Services } from '@archlens/core';
+import type { RemoteInstance } from '@archlens/model';
 
 /**
  * The operations the MCP server needs. Implemented directly by `@archlens/core` services (inside
@@ -13,6 +14,11 @@ export interface McpBackend {
   connections: Pick<Services['connections'], 'create' | 'update' | 'delete'>;
   environments: Pick<Services['environments'], 'delete'>;
   pipelines: Pick<Services['pipelines'], 'delete'>;
+  /** Every landscape and the links between them, with connected instances (when available). */
+  map?: () => Promise<{
+    local: Awaited<ReturnType<Services['workspace']>>;
+    remotes?: RemoteInstance[];
+  }>;
 }
 
 export class BackendError extends Error {
@@ -87,5 +93,6 @@ export function createHttpBackend(options: HttpBackendOptions): McpBackend {
     },
     environments: { delete: (id) => del(`/environments/${id}`) },
     pipelines: { delete: (id) => del(`/pipelines/${id}`) },
+    map: () => get('/map'),
   };
 }

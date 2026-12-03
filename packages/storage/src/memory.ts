@@ -4,6 +4,7 @@ import type {
   EntityName,
   EntityStore,
   LandscapeStore,
+  GlobalStore,
   Repository,
   RepositoryTx,
   ScopedStore,
@@ -141,6 +142,8 @@ function makeTx(ov: Overlay): RepositoryTx {
     pipelines: store('pipelines') as ScopedStore<EntityMap['pipelines']>,
     deployments: store('deployments') as ScopedStore<EntityMap['deployments']>,
     hosts: store('hosts') as ScopedStore<EntityMap['hosts']>,
+    landscapeLinks: store('landscapeLinks') as ScopedStore<EntityMap['landscapeLinks']>,
+    peers: store('peers') as unknown as GlobalStore<EntityMap['peers']>,
   };
 }
 
@@ -175,6 +178,8 @@ export class MemoryRepository implements Repository {
   pipelines: RepositoryTx['pipelines'];
   deployments: RepositoryTx['deployments'];
   hosts: RepositoryTx['hosts'];
+  landscapeLinks: RepositoryTx['landscapeLinks'];
+  peers: RepositoryTx['peers'];
 
   constructor(options: MemoryRepositoryOptions = {}) {
     this.driver = options.driver ?? 'memory';
@@ -209,6 +214,8 @@ export class MemoryRepository implements Repository {
       pipelines: wrap('pipelines'),
       deployments: wrap('deployments'),
       hosts: wrap('hosts'),
+      landscapeLinks: wrap('landscapeLinks'),
+      peers: wrap('peers'),
     };
     this.landscapes = this.direct.landscapes;
     this.objects = this.direct.objects;
@@ -221,6 +228,8 @@ export class MemoryRepository implements Repository {
     this.pipelines = this.direct.pipelines;
     this.deployments = this.direct.deployments;
     this.hosts = this.direct.hosts;
+    this.landscapeLinks = this.direct.landscapeLinks;
+    this.peers = this.direct.peers;
   }
 
   async migrate(): Promise<void> {}

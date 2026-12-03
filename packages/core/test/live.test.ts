@@ -11,7 +11,9 @@ describe('live change events', () => {
 
     const l = await svc.landscapes.seedDemo();
     const landscapeId = l.data.id;
-    expect(events.at(-1)!.landscapeIds).toEqual([landscapeId]);
+    // The demo seeds two linked landscapes in one go: both are reported.
+    expect(events.at(-1)!.landscapeIds).toContain(landscapeId);
+    expect(events.at(-1)!.landscapeIds).toHaveLength(2);
 
     const snapshot = await svc.landscapes.snapshot(landscapeId);
     const app = snapshot.objects.find((o) => o.name === 'API')!;

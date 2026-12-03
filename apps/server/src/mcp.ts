@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Services } from '@archlens/core';
-import { createArchlensMcpServer } from '@archlens/mcp';
+import { createArchlensMcpServer, type McpBackend } from '@archlens/mcp';
 
 function tokenMatches(header: string | undefined, token: string): boolean {
   const given = Buffer.from(header?.replace(/^Bearer\s+/i, '') ?? '');
@@ -17,7 +17,13 @@ function tokenMatches(header: string | undefined, token: string): boolean {
 export function registerMcpRoute(
   app: FastifyInstance,
   services: Services,
-  options: { token?: string; name?: string; requireToken?: boolean },
+  options: {
+    token?: string;
+    name?: string;
+    requireToken?: boolean;
+    /** The landscape map, with connected instances. */
+    map?: McpBackend['map'];
+  },
 ) {
   const deny = (reply: FastifyReply) =>
     reply
@@ -34,7 +40,11 @@ export function registerMcpRoute(
       });
     if (options.token && !tokenMatches(req.headers.authorization, options.token))
       return deny(reply);
-    const server = createArchlensMcpServer(services, { name: options.name });
+    const backend: McpBackend = {
+      ...services,
+      map: options.map ?? (async () => ({ local: await services.workspace() })),
+    };
+    const server = createArchlensMcpServer(backend, { name: options.name });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

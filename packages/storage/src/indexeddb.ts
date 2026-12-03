@@ -11,7 +11,7 @@ function createStores(database: IDBPDatabase, names: readonly string[]) {
   for (const n of names) {
     if (!database.objectStoreNames.contains(n)) {
       const store = database.createObjectStore(n, { keyPath: 'id' });
-      if (n !== 'landscapes') store.createIndex('landscapeId', 'landscapeId');
+      if (n !== 'landscapes' && n !== 'peers') store.createIndex('landscapeId', 'landscapeId');
     }
   }
 }
@@ -42,14 +42,11 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = 
       }
     })();
   },
+  // Links between landscapes (and the peers store, unused in the browser, kept for symmetry).
+  5: (database) => createStores(database, ['landscapeLinks', 'peers']),
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 
-/**
- * Browser repository backed by IndexedDB (one object store per entity). All data is also held in
- * memory; each committed transaction is written to IndexedDB in a single IDB transaction before the
- * call resolves, so a page reload right after an edit keeps it.
- */
 export interface BrowserOpenOptions {
   /** How long to wait for other tabs to release the database before giving up (ms). */
   blockedTimeoutMs?: number;
@@ -71,6 +68,11 @@ export class DatabaseBlockedError extends Error {
   }
 }
 
+/**
+ * Browser repository backed by IndexedDB (one object store per entity). All data is also held in
+ * memory; each committed transaction is written to IndexedDB in a single IDB transaction before the
+ * call resolves, so a page reload right after an edit keeps it.
+ */
 export class IndexedDbRepository extends MemoryRepository {
   private constructor(
     private readonly db: IDBPDatabase,

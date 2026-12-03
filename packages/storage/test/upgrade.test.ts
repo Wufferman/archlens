@@ -14,8 +14,8 @@ import { DatabaseBlockedError, IndexedDbRepository, openBrowserRepository } from
 const tmp = () => mkdtempSync(join(tmpdir(), 'archlens-upgrade-'));
 const kysely = (repo: Repository) => (repo as unknown as { db: Kysely<never> }).db;
 
-async function snapshotOf(repo: Repository): Promise<LandscapeSnapshot> {
-  const [landscape] = await repo.landscapes.list();
+async function snapshotOf(repo: Repository, index = 0): Promise<LandscapeSnapshot> {
+  const landscape = (await repo.landscapes.list())[index];
   const id = landscape!.id;
   return {
     landscape: landscape!,
@@ -29,6 +29,7 @@ async function snapshotOf(repo: Repository): Promise<LandscapeSnapshot> {
     pipelines: await repo.pipelines.list(id),
     deployments: await repo.deployments.list(id),
     hosts: await repo.hosts.list(id),
+    links: await repo.landscapeLinks.list(id),
   };
 }
 
@@ -70,10 +71,12 @@ describe('upgrading installed databases', () => {
         backupDir: join(dir, 'backups'),
       });
       expect((await repo.schemaStatus()).pending).toEqual([]);
-      const s = await snapshotOf(repo);
-      expect(integrityProblems(s)).toEqual([]);
-      expect(s.objects.length).toBe(before.model_objects!.length);
-      expect(s.flows.length).toBe(before.flows!.length);
+      // Golden files may hold several landscapes: every one must survive intact.
+      const count = (await repo.landscapes.list()).length;
+      const all = await Promise.all([...Array(count).keys()].map((i) => snapshotOf(repo, i)));
+      for (const s of all) expect(integrityProblems(s)).toEqual([]);
+      expect(all.flatMap((s) => s.objects).length).toBe(before.model_objects!.length);
+      expect(all.flatMap((s) => s.flows).length).toBe(before.flows!.length);
       if (result.applied.length)
         expect(result.backupFile && existsSync(result.backupFile)).toBe(true);
       await repo.close();
@@ -106,9 +109,9 @@ describe('upgrading installed databases', () => {
     expect(existsSync(copy)).toBe(true);
     await repo.close();
     repo = await openSqlite(copy);
-    expect((await repo.objects.list((await repo.landscapes.list())[0]!.id)).length).toBe(
-      backup.tables.model_objects.length,
-    );
+    let copied = 0;
+    for (const l of await repo.landscapes.list()) copied += (await repo.objects.list(l.id)).length;
+    expect(copied).toBe(backup.tables.model_objects.length);
     await repo.close();
   });
 

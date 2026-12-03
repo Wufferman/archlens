@@ -11,3 +11,4 @@ export * from './delivery';
 export * from './sync';
 export * from './ai';
 export * from './impact';
+export * from './map';

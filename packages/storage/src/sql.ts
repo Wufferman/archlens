@@ -16,6 +16,7 @@ import {
   type EntityMap,
   type EntityName,
   type LandscapeStore,
+  type GlobalStore,
   type Repository,
   type RepositoryTx,
   type ScopedStore,
@@ -106,6 +107,8 @@ function makeTx(db: Db): RepositoryTx {
     pipelines: store(db, 'pipelines') as ScopedStore<EntityMap['pipelines']>,
     deployments: store(db, 'deployments') as ScopedStore<EntityMap['deployments']>,
     hosts: store(db, 'hosts') as ScopedStore<EntityMap['hosts']>,
+    landscapeLinks: store(db, 'landscapeLinks') as ScopedStore<EntityMap['landscapeLinks']>,
+    peers: store(db, 'peers') as unknown as GlobalStore<EntityMap['peers']>,
   };
 }
 
@@ -123,6 +126,8 @@ export class SqlRepository implements Repository {
   readonly pipelines: RepositoryTx['pipelines'];
   readonly deployments: RepositoryTx['deployments'];
   readonly hosts: RepositoryTx['hosts'];
+  readonly landscapeLinks: RepositoryTx['landscapeLinks'];
+  readonly peers: RepositoryTx['peers'];
   readonly db: Kysely<any>;
 
   constructor(
@@ -142,6 +147,8 @@ export class SqlRepository implements Repository {
     this.pipelines = tx.pipelines;
     this.deployments = tx.deployments;
     this.hosts = tx.hosts;
+    this.landscapeLinks = tx.landscapeLinks;
+    this.peers = tx.peers;
   }
 
   private migrator(): Migrator {

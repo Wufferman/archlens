@@ -6,7 +6,7 @@ import type { Kysely } from 'kysely';
  * `test/upgrade.test.ts` opens every golden file with the latest code to prove upgrades work.
  */
 import { rmSync } from 'node:fs';
-import { buildDemoLandscape } from '@archlens/model';
+import { buildDemoWorkspace, uuidv7 } from '@archlens/model';
 import { connectWithRetry } from '../src/node';
 import { SQL_MIGRATIONS } from '../src/sql-migrations';
 
@@ -20,20 +20,36 @@ const repo = await connectWithRetry({
   connectTimeoutMs: 5000,
 });
 await repo.migrate();
-const s = buildDemoLandscape();
-await repo.transaction(async (tx) => {
-  await tx.landscapes.insert([s.landscape]);
-  await tx.objects.insert(s.objects);
-  await tx.diagrams.insert(s.diagrams);
-  await tx.connections.insert(s.connections);
-  await tx.diagramObjects.insert(s.diagramObjects);
-  await tx.diagramConnections.insert(s.diagramConnections);
-  await tx.flows.insert(s.flows);
-  await tx.environments.insert(s.environments);
-  await tx.pipelines.insert(s.pipelines);
-  await tx.deployments.insert(s.deployments);
-  await tx.hosts.insert(s.hosts);
-});
+for (const s of buildDemoWorkspace())
+  await repo.transaction(async (tx) => {
+    await tx.landscapes.insert([s.landscape]);
+    await tx.objects.insert(s.objects);
+    await tx.diagrams.insert(s.diagrams);
+    await tx.connections.insert(s.connections);
+    await tx.diagramObjects.insert(s.diagramObjects);
+    await tx.diagramConnections.insert(s.diagramConnections);
+    await tx.flows.insert(s.flows);
+    await tx.environments.insert(s.environments);
+    await tx.pipelines.insert(s.pipelines);
+    await tx.deployments.insert(s.deployments);
+    await tx.hosts.insert(s.hosts);
+    await tx.landscapeLinks.insert(s.links);
+  });
+const now = new Date().toISOString();
+await repo.peers.insert([
+  {
+    id: uuidv7(),
+    name: 'Partner',
+    url: 'https://partner.example.com/',
+    ourSecretHash: '0'.repeat(64),
+    theirSecret: 'golden-file-not-a-real-secret',
+    status: 'connected',
+    note: '',
+    lastSeenAt: now,
+    createdAt: now,
+    updatedAt: now,
+  },
+]);
 const { sql } = await import('kysely');
 await sql`PRAGMA wal_checkpoint(TRUNCATE)`.execute((repo as never as { db: Kysely<unknown> }).db);
 await sql`PRAGMA journal_mode = DELETE`.execute((repo as never as { db: Kysely<unknown> }).db);

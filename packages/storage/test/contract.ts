@@ -49,6 +49,11 @@ function sampleLandscape(name = 'Contract') {
     ],
   });
   b.deployment(prod, api, { url: 'https://api.example.com', version: '1.2.3', notes: 'ünïcode' });
+  b.link(
+    { landscape: { id: uuidv7(), name: 'Back "office"' }, object: null },
+    { from: api, description: 'sends orders ✓', technology: 'REST' },
+  );
+  b.link({ landscape: { id: uuidv7(), name: 'Partner' } }, { peerId: uuidv7(), description: '' });
   const nas = b.host('Office "NAS"', { kind: 'nas', provider: 'On-premises', environment: prod });
   b.host('Docker', {
     kind: 'container-runtime',
@@ -74,6 +79,7 @@ async function insertSnapshot(repo: Repository, s: ReturnType<typeof sampleLands
     await tx.pipelines.insert(s.pipelines);
     await tx.deployments.insert(s.deployments);
     await tx.hosts.insert(s.hosts);
+    await tx.landscapeLinks.insert(s.links);
   });
 }
 
@@ -127,6 +133,33 @@ export function repositoryContract(target: ContractTarget): void {
       expect(byId(await repo.deployments.list(s.landscape.id))).toEqual(byId(s.deployments));
       expect(s.hosts.length).toBeGreaterThan(0);
       expect(byId(await repo.hosts.list(s.landscape.id))).toEqual(byId(s.hosts));
+      expect(s.links.length).toBe(2);
+      expect(byId(await repo.landscapeLinks.list(s.landscape.id))).toEqual(byId(s.links));
+    });
+
+    it('stores connected instances (not part of any landscape)', async () => {
+      const now = new Date().toISOString();
+      const peer = {
+        id: uuidv7(),
+        name: 'Partner "archlens"',
+        url: 'https://partner.example.com/',
+        ourSecretHash: 'a'.repeat(64),
+        theirSecret: 'b'.repeat(43),
+        status: 'connected' as const,
+        note: '',
+        lastSeenAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await repo.peers.insert([peer]);
+      expect(await repo.peers.get(peer.id)).toEqual(peer);
+      expect((await repo.peers.list()).some((p) => p.id === peer.id)).toBe(true);
+      expect(await repo.peers.update({ ...peer, status: 'closed', note: 'closed by them' })).toBe(
+        true,
+      );
+      expect((await repo.peers.get(peer.id))!.status).toBe('closed');
+      await repo.peers.delete([peer.id]);
+      expect(await repo.peers.get(peer.id)).toBeUndefined();
     });
 
     it('lists landscapes', async () => {
@@ -181,6 +214,7 @@ export function repositoryContract(target: ContractTarget): void {
       await repo.connections.delete([]);
       await repo.transaction(async (tx) => {
         for (const n of [
+          'landscapeLinks',
           'hosts',
           'deployments',
           'pipelines',
@@ -197,6 +231,8 @@ export function repositoryContract(target: ContractTarget): void {
         await tx.landscapes.delete([a.landscape.id]);
       });
       expect(await repo.objects.list(a.landscape.id)).toEqual([]);
+      expect(await repo.landscapeLinks.list(a.landscape.id)).toEqual([]);
+      expect(await repo.landscapeLinks.list(b.landscape.id)).toHaveLength(b.links.length);
       expect(await repo.landscapes.get(a.landscape.id)).toBeUndefined();
       expect(await repo.objects.list(b.landscape.id)).toHaveLength(b.objects.length);
     });

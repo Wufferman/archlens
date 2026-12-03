@@ -237,6 +237,61 @@ export const HostSchema = z.object({
 });
 export type Host = z.infer<typeof HostSchema>;
 
+// ---------------------------------------------------------------------------
+// Landscape links: a system or app in this landscape depends on one in another landscape,
+// on this archlens instance or on a connected one (federation). The link belongs to the
+// landscape it starts from; the target is referenced by id, with its names remembered so the
+// link still reads well when the target is unreachable or gone.
+// ---------------------------------------------------------------------------
+
+export const LandscapeLinkSchema = z.object({
+  id: IdSchema,
+  /** The landscape the link starts from (and belongs to). */
+  landscapeId: IdSchema,
+  /** The system or app it starts from; null for the landscape as a whole. */
+  fromObjectId: IdSchema.nullable().default(null),
+  /** The connected archlens instance holding the target; null for this instance. */
+  peerId: IdSchema.nullable().default(null),
+  targetLandscapeId: IdSchema,
+  /** The system or app it points at; null for the landscape as a whole. */
+  targetObjectId: IdSchema.nullable().default(null),
+  targetLandscapeName: ShortText.default(''),
+  targetObjectName: ShortText.default(''),
+  description: Description.default(''),
+  technology: ShortText.default(''),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type LandscapeLink = z.infer<typeof LandscapeLinkSchema>;
+
+// ---------------------------------------------------------------------------
+// Peers: other archlens instances this one is connected to. Server-side only (never exported).
+// Each side creates a connection key; a connection is open once both sides added the other's.
+// ---------------------------------------------------------------------------
+
+export const PEER_STATUSES = ['pending', 'connected', 'closed'] as const;
+export const PeerStatusSchema = z.enum(PEER_STATUSES);
+export type PeerStatus = z.infer<typeof PeerStatusSchema>;
+
+export const PeerSchema = z.object({
+  id: IdSchema,
+  /** The other instance's name (from its key), or a label until their key is added. */
+  name: ShortText,
+  /** Their base URL ('' until their key is added). */
+  url: z.string().max(2000).default(''),
+  /** SHA-256 (hex) of the secret in OUR key: proves a request comes from them. */
+  ourSecretHash: z.string().max(128),
+  /** The secret from THEIR key, sent when we call them ('' until added). */
+  theirSecret: z.string().max(200).default(''),
+  status: PeerStatusSchema.default('pending'),
+  /** Why it is closed, or the last error talking to them. */
+  note: Description.default(''),
+  lastSeenAt: z.string().max(40).default(''),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type Peer = z.infer<typeof PeerSchema>;
+
 /** Everything that belongs to one landscape. Also the body of the JSON export format. */
 export const LandscapeSnapshotSchema = z.object({
   landscape: LandscapeSchema,
@@ -250,11 +305,12 @@ export const LandscapeSnapshotSchema = z.object({
   pipelines: z.array(PipelineSchema).default([]),
   deployments: z.array(DeploymentSchema).default([]),
   hosts: z.array(HostSchema).default([]),
+  links: z.array(LandscapeLinkSchema).default([]),
 });
 export type LandscapeSnapshot = z.infer<typeof LandscapeSnapshotSchema>;
 
 export const EXPORT_FORMAT = 'archlens.landscape';
-export const EXPORT_VERSION = 4;
+export const EXPORT_VERSION = 5;
 
 export const ExportDocumentSchema = LandscapeSnapshotSchema.extend({
   format: z.literal(EXPORT_FORMAT),
@@ -485,3 +541,33 @@ export type CreateHostInput = z.infer<typeof CreateHostInputSchema>;
 
 export const UpdateHostInputSchema = z.object(hostFields).partial().strict();
 export type UpdateHostInput = z.infer<typeof UpdateHostInputSchema>;
+
+// --- landscape link inputs ---
+
+const landscapeLinkFields = {
+  fromObjectId: IdSchema.nullable(),
+  peerId: IdSchema.nullable(),
+  targetLandscapeId: IdSchema,
+  targetObjectId: IdSchema.nullable(),
+  description: Description,
+  technology: ShortText,
+};
+
+export const CreateLandscapeLinkInputSchema = z
+  .object(landscapeLinkFields)
+  .partial()
+  .required({ targetLandscapeId: true })
+  .extend({
+    id: IdSchema.optional(),
+    // Names of a remote target (a connected instance); local targets are looked up instead.
+    targetLandscapeName: ShortText.optional(),
+    targetObjectName: ShortText.optional(),
+  })
+  .strict();
+export type CreateLandscapeLinkInput = z.infer<typeof CreateLandscapeLinkInputSchema>;
+
+export const UpdateLandscapeLinkInputSchema = z
+  .object({ description: Description, technology: ShortText, fromObjectId: IdSchema.nullable() })
+  .partial()
+  .strict();
+export type UpdateLandscapeLinkInput = z.infer<typeof UpdateLandscapeLinkInputSchema>;

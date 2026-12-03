@@ -33,7 +33,7 @@ describe('LocalClient (demo mode)', () => {
   it('seeds the webshop demo on first open', async () => {
     const c = await LocalClient.open(dbName());
     const list = await c.landscapes.list();
-    expect(list.map((l) => l.name)).toEqual(['Webshop']);
+    expect(list.map((l) => l.name)).toEqual(['Webshop', 'Back office']);
     expect((await c.info()).driver).toBe('indexeddb');
   });
 
@@ -47,7 +47,7 @@ describe('LocalClient (demo mode)', () => {
     c = await LocalClient.open(name); // simulates a page reload
     const again = await c.landscapes.snapshot(l!.id);
     expect(again.objects.find((o) => o.id === customer.id)!.name).toBe('Shopper');
-    expect(await c.landscapes.list()).toHaveLength(1); // not seeded twice
+    expect(await c.landscapes.list()).toHaveLength(2); // not seeded twice
     await c.resetDemo(name);
     const [fresh] = await c.landscapes.list();
     const reset = await c.landscapes.snapshot(fresh!.id);

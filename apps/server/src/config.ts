@@ -23,6 +23,8 @@ const ServerEnv = z.object({
   MCP_ENABLED: bool.default('true'),
   MCP_TOKEN: z.string().min(16, 'MCP_TOKEN must be at least 16 characters').optional(),
   BRAND_NAME: z.string().max(60).optional(),
+  /** The name other archlens instances see when connected to this one. */
+  INSTANCE_NAME: z.string().trim().min(1).max(100).optional(),
 });
 
 export interface ServerConfig {
@@ -36,6 +38,8 @@ export interface ServerConfig {
   mcp: { enabled: boolean; token?: string; name?: string };
   db: DatabaseConfig & { auto?: { driver: ServerDriver; url: string }[] };
   auth: AuthConfig;
+  /** Name shown to connected archlens instances. */
+  instanceName: string;
 }
 
 /** Load and validate all configuration (env vars, optionally from .env). Throws ConfigError. */
@@ -69,5 +73,6 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     },
     db,
     auth,
+    instanceName: parsed.data.INSTANCE_NAME ?? parsed.data.BRAND_NAME ?? 'archlens',
   };
 }

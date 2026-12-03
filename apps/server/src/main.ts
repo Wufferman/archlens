@@ -70,6 +70,7 @@ async function main() {
     version: VERSION,
     mcp: config.mcp,
     auth: config.auth,
+    federation: { instanceName: config.instanceName },
   });
   if (config.seedDemo) await services.landscapes.seedDemoIfEmpty();
 

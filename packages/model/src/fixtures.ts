@@ -11,6 +11,7 @@ import type {
   Diagram,
   DiagramObject,
   Flow,
+  LandscapeLink,
   LandscapeSnapshot,
   ModelObject,
   ObjectType,
@@ -48,6 +49,7 @@ export class SnapshotBuilder {
       pipelines: [],
       deployments: [],
       hosts: [],
+      links: [],
     };
     this.rootDiagram = this.diagram('context', null, 'Context');
   }
@@ -262,6 +264,34 @@ export class SnapshotBuilder {
     };
     this.snapshot.hosts.push(h);
     return h;
+  }
+
+  /** A link from this landscape (optionally from one of its objects) to another landscape. */
+  link(
+    target: { landscape: { id: string; name: string }; object?: ModelObject | null },
+    details: {
+      from?: ModelObject | null;
+      description?: string;
+      technology?: string;
+      peerId?: string | null;
+    } = {},
+  ): LandscapeLink {
+    const l: LandscapeLink = {
+      id: uuidv7(),
+      landscapeId: this.landscapeId,
+      fromObjectId: details.from?.id ?? null,
+      peerId: details.peerId ?? null,
+      targetLandscapeId: target.landscape.id,
+      targetObjectId: target.object?.id ?? null,
+      targetLandscapeName: target.landscape.name,
+      targetObjectName: target.object?.name ?? '',
+      description: details.description ?? '',
+      technology: details.technology ?? '',
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.snapshot.links.push(l);
+    return l;
   }
 
   build(): LandscapeSnapshot {

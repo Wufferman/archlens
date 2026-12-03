@@ -6,6 +6,7 @@ import { registerMcpRoute } from './mcp';
 import { DISABLED_AUTH, type AuthConfig } from './auth/config';
 import { registerAuth } from './auth/routes';
 import { LiveHub } from './live';
+import { registerFederation } from './federation';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -27,6 +28,8 @@ export interface AppOptions {
   auth?: AuthConfig;
   /** fetch used for OAuth provider calls (tests inject a fake). */
   fetch?: typeof fetch;
+  /** Connecting to other archlens instances. */
+  federation?: { instanceName?: string; publicUrl?: string; fetch?: typeof fetch };
 }
 
 type Params = { id: string; connectionId?: string };
@@ -211,6 +214,25 @@ export function buildApp(
     app.delete<{ Params: Params }>(`/api/${kind}/:id`, (req) => service.delete(req.params.id));
   }
 
+  // Links between landscapes, and the landscape map (with connected instances)
+  app.get<{ Params: Params }>('/api/landscapes/:id/links', (req) => svc.links.list(req.params.id));
+  app.post<{ Params: Params }>('/api/landscapes/:id/links', async (req, reply) =>
+    reply.status(201).send(await svc.links.create(req.params.id, req.body)),
+  );
+  app.patch<{ Params: Params }>('/api/links/:id', (req) =>
+    svc.links.update(req.params.id, req.body),
+  );
+  app.delete<{ Params: Params }>('/api/links/:id', (req) => svc.links.delete(req.params.id));
+  const federation = registerFederation(app, repo, svc, {
+    instanceName: options.federation?.instanceName ?? options.mcp?.name ?? 'archlens',
+    publicUrl: options.federation?.publicUrl ?? auth.publicUrl,
+    fetch: options.federation?.fetch,
+  });
+  app.get('/api/map', async () => ({
+    local: await svc.workspace(),
+    remotes: await federation.remotes(),
+  }));
+
   // Infrastructure analysis: what-if failures and single points of failure
   app.post<{ Params: Params }>('/api/landscapes/:id/impact', (req) =>
     svc.analysis.impact(req.params.id, req.body),
@@ -220,7 +242,11 @@ export function buildApp(
   );
 
   if (options.mcp?.enabled !== false)
-    registerMcpRoute(app, svc, { ...options.mcp, requireToken: auth.enabled });
+    registerMcpRoute(app, svc, {
+      ...options.mcp,
+      requireToken: auth.enabled,
+      map: async () => ({ local: await svc.workspace(), remotes: await federation.remotes() }),
+    });
 
   return { app, services: svc, live };
 }

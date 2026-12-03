@@ -7,6 +7,8 @@ import type {
   Environment,
   Flow,
   Host,
+  LandscapeLink,
+  Peer,
   Pipeline,
   Landscape,
   ModelObject,
@@ -35,9 +37,14 @@ export interface EntityMap {
   pipelines: Pipeline;
   deployments: Deployment;
   hosts: Host;
+  landscapeLinks: LandscapeLink;
+  /** Connected archlens instances (server only, not part of any landscape). */
+  peers: Peer;
 }
 export type EntityName = keyof EntityMap;
-export type ScopedEntityName = Exclude<EntityName, 'landscapes'>;
+/** Entities that do not belong to a landscape. */
+export type GlobalEntityName = 'landscapes' | 'peers';
+export type ScopedEntityName = Exclude<EntityName, GlobalEntityName>;
 
 export const ENTITY_NAMES: EntityName[] = [
   'landscapes',
@@ -51,9 +58,11 @@ export const ENTITY_NAMES: EntityName[] = [
   'pipelines',
   'deployments',
   'hosts',
+  'landscapeLinks',
+  'peers',
 ];
 export const SCOPED_ENTITY_NAMES: ScopedEntityName[] = ENTITY_NAMES.filter(
-  (n): n is ScopedEntityName => n !== 'landscapes',
+  (n): n is ScopedEntityName => n !== 'landscapes' && n !== 'peers',
 );
 
 /** CRUD over one entity type. Rows are always complete entities (no partial updates). */
@@ -72,9 +81,11 @@ export interface ScopedStore<T extends { id: string; landscapeId: string }> exte
   deleteByLandscape(landscapeId: string): Promise<void>;
 }
 
-export interface LandscapeStore extends EntityStore<Landscape> {
-  list(): Promise<Landscape[]>;
+/** A store of records that belong to no landscape: list() returns them all. */
+export interface GlobalStore<T extends { id: string }> extends EntityStore<T> {
+  list(): Promise<T[]>;
 }
+export type LandscapeStore = GlobalStore<Landscape>;
 
 /** The operations available inside (and outside) a transaction. */
 export interface RepositoryTx {
@@ -89,6 +100,8 @@ export interface RepositoryTx {
   pipelines: ScopedStore<Pipeline>;
   deployments: ScopedStore<Deployment>;
   hosts: ScopedStore<Host>;
+  landscapeLinks: ScopedStore<LandscapeLink>;
+  peers: GlobalStore<Peer>;
 }
 
 /** Where the database schema stands relative to this version of archlens. */
