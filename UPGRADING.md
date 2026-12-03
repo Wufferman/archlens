@@ -49,14 +49,16 @@ suite.
 
 ## Schema history
 
-| Migration             | Export format | Adds                                                 |
-| --------------------- | ------------- | ---------------------------------------------------- |
-| `0001_initial_schema` | 1             | Landscapes, objects, connections, diagrams, flows    |
-| `0002_delivery`       | 2             | Environments, pipelines, deployment details          |
-| `0003_infrastructure` | 3             | Hosts: where apps run (see `docs/infrastructure.md`) |
+| Migration                       | Export format | Adds                                                      |
+| ------------------------------- | ------------- | --------------------------------------------------------- |
+| `0001_initial_schema`           | 1             | Landscapes, objects, connections, diagrams, flows         |
+| `0002_delivery`                 | 2             | Environments, pipelines, deployment details               |
+| `0003_infrastructure`           | 3             | Hosts: where apps run (see `docs/infrastructure.md`)      |
+| `0004_pipeline_deploy_provider` | 4             | A pipeline's separate CD system (empty for existing ones) |
 
-Each one only adds tables (or collections and indexes in MongoDB, object stores in the browser),
-so existing data is never rewritten.
+Each one only adds tables or columns with a default (or collections, indexes and default values in
+MongoDB and the browser), so existing data is never lost. Migrations are also safe to re-run, for
+databases such as MySQL that cannot roll back a schema change that was interrupted.
 
 ## Rules for contributors (enforced by tests)
 

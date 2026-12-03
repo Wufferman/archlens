@@ -31,11 +31,25 @@ const PROVIDERS = [
   'Bitbucket Pipelines',
   'Jenkins',
   'CircleCI',
-  'Argo CD',
-  'Flux',
+  'TeamCity',
   'Terraform Cloud',
   'AWS CodePipeline',
   'Google Cloud Build',
+];
+
+/** Systems that only deploy (continuous delivery), often next to a separate CI system. */
+const CD_PROVIDERS = [
+  'Argo CD',
+  'Flux',
+  'Octopus Deploy',
+  'Spinnaker',
+  'Harness',
+  'Azure DevOps Releases',
+  'AWS CodeDeploy',
+  'Google Cloud Deploy',
+  'Jenkins',
+  'GitHub Actions',
+  'GitLab CI',
 ];
 
 /** Colour hint from the environment name: production red, staging amber, dev blue. */
@@ -609,12 +623,22 @@ function PipelineRow({ p, onEdit }: { p: DeliveryPipeline; onEdit: () => void })
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 text-sm">
             <span className="font-semibold text-slate-900 dark:text-white">{pipeline.name}</span>
-            {(pipeline.provider || pipeline.branch) && (
-              <span className="text-xs text-slate-400">
-                {[pipeline.provider, pipeline.branch && `on ${pipeline.branch}`]
-                  .filter(Boolean)
-                  .join(' ')}
-              </span>
+            {pipeline.deployProvider ? (
+              <>
+                <SystemTag kind="CI" name={pipeline.provider || 'not set'} />
+                <SystemTag kind="CD" name={pipeline.deployProvider} />
+                {pipeline.branch && (
+                  <span className="text-xs text-slate-400">on {pipeline.branch}</span>
+                )}
+              </>
+            ) : (
+              (pipeline.provider || pipeline.branch) && (
+                <span className="text-xs text-slate-400">
+                  {[pipeline.provider, pipeline.branch && `on ${pipeline.branch}`]
+                    .filter(Boolean)
+                    .join(' ')}
+                </span>
+              )
             )}
           </div>
           {pipeline.description && <p className="text-xs text-slate-500">{pipeline.description}</p>}
@@ -636,9 +660,22 @@ function PipelineRow({ p, onEdit }: { p: DeliveryPipeline; onEdit: () => void })
         <ol className="mt-2.5 flex flex-wrap items-center gap-1" aria-label="Stages">
           {p.stages.map(({ stage, environment }, i) => {
             const tone = environment ? envTone(environment.name) : null;
+            // With a separate CD system, deploy stages run there and the others in CI.
+            const split = !!pipeline.deployProvider;
+            const system = split && environment ? 'CD' : 'CI';
+            const prev = p.stages[i - 1];
+            const switched = split && (i === 0 || (prev?.environment ? 'CD' : 'CI') !== system);
             return (
               <li key={stage.id} className="flex items-center gap-1">
                 {i > 0 && <span className="text-slate-300 dark:text-slate-600">→</span>}
+                {switched && (
+                  <span
+                    className="text-[10px] font-semibold uppercase tracking-wide text-slate-400"
+                    title={system === 'CD' ? pipeline.deployProvider : pipeline.provider}
+                  >
+                    {system}
+                  </span>
+                )}
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
                     tone
@@ -647,7 +684,9 @@ function PipelineRow({ p, onEdit }: { p: DeliveryPipeline; onEdit: () => void })
                   }`}
                   title={
                     environment
-                      ? `Deploys to ${environment.name}${stage.manual ? ' (manual approval)' : ''}`
+                      ? `Deploys to ${environment.name}${
+                          pipeline.deployProvider ? ` with ${pipeline.deployProvider}` : ''
+                        }${stage.manual ? ' (manual approval)' : ''}`
                       : stage.manual
                         ? 'Manual step'
                         : undefined
@@ -663,6 +702,19 @@ function PipelineRow({ p, onEdit }: { p: DeliveryPipeline; onEdit: () => void })
         </ol>
       )}
     </div>
+  );
+}
+
+function SystemTag({ kind, name }: { kind: 'CI' | 'CD'; name: string }) {
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-1.5 text-xs text-slate-500 dark:border-slate-700"
+      data-testid={`system-${kind}`}
+      title={kind === 'CI' ? 'Builds and tests' : 'Deploys to environments'}
+    >
+      <b className="text-[10px] font-semibold text-slate-400">{kind}</b>
+      {name}
+    </span>
   );
 }
 
@@ -821,6 +873,7 @@ function PipelineDialog({
   const [repository, setRepository] = useState(pipeline?.repository ?? '');
   const [branch, setBranch] = useState(pipeline?.branch ?? 'main');
   const [provider, setProvider] = useState(pipeline?.provider ?? '');
+  const [deployProvider, setDeployProvider] = useState(pipeline?.deployProvider ?? '');
   const [description, setDescription] = useState(pipeline?.description ?? '');
   const [objectIds, setObjectIds] = useState<string[]>(pipeline?.objectIds ?? []);
   const [stages, setStages] = useState<StageDraft[]>(
@@ -855,6 +908,7 @@ function PipelineDialog({
       repository: repository.trim(),
       branch: branch.trim(),
       provider: provider.trim(),
+      deployProvider: deployProvider.trim(),
       description,
       objectIds,
       stages: stages
@@ -896,9 +950,9 @@ function PipelineDialog({
               onChange={(e) => setRepository(e.target.value)}
             />
           </Field>
-          <Field label="CI/CD system">
+          <Field label="CI system (builds and tests)">
             <input
-              aria-label="CI/CD system"
+              aria-label="CI system"
               className={inputClass}
               list="archlens-providers"
               value={provider}
@@ -907,6 +961,21 @@ function PipelineDialog({
             />
             <datalist id="archlens-providers">
               {PROVIDERS.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="CD system (deploys), if different">
+            <input
+              aria-label="CD system"
+              className={inputClass}
+              list="archlens-cd-providers"
+              value={deployProvider}
+              placeholder={provider.trim() ? `Same as CI (${provider.trim()})` : 'Same as CI'}
+              onChange={(e) => setDeployProvider(e.target.value)}
+            />
+            <datalist id="archlens-cd-providers">
+              {CD_PROVIDERS.map((p) => (
                 <option key={p} value={p} />
               ))}
             </datalist>

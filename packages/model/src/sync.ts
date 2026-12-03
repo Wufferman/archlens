@@ -78,7 +78,10 @@ export const SyncPipelineSchema = z
     description: SDescription.optional(),
     repository: z.string().trim().max(2000).optional(),
     branch: z.string().trim().max(200).optional(),
+    /** CI system: builds and tests (GitHub Actions, GitLab CI, Jenkins…). */
     provider: z.string().trim().max(200).optional(),
+    /** CD system that deploys, when it is a different one (Argo CD, Octopus Deploy…). */
+    deployProvider: z.string().trim().max(200).optional(),
     /** Objects this pipeline builds/deploys, as paths. */
     ships: z.array(SPath).max(200).optional(),
     stages: z
@@ -189,6 +192,7 @@ export type SyncOperation =
         repository?: string;
         branch?: string;
         provider?: string;
+        deployProvider?: string;
         ships?: SyncRef[];
         stages?: { name: string; environment: SyncRef | null; manual: boolean }[];
       };
@@ -530,7 +534,13 @@ export function planSync(
     const existing = snapshot.pipelines.find((x) => norm(x.name) === norm(p.name));
     const fields: Extract<SyncOperation, { op: 'upsertPipeline' }>['fields'] = {};
     const changed: string[] = [];
-    for (const k of ['description', 'repository', 'branch', 'provider'] as const) {
+    for (const k of [
+      'description',
+      'repository',
+      'branch',
+      'provider',
+      'deployProvider',
+    ] as const) {
       if (p[k] !== undefined && (!existing || p[k] !== existing[k])) {
         fields[k] = p[k];
         changed.push(k);
@@ -739,6 +749,7 @@ export const SYNC_SPEC_EXAMPLE: SyncSpec = {
       name: 'API CI/CD',
       repository: 'https://github.com/acme/webshop-api',
       provider: 'GitHub Actions',
+      deployProvider: 'Argo CD',
       branch: 'main',
       ships: ['Webshop/API'],
       stages: [
@@ -829,6 +840,7 @@ export function toSyncSpec(s: LandscapeSnapshot): SyncSpec {
       ...(p.repository ? { repository: p.repository } : {}),
       ...(p.branch ? { branch: p.branch } : {}),
       ...(p.provider ? { provider: p.provider } : {}),
+      ...(p.deployProvider ? { deployProvider: p.deployProvider } : {}),
       ships: p.objectIds.filter((id) => index.has(id)).map((id) => pathOf(index.get(id)!)),
       stages: p.stages.map((st) => ({
         name: st.name,

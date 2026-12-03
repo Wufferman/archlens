@@ -175,7 +175,9 @@ export function buildDemoLandscape(): LandscapeSnapshot {
     repository: 'https://github.com/example/webshop-api',
     branch: 'main',
     provider: 'GitHub Actions',
-    description: 'Builds container images for the API and the payment worker.',
+    deployProvider: 'Argo CD',
+    description:
+      'GitHub Actions builds container images for the API and the payment worker; Argo CD rolls them out.',
     objects: [api, worker],
     stages: [
       ['Build & test', null],

@@ -180,6 +180,7 @@ export class SnapshotBuilder {
       repository?: string;
       branch?: string;
       provider?: string;
+      deployProvider?: string;
       description?: string;
       objects?: ModelObject[];
       stages?: [string, Environment | null, boolean?][];
@@ -193,6 +194,7 @@ export class SnapshotBuilder {
       repository: options.repository ?? '',
       branch: options.branch ?? '',
       provider: options.provider ?? '',
+      deployProvider: options.deployProvider ?? '',
       objectIds: (options.objects ?? []).map((o) => o.id),
       stages: (options.stages ?? []).map(([stageName, env, manual]) => ({
         id: uuidv7(),

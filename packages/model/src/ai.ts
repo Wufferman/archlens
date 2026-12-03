@@ -26,8 +26,10 @@ own also works.
 Delivery:
 - **environments**: where software runs (Development, Staging, Production), in promotion order
 - **pipelines**: one per CI/CD workflow. Give the \`repository\` where the code is stored, the
-  \`provider\` (GitHub Actions, GitLab CI…), what it \`ships\` (paths) and ordered \`stages\`. A stage
-  with \`environment\` deploys there, and \`manual: true\` marks an approval gate.
+  CI system as \`provider\` (GitHub Actions, GitLab CI…), and \`deployProvider\` when a different
+  CD system deploys (Argo CD, Flux, Octopus Deploy…), what it \`ships\` (paths) and ordered
+  \`stages\`. A stage with \`environment\` deploys there (run by the CD system when there is one),
+  and \`manual: true\` marks an approval gate.
 - **deployments** (optional): per environment, the \`url\`/\`version\` of an app, or which instance
   of an external system that environment uses (a sandbox in staging, the live API in production)
 
@@ -171,7 +173,10 @@ export function deliveryMarkdown(view: DeliveryView, level = 2): string {
   for (const r of view.repositories) {
     lines.push('', `**${r.repository ? repositoryLabel(r.repository) : '(no repository)'}**`);
     for (const p of r.pipelines) {
-      const meta = [p.pipeline.provider, p.pipeline.branch && `on ${p.pipeline.branch}`]
+      const systems = p.pipeline.deployProvider
+        ? `CI: ${p.pipeline.provider || '?'}, CD: ${p.pipeline.deployProvider}`
+        : p.pipeline.provider;
+      const meta = [systems, p.pipeline.branch && `on ${p.pipeline.branch}`]
         .filter(Boolean)
         .join(' ');
       lines.push(`- ${p.pipeline.name}${meta ? ` (${meta})` : ''}`);
@@ -232,9 +237,11 @@ const TASK_STEPS: Record<AgentTask, string> = {
   update_delivery: `Map how the code is built, deployed and where it runs:
 1. Read CI/CD config (.github/workflows, .gitlab-ci.yml, azure-pipelines.yml, Jenkinsfile,
    circleci, Argo CD/Flux manifests, Terraform, Helm values per environment).
-2. For each workflow that builds or deploys, add a **pipeline**: its repository URL, provider,
-   branch, what it \`ships\` (paths of existing apps/stores) and its ordered **stages**. Mark stages
-   that deploy to an environment, and \`manual: true\` for approval gates.
+2. For each workflow that builds or deploys, add a **pipeline**: its repository URL, the CI system
+   as \`provider\`, branch, what it \`ships\` (paths of existing apps/stores) and its ordered
+   **stages**. Mark stages that deploy to an environment, and \`manual: true\` for approval gates.
+   When a different system deploys (CI builds an image, then Argo CD, Flux, Octopus Deploy or
+   Spinnaker rolls it out), set \`deployProvider\` to that CD system in the same pipeline.
 3. Add **environments** in promotion order (e.g. Development, Staging, Production).
 4. Where config reveals them, add **deployments**: app URLs per environment, and which
    instance of each external service an environment uses (sandbox vs live endpoints).

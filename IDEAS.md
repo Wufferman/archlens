@@ -12,3 +12,5 @@
 - Infrastructure overlay on diagrams (badge each app with its hosts; colour by what-if status).
 - Import hosts from Docker/Kubernetes/Terraform state, or live health from a monitoring endpoint.
 - Capacity numbers per host (replicas, CPU) so "reduced capacity" can say by how much.
+- A system per pipeline stage (more than CI + CD), and a separate GitOps config repository for
+  the CD side.

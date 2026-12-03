@@ -81,6 +81,10 @@ test('delivery view shows repositories, pipelines, environments and what they ta
     'sandbox.payments.example',
   );
   await expect(page.getByTestId('pipeline-Backend CI/CD')).toContainText('Payment Worker');
+  // CI and CD can be different systems: GitHub Actions builds, Argo CD deploys
+  const backend = page.getByTestId('pipeline-Backend CI/CD');
+  await expect(backend.getByTestId('system-CI')).toContainText('GitHub Actions');
+  await expect(backend.getByTestId('system-CD')).toContainText('Argo CD');
   await expect(page.getByTestId('repo-github.com/example/infrastructure')).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1180 });
   await page.waitForTimeout(300);
@@ -95,9 +99,13 @@ test('delivery view shows repositories, pipelines, environments and what they ta
   await page.getByRole('button', { name: '+ Pipeline' }).first().click();
   await page.getByLabel('Pipeline name').fill('Nightly');
   await page.getByLabel('Repository').fill('https://github.com/example/nightly');
+  await page.getByLabel('CI system').fill('Jenkins');
+  await page.getByLabel('CD system').fill('Octopus Deploy');
   await page.getByRole('dialog').getByText('Payment Worker').click();
   await page.getByRole('button', { name: 'Add pipeline' }).click();
-  await expect(page.getByTestId('pipeline-Nightly')).toBeVisible();
+  await expect(page.getByTestId('pipeline-Nightly').getByTestId('system-CD')).toContainText(
+    'Octopus Deploy',
+  );
   await expect(page.getByTestId('env-QA').getByTestId('runs-Payment Worker')).toBeVisible();
 
   // deployment details for an external service in one environment
