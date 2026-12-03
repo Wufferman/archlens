@@ -2,6 +2,8 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { Handle, Position, useConnection, type Node, type NodeProps } from '@xyflow/react';
 import type { ModelObject } from '@archlens/model';
 import { colorFor, TYPE_LABELS, TypeIcon } from '../lib/c4';
+import { usePeersOn } from '../components/Presence';
+import { useStore } from '../store';
 
 export type ObjectNodeData = {
   object: ModelObject;
@@ -23,13 +25,18 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
   const connection = useConnection();
   const isTarget = connection.inProgress && connection.fromNode?.id !== o.id;
   const [draft, setDraft] = useState(o.name);
+  const peers = usePeersOn(o.id);
+  // Just added or changed live by an AI agent: highlight it for a moment.
+  const flashing = useStore((s) => !!s.flash[o.id]);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (data.editing) {
       setDraft(o.name);
       requestAnimationFrame(() => input.current?.select());
     }
-  }, [data.editing, o.name]);
+    // Only when editing starts: a rename by someone else must not reset what you are typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.editing]);
 
   const shape =
     o.type === 'actor'
@@ -47,12 +54,28 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
       data-testid={`node-${o.name}`}
       data-object-id={o.id}
     >
+      {peers.length > 0 && (
+        // Someone else has this selected: outline it in their colour with their name.
+        <div
+          className="pointer-events-none absolute -inset-1.5 z-10 rounded-xl border-2"
+          style={{ borderColor: peers[0]!.color }}
+          data-testid={`peer-selection-${o.name}`}
+        >
+          <span
+            className="absolute -top-5 left-0 max-w-full truncate rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
+            style={{ background: peers[0]!.color }}
+          >
+            {peers.map((p) => p.name).join(', ')}
+          </span>
+        </div>
+      )}
       <div
         className={`relative flex h-full w-full flex-col overflow-hidden border bg-white shadow-sm transition-[opacity,box-shadow] duration-200 dark:bg-slate-900 ${shape} ${
           data.dimmed ? 'opacity-30' : ''
         } ${selected ? 'shadow-md ring-2 ring-offset-1 dark:ring-offset-slate-950' : ''} ${
           data.highlighted ? 'shadow-lg ring-4' : ''
-        }`}
+        } ${flashing ? 'shadow-lg ring-4 ring-violet-400' : ''}`}
+        data-flash={flashing ? 'true' : undefined}
         style={{
           width,
           height,

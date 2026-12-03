@@ -82,3 +82,47 @@ test('an expired session sends you back to sign-in', async ({ page, context }) =
   await page.getByRole('button', { name: /^Add System/ }).click(); // writes to the API
   await expect(page.getByText('Your session has ended. Please sign in again.')).toBeVisible();
 });
+
+test('roles: people get the default role (viewer) until an admin gives them one', async ({
+  browser,
+}) => {
+  // Ada signs in through the identity provider: no role yet, so she can only look.
+  const adaCtx = await browser.newContext();
+  const ada = await adaCtx.newPage();
+  await ada.goto('./');
+  await ada.getByTestId('login-mock').click();
+  await ada.getByLabel('IdP email').fill('ada.lovelace@acme.test');
+  await ada.getByRole('button', { name: 'Approve' }).click();
+  await expect(ada.getByTestId('node-Webshop')).toBeVisible({ timeout: 20_000 });
+  await expect(ada.getByTestId('view-only')).toBeVisible();
+  await expect(ada.getByRole('button', { name: /^Add System/ })).toHaveCount(0);
+  await ada.getByTestId('user-menu').click();
+  await expect(ada.getByTestId('my-role')).toHaveText('Role: Viewer');
+  await ada.waitForTimeout(200);
+  await ada.screenshot({ path: 'docs/screenshots/auth-viewer.png' });
+
+  // Alice is an admin (AUTH_ADMINS) and makes Ada a developer.
+  const aliceCtx = await browser.newContext();
+  const alice = await aliceCtx.newPage();
+  await alice.goto('./');
+  await alice.getByLabel('Email').fill('alice@example.com');
+  await alice.getByLabel('Password').fill(PASSWORD);
+  await alice.getByRole('button', { name: 'Sign in with email' }).click();
+  await expect(alice.getByTestId('node-Webshop')).toBeVisible({ timeout: 20_000 });
+  await alice.getByTestId('user-menu').click();
+  await expect(alice.getByTestId('my-role')).toHaveText('Role: Admin');
+  await alice.getByRole('button', { name: 'Users and roles' }).click();
+  await expect(alice.getByRole('heading', { name: 'Users and roles' })).toBeVisible();
+  await expect(alice.getByLabel('Role of alice@example.com')).toBeDisabled();
+  await alice.getByLabel('Role of ada.lovelace@acme.test').selectOption('developer');
+  await expect(alice.getByText('ada.lovelace@acme.test is now Developer')).toBeVisible();
+  await alice.waitForTimeout(300);
+  await alice.screenshot({ path: 'docs/screenshots/auth-users.png' });
+
+  await ada.reload();
+  await expect(ada.getByTestId('node-Webshop')).toBeVisible({ timeout: 20_000 });
+  await expect(ada.getByTestId('view-only')).toHaveCount(0);
+  await expect(ada.getByRole('button', { name: /^Add System/ })).toBeVisible();
+  await adaCtx.close();
+  await aliceCtx.close();
+});

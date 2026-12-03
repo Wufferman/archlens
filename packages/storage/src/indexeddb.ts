@@ -11,7 +11,8 @@ function createStores(database: IDBPDatabase, names: readonly string[]) {
   for (const n of names) {
     if (!database.objectStoreNames.contains(n)) {
       const store = database.createObjectStore(n, { keyPath: 'id' });
-      if (n !== 'landscapes') store.createIndex('landscapeId', 'landscapeId');
+      if (n !== 'landscapes' && n !== 'peers' && n !== 'settings')
+        store.createIndex('landscapeId', 'landscapeId');
     }
   }
 }
@@ -42,8 +43,35 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = 
       }
     })();
   },
+  // Links between landscapes (and the peers store, unused in the browser, kept for symmetry).
+  5: (database) => createStores(database, ['landscapeLinks', 'peers']),
+  // Instance settings (roles, sharing; used by the server only, kept for symmetry).
+  6: (database) => createStores(database, ['settings']),
+  // History of each landscape (indexed by landscapeId).
+  7: (database) => createStores(database, ['commits']),
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
+
+export interface BrowserOpenOptions {
+  /** How long to wait for other tabs to release the database before giving up (ms). */
+  blockedTimeoutMs?: number;
+  /** Upper bound for the whole open, upgrade included (ms). */
+  openTimeoutMs?: number;
+  /** Called when another tab upgrades or deletes the database: this tab is now out of date. */
+  onVersionChange?: () => void;
+}
+
+/** Another tab running an older version keeps the browser database open, so it cannot upgrade. */
+export class DatabaseBlockedError extends Error {
+  constructor() {
+    super(
+      'Another tab or window is still running an older version of archlens and keeps its ' +
+        'browser database open. Close the other archlens tabs (on a phone: close the old tab in ' +
+        'the tab switcher), then reload this page.',
+    );
+    this.name = 'DatabaseBlockedError';
+  }
+}
 
 /**
  * Browser repository backed by IndexedDB (one object store per entity). All data is also held in
@@ -58,24 +86,53 @@ export class IndexedDbRepository extends MemoryRepository {
     super({ driver: 'indexeddb', initial, onCommit: (c) => persist(db, c) });
   }
 
-  static async open(name = 'archlens'): Promise<IndexedDbRepository> {
-    let db: IDBPDatabase;
+  static async open(
+    name = 'archlens',
+    options: BrowserOpenOptions = {},
+  ): Promise<IndexedDbRepository> {
+    let db: IDBPDatabase | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Rejects only when an upgrade stays blocked (an old tab keeps the database open): without
+    // this the open request waits forever and the app never gets past its loading screen.
+    let onBlocked: () => void = () => {};
+    const blocked = new Promise<never>((_, reject) => {
+      const fail = () => reject(new DatabaseBlockedError());
+      // Requests queued behind a still-pending one never see "blocked": cap the whole open too.
+      timer = setTimeout(fail, options.openTimeoutMs ?? 20_000);
+      let seen = false;
+      onBlocked = () => {
+        if (seen) return;
+        seen = true;
+        clearTimeout(timer);
+        timer = setTimeout(fail, options.blockedTimeoutMs ?? 4000);
+      };
+    });
     try {
-      db = await openDB(name, IDB_VERSION, {
-        upgrade(database, oldVersion, _newVersion, tx) {
-          for (let v = oldVersion + 1; v <= IDB_VERSION; v++)
-            IDB_UPGRADES[v]?.(database, tx as unknown as UpgradeTx);
-        },
-        // Another tab (or "Reset demo") wants to upgrade or delete the database: let it.
-        blocking() {
-          db.close();
-        },
-      });
+      db = await Promise.race([
+        openDB(name, IDB_VERSION, {
+          upgrade(database, oldVersion, _newVersion, tx) {
+            for (let v = oldVersion + 1; v <= IDB_VERSION; v++)
+              IDB_UPGRADES[v]?.(database, tx as unknown as UpgradeTx);
+          },
+          blocked() {
+            onBlocked();
+          },
+          // A newer version (in another tab) or "Reset demo" wants to upgrade or delete the
+          // database: let it, and tell this tab it is out of date.
+          blocking() {
+            db?.close();
+            options.onVersionChange?.();
+          },
+        }),
+        blocked,
+      ]);
     } catch (err) {
       if ((err as Error).name === 'VersionError') {
         throw new SchemaTooNewError([`browser database version newer than ${IDB_VERSION}`]);
       }
       throw err;
+    } finally {
+      clearTimeout(timer);
     }
     const tables = emptyTables();
     for (const n of ENTITY_NAMES) {
@@ -117,13 +174,15 @@ export async function deleteIndexedDb(name = 'archlens'): Promise<void> {
  */
 export async function openBrowserRepository(
   name = 'archlens',
+  options: BrowserOpenOptions = {},
 ): Promise<{ repo: Repository; persistent: boolean }> {
   try {
     if (typeof indexedDB === 'undefined') throw new Error('IndexedDB unavailable');
-    return { repo: await IndexedDbRepository.open(name), persistent: true };
+    return { repo: await IndexedDbRepository.open(name, options), persistent: true };
   } catch (err) {
-    // Never silently replace data written by a newer version with an empty in-memory store.
-    if (err instanceof SchemaTooNewError) throw err;
+    // Never silently replace data written by a newer version with an empty in-memory store,
+    // and never hide data an old tab holds open behind an empty one.
+    if (err instanceof SchemaTooNewError || err instanceof DatabaseBlockedError) throw err;
     return { repo: new MemoryRepository({ driver: 'memory' }), persistent: false };
   }
 }

@@ -38,6 +38,19 @@ code over MCP.
   NAS) and per environment. Simulate a host or service going down or slowing down and see
   the affected services, broken flows and people. A resilience report ranks single points of
   failure and lists apps without failover. See [docs/infrastructure.md](docs/infrastructure.md).
+- **Landscape map and links.** Link a system in one landscape to a system in another, and see
+  every landscape and how they depend on each other on one map. See
+  [docs/landscape-map.md](docs/landscape-map.md).
+- **Connected instances.** Connect two archlens servers with one invitation: the servers
+  exchange Ed25519 public keys and sign every call. They can then discover and link to the
+  landscapes each side shares (with chosen systems kept hidden), and either side can close the
+  connection again.
+- **Real-time collaboration.** Several people edit the same landscape at once: changes appear
+  live, with who is here, what they have selected and where their pointer is. AI agents too:
+  their edits over MCP appear step by step as they work.
+- **History.** Every change is a commit with author, message and a field-by-field diff; revert
+  any commit or restore the landscape to any point. An agent's whole request is one commit. See
+  [docs/history.md](docs/history.md).
 - **AI agents.** A declarative, idempotent `sync` format, an **MCP server** (HTTP at `/mcp` and
   stdio), and an in-app **AI assistant** that writes prompts for your coding agent and applies its
   answer with a preview.
@@ -50,6 +63,8 @@ code over MCP.
 - **Sign-in (optional).** OAuth2 / OpenID Connect (GitHub, Google, GitLab, Microsoft, Keycloak,
   Okta, …) and email + password as an alternative. See
   [docs/authentication.md](docs/authentication.md).
+- **Roles.** Admin, Architect, Developer and Viewer, assigned in the app; the UI hides what a
+  role cannot use and the server refuses it. See [docs/authentication.md](docs/authentication.md#roles).
 - **White labeling.** Name, logo, favicon and colour scheme at runtime. See
   [docs/white-labeling.md](docs/white-labeling.md).
 - **Demo mode.** The same app and business logic, running in the browser on IndexedDB (this is
@@ -172,6 +187,7 @@ Other settings:
 | `MCP_ENABLED` / `MCP_TOKEN`            | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth |
 | `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`      | sign-in off    | Sign-in, see [Authentication](#authentication)         |
 | `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, … | archlens       | White labeling (web container), see the docs           |
+| `INSTANCE_NAME`                        | archlens       | Name shown to connected instances, see the map docs    |
 
 ## Delivery view
 
@@ -242,6 +258,18 @@ Any OpenID Connect issuer works (`OAUTH_SSO_ISSUER=https://sso.example.com/realm
 uses PKCE and state, only verified emails on your allowlist get in, and sessions are signed
 HttpOnly cookies. Agents keep working through `MCP_TOKEN`. Details:
 [docs/authentication.md](docs/authentication.md).
+
+With sign-in on, everyone has a role:
+
+| Role      | Can                                                                                 |
+| --------- | ----------------------------------------------------------------------------------- |
+| Viewer    | See every landscape, diagram, map and analysis; export them                         |
+| Developer | Also edit what is inside landscapes (objects, diagrams, flows, delivery, hosts, AI) |
+| Architect | Also create, rename, import, delete and link landscapes                             |
+| Admin     | Also manage people and roles, connections to other instances, and sharing           |
+
+Set `AUTH_ADMINS=you@example.com` and give everyone else a role on the **Users** page (account
+menu). People without one get `AUTH_DEFAULT_ROLE` (viewer).
 
 ## White labeling
 

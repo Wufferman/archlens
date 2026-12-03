@@ -23,8 +23,12 @@ export interface SqlMigration {
 }
 
 /** Portable column types: identical schema on SQLite, PostgreSQL, MySQL and MariaDB. */
-export function columnType(kind: ColumnKind): string {
+export function columnType(kind: ColumnKind, driver?: SqlDriver): string {
   switch (kind) {
+    case 'longJson':
+      return driver === 'mysql' || driver === 'mariadb' ? 'longtext' : 'text';
+    case 'longId':
+      return 'varchar(400)';
     case 'id':
     case 'ref':
     case 'nullableRef':
@@ -195,6 +199,67 @@ const V3_TABLES: Record<string, [string, ColumnKind][]> = {
 };
 const V3_INDEXES: Record<string, string[]> = { hosts: ['landscape_id', 'parent_id'] };
 
+/** Schema version 5 additions (frozen): landscape links and connected instances. */
+const V5_TABLES: Record<string, [string, ColumnKind][]> = {
+  landscape_links: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['from_object_id', 'nullableRef'],
+    ['peer_id', 'nullableRef'],
+    ['target_landscape_id', 'ref'],
+    ['target_object_id', 'nullableRef'],
+    ['target_landscape_name', 'name'],
+    ['target_object_name', 'name'],
+    ['description', 'text'],
+    ['technology', 'name'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+  instance_peers: [
+    ['id', 'id'],
+    ['name', 'name'],
+    ['peer_url', 'text'],
+    ['our_secret_hash', 'name'],
+    ['their_secret', 'name'],
+    ['peer_status', 'short'],
+    ['note', 'text'],
+    ['last_seen_at', 'time'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+};
+const V5_INDEXES: Record<string, string[]> = {
+  landscape_links: ['landscape_id', 'target_landscape_id'],
+  instance_peers: [],
+};
+
+/** Schema version 6 additions (frozen): instance settings (roles, sharing). */
+const V6_TABLES: Record<string, [string, ColumnKind][]> = {
+  instance_settings: [
+    ['id', 'longId'],
+    ['setting_value', 'json'],
+    ['updated_at', 'time'],
+  ],
+};
+const V6_INDEXES: Record<string, string[]> = { instance_settings: [] };
+
+/** Schema version 7 additions (frozen): the history of each landscape. */
+const V7_TABLES: Record<string, [string, ColumnKind][]> = {
+  landscape_commits: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['parent_id', 'nullableRef'],
+    ['author_key', 'name'],
+    ['author_name', 'name'],
+    ['commit_message', 'text'],
+    ['changes', 'longJson'],
+    ['is_truncated', 'bool'],
+    ['is_sealed', 'bool'],
+    ['created_at', 'time'],
+  ],
+};
+const V7_INDEXES: Record<string, string[]> = { landscape_commits: ['landscape_id'] };
+
 async function createTables(
   db: Kysely<any>,
   driver: SqlDriver,
@@ -204,9 +269,9 @@ async function createTables(
   for (const [table, columns] of Object.entries(tables)) {
     let t = db.schema.createTable(table).ifNotExists();
     for (const [column, kind] of columns) {
-      t = t.addColumn(column, sql.raw(columnType(kind)) as any, (c) => {
+      t = t.addColumn(column, sql.raw(columnType(kind, driver)) as any, (c) => {
         let b = c;
-        if (kind === 'id') b = b.primaryKey();
+        if (kind === 'id' || kind === 'longId') b = b.primaryKey();
         if (kind !== 'nullableRef') b = b.notNull();
         return b;
       });
@@ -260,6 +325,28 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
           c.notNull().defaultTo(''),
         )
         .execute();
+    },
+  },
+  {
+    // archlens 0.5: links between landscapes, and connections to other archlens instances.
+    // New tables only.
+    name: '0005_landscape_links',
+    async up(db, driver) {
+      await createTables(db, driver, V5_TABLES, V5_INDEXES);
+    },
+  },
+  {
+    // archlens 0.6: roles and sharing settings. New table only.
+    name: '0006_instance_settings',
+    async up(db, driver) {
+      await createTables(db, driver, V6_TABLES, V6_INDEXES);
+    },
+  },
+  {
+    // archlens 0.7: git-style history of every landscape. New table only.
+    name: '0007_landscape_history',
+    async up(db, driver) {
+      await createTables(db, driver, V7_TABLES, V7_INDEXES);
     },
   },
   // Append new migrations here.

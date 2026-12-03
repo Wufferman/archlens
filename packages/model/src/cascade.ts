@@ -21,6 +21,8 @@ export interface DeletionPlan {
   hostIds: string[];
   /** Hosts that survive but lose references to deleted objects or environments. */
   hostUpdates: Host[];
+  /** Links to other landscapes that started from a deleted object. */
+  linkIds: string[];
 }
 
 export function emptyPlan(): DeletionPlan {
@@ -37,6 +39,7 @@ export function emptyPlan(): DeletionPlan {
     pipelineUpdates: [],
     hostIds: [],
     hostUpdates: [],
+    linkIds: [],
   };
 }
 
@@ -92,6 +95,9 @@ function finishPlan(
     pipelineUpdates,
     hostIds: [],
     hostUpdates,
+    linkIds: snapshot.links
+      .filter((l) => l.fromObjectId && objectIds.has(l.fromObjectId))
+      .map((l) => l.id),
   };
 }
 
@@ -208,7 +214,8 @@ export function planIsEmpty(plan: DeletionPlan): boolean {
       plan.deploymentIds.length +
       plan.pipelineUpdates.length +
       plan.hostIds.length +
-      plan.hostUpdates.length ===
+      plan.hostUpdates.length +
+      plan.linkIds.length ===
     0
   );
 }

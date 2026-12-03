@@ -275,6 +275,88 @@ test('renaming an object on one diagram updates every other diagram', async ({ p
   await expect(node(page, 'Customer')).toBeVisible();
 });
 
+test('history: every change is a commit with a diff; revert and restore', async ({ page }) => {
+  await openHome(page);
+  await node(page, 'Webshop').click();
+  const name = page.getByLabel('Name', { exact: true });
+  await name.fill('Online shop');
+  await name.press('Enter');
+  await expect(node(page, 'Online shop')).toBeVisible();
+  const views = page.getByRole('navigation', { name: 'Views' });
+  await views.getByText('History').click();
+  const commits = page.getByTestId('commit');
+  await expect(commits.first()).toContainText('Rename system “Webshop” to “Online shop”');
+  const detail = page.getByTestId('commit-detail');
+  await expect(detail.getByTestId('diff-entry').first()).toContainText('Online shop');
+  await page.waitForTimeout(300);
+  await shot(page, 'history');
+
+  // Revert: a new commit that undoes it.
+  page.once('dialog', (d) => d.accept());
+  await detail.getByRole('button', { name: 'Revert' }).click();
+  await expect(commits.first()).toContainText('Revert “Rename system “Webshop” to “Online shop””');
+  // Restore to before the revert: the rename is back...
+  await commits.nth(1).click();
+  await expect(detail).toContainText('Rename system “Webshop”');
+  page.once('dialog', (d) => d.accept());
+  await detail.getByRole('button', { name: 'Restore to here' }).click();
+  await expect(commits.first()).toContainText('Restore to');
+  await views.getByText('Diagrams').click();
+  await expect(node(page, 'Online shop')).toBeVisible();
+  // ...and reverting that restore puts the original name back for the next tests.
+  await views.getByText('History').click();
+  await expect(commits.first()).toContainText('Restore to');
+  page.once('dialog', (d) => d.accept());
+  await detail.getByRole('button', { name: 'Revert' }).click();
+  await expect(commits.first()).toContainText('Revert “Restore to');
+  await views.getByText('Diagrams').click();
+  await expect(node(page, 'Webshop')).toBeVisible();
+});
+
+test('an AI agent editing over MCP shows up live, step by step, as one commit', async ({
+  page,
+  request,
+}) => {
+  test.skip(test.info().project.name === 'demo', 'needs the MCP endpoint');
+  await openHome(page);
+  const call = (id: number, name: string, args: object) =>
+    request.post('mcp', {
+      headers: { accept: 'application/json, text/event-stream' },
+      data: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } },
+    });
+  const sync = call(1, 'sync_model', {
+    landscape: 'Webshop',
+    spec: {
+      systems: [
+        { name: 'Recommendations', description: 'Suggests products' },
+        { name: 'Reviews', description: 'Customer reviews' },
+        { name: 'Loyalty', description: 'Points and rewards' },
+      ],
+    },
+  });
+  // People watching see the agent at work and each new system as it lands.
+  await expect(page.getByTestId('agent-editing')).toBeVisible({ timeout: 10_000 });
+  await expect(node(page, 'Recommendations')).toBeVisible();
+  await expect(node(page, 'Recommendations').locator('[data-flash]')).toBeVisible();
+  await shot(page, 'agent-live');
+  expect((await sync).ok()).toBe(true);
+  await expect(node(page, 'Loyalty')).toBeVisible();
+  const done = await (
+    await call(2, 'finish_change', { landscape: 'Webshop', message: 'Add three shop services' })
+  ).json();
+  expect(done.result.content[0].text).toMatch(/^Committed/);
+  await expect(page.getByTestId('agent-editing')).toBeHidden({ timeout: 10_000 });
+  await page.getByRole('navigation', { name: 'Views' }).getByText('History').click();
+  await expect(page.getByTestId('commit').first()).toContainText('Add three shop services');
+  await expect(page.getByTestId('commit').first()).toContainText('AI agent');
+  // Undo the whole agent change in one go (keeps the next tests unchanged).
+  page.once('dialog', (d) => d.accept());
+  await page.getByTestId('commit-detail').getByRole('button', { name: 'Revert' }).click();
+  await expect(page.getByTestId('commit').first()).toContainText(
+    'Revert “Add three shop services”',
+  );
+});
+
 test('creates a system, zooms in, adds an app and a store and connects them', async ({ page }) => {
   await openHome(page);
   await page.getByTestId('add-system').click();
@@ -435,4 +517,228 @@ test('demo: reset restores the seed', async ({ page }) => {
   await page.getByRole('button', { name: 'Reset demo' }).click();
   await expect(node(page, 'Customer')).toBeVisible({ timeout: 20_000 });
   await expect(node(page, 'Changed')).toHaveCount(0);
+});
+
+test('phone: every page fits the screen, actions fold into a menu, panels become sheets', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openHome(page);
+  const fits = async () => {
+    const [scroll, inner] = await page.evaluate(() => [
+      document.documentElement.scrollWidth,
+      window.innerWidth,
+    ]);
+    expect(scroll).toBeLessThanOrEqual(inner);
+  };
+  await fits();
+  await node(page, 'Webshop').click();
+  await expect(page.getByRole('complementary').getByText('Name')).toBeVisible();
+  await shot(page, 'phone-diagram');
+  await page.getByTestId('more-actions').click();
+  await expect(page.getByRole('menu').getByText('Export JSON')).toBeVisible();
+  await shot(page, 'phone-menu');
+  await page.keyboard.press('Escape');
+  await page
+    .getByRole('navigation', { name: 'Views' })
+    .getByRole('link', { name: 'Infra' })
+    .click();
+  await expect(page.getByTestId('host-Production cluster')).toBeVisible();
+  await fits();
+  await shot(page, 'phone-infrastructure');
+  await page
+    .getByRole('navigation', { name: 'Views' })
+    .getByRole('link', { name: 'Delivery' })
+    .click();
+  await expect(page.getByRole('region', { name: 'Environments' })).toBeVisible();
+  await fits();
+  await page.goto(test.info().project.name === 'demo' ? './#/map' : './map');
+  await expect(page.locator('[data-testid="map-node"][data-name="Back office"]')).toBeVisible({
+    timeout: 20_000,
+  });
+  await fits();
+  await page.waitForTimeout(400);
+  await shot(page, 'phone-landscape-map');
+});
+
+test('live collaboration: two people see each other, their edits and selections', async ({
+  browser,
+  page,
+}) => {
+  // Full-stack: two separate browsers (separate people). Demo: two tabs of one browser.
+  const demo = test.info().project.name === 'demo';
+  const otherContext = demo ? null : await browser.newContext();
+  const other = demo ? await page.context().newPage() : await otherContext!.newPage();
+  await openHome(page);
+  await other.goto(page.url());
+  await expect(node(other, 'Webshop')).toBeVisible({ timeout: 20_000 });
+
+  // Each sees the other's avatar next to their own.
+  await expect(page.getByTestId('presence').getByRole('button')).toHaveCount(2);
+  await expect(other.getByTestId('presence').getByRole('button')).toHaveCount(2);
+
+  // The other person selects Webshop: it is outlined with their name on this screen.
+  await node(other, 'Webshop').click();
+  await expect(page.getByTestId('peer-selection-Webshop')).toBeVisible();
+
+  // ... and renames it: this screen updates without a reload.
+  const name = other.getByRole('complementary').getByLabel('Name');
+  await name.fill('Webshop Live');
+  await name.press('Enter');
+  await expect(node(page, 'Webshop Live')).toBeVisible();
+  await shot(page, 'live-collaboration');
+
+  // Undo it on this screen (as a normal edit), and the other screen follows.
+  await node(page, 'Webshop Live').click();
+  const mine = page.getByRole('complementary').getByLabel('Name');
+  await mine.fill('Webshop');
+  await mine.press('Enter');
+  await expect(node(other, 'Webshop')).toBeVisible();
+
+  // When they leave, their avatar goes away.
+  await other.close();
+  await expect(page.getByTestId('presence').getByRole('button')).toHaveCount(1, {
+    timeout: 20_000,
+  });
+  await otherContext?.close();
+});
+
+test('landscape map: linked landscapes, a new link from a system, edit and delete it', async ({
+  page,
+}) => {
+  await openHome(page);
+  // The demo has two landscapes that depend on each other.
+  await page.getByRole('button', { name: 'Map' }).click();
+  const map = page.getByTestId('landscape-map');
+  await expect(map.locator('[data-testid="map-node"][data-name="Webshop"]')).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(map.locator('[data-testid="map-node"][data-name="Back office"]')).toBeVisible();
+  // Both directions between the two are drawn as one line.
+  await expect(map.getByText('2 links')).toBeVisible();
+  await page.waitForTimeout(400);
+  await shot(page, 'landscape-map');
+
+  // Link from a system on its properties panel.
+  await page.getByRole('button', { name: 'All landscapes' }).click();
+  await page.getByRole('button', { name: /^Webshop/ }).click();
+  await expect(node(page, 'Webshop')).toBeVisible({ timeout: 20_000 });
+  await node(page, 'Email Service').click();
+  const panel = page.getByRole('complementary', { name: 'Properties' });
+  await panel.getByTestId('add-landscape-link').click();
+  const dialog = page.getByRole('dialog', { name: 'Link to another landscape' });
+  await dialog.getByLabel('To landscape').selectOption({ label: 'Back office' });
+  await dialog.getByLabel('To', { exact: true }).selectOption({ label: 'ERP (system)' });
+  await dialog.getByLabel('Description').fill('Sends invoices');
+  await dialog.getByLabel('Technology').fill('SMTP');
+  await dialog.getByRole('button', { name: 'Create link' }).click();
+  await expect(panel.getByTestId('outgoing-link')).toContainText('ERP in Back office');
+  await shot(page, 'landscape-link-panel');
+
+  // It shows up on the map, as a third link between the same two landscapes.
+  await page.goto(test.info().project.name === 'demo' ? './#/map' : './map');
+  await expect(map.getByText('3 links')).toBeVisible({ timeout: 20_000 });
+  await map.getByText('3 links').click({ force: true }); // the label's background sits on top of its text
+  const details = page.getByTestId('map-panel');
+  await expect(details).toContainText('Email Service → ERP');
+  const item = details.locator('li', { hasText: 'Email Service → ERP' });
+  await item.getByRole('button', { name: 'Edit' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit link' });
+  await edit.getByLabel('Technology').fill('SMTP relay');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(details).toContainText('[SMTP relay]');
+  page.once('dialog', (d) => d.accept());
+  await item.getByRole('button', { name: 'Delete' }).click();
+  await expect(map.getByText('2 links')).toBeVisible();
+  await expect(details).not.toContainText('Email Service');
+});
+
+test('connections: one invitation connects two instances, which either side can close', async ({
+  page,
+  request,
+}) => {
+  test.skip(test.info().project.name === 'demo', 'needs a server');
+  // A second archlens server ("Beta", see playwright.config.ts) uses the invitation made here.
+  const BETA = 'http://localhost:3103/api';
+  await page.goto('./connections');
+  await expect(page.getByText('No connections yet')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: '+ New connection' }).click();
+  await page.getByLabel('Who is it for').fill('Beta team');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Create invitation', exact: true })
+    .click();
+  const invite = await page.getByTestId('our-invite').inputValue();
+  expect(invite).toMatch(/^archlens-invite-2\./);
+  await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByTestId('peer-status')).toHaveText('Waiting');
+  await expect(page.getByTestId('peer')).toContainText('Invitation valid until');
+
+  // Beta's admin pastes it; the servers do the signed handshake on their own.
+  const accepted = await request.post(`${BETA}/federation/accept`, { data: { invite } });
+  expect(accepted.status()).toBe(201);
+  const betaPeer = await accepted.json();
+  await page.reload();
+  await expect(page.getByTestId('peer-status')).toHaveText('Connected');
+  await expect(page.getByTestId('peer')).toContainText('Beta');
+  // The fingerprints match on both sides.
+  const beta = await (await request.get(`${BETA}/federation`)).json();
+  await expect(page.getByTestId('peer-fingerprint')).toHaveText(beta.fingerprint);
+  expect(betaPeer.fingerprint).toBe(await page.getByTestId('our-fingerprint').textContent());
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Check now' }).click();
+  await expect(page.getByTestId('peer-status')).toHaveText('Connected');
+
+  // Nothing is shared until an admin chooses: share Back office, but keep one system hidden.
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Browse landscapes' }).click();
+  await expect(page.getByText('They have no landscapes yet.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const row = page.getByTestId('sharing-row').filter({ hasText: 'Back office' });
+  await expect(row.getByTestId('sharing-summary')).toHaveText('Not shared');
+  await row.getByRole('button', { name: 'Sharing…' }).click();
+  const share = page.getByRole('dialog');
+  await share.getByLabel('All connected instances, including ones connected later').check();
+  const firstHideable = share.getByTestId('hide-objects').getByRole('checkbox').first();
+  const hiddenName = (await firstHideable.getAttribute('aria-label'))!.replace(/^Hide /, '');
+  await firstHideable.check();
+  await page.waitForTimeout(300);
+  await shot(page, 'sharing');
+  await share.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(row.getByTestId('sharing-summary')).toHaveText(
+    'Shared with all connected instances · 1 hidden',
+  );
+  // Beta sees Back office, without the hidden system.
+  const seen = await (await request.get(`${BETA}/federation/peers/${betaPeer.id}/catalog`)).json();
+  expect(seen.landscapes.map((l: { name: string }) => l.name)).toEqual(['Back office']);
+  expect(JSON.stringify(seen)).not.toContain(hiddenName);
+  // And when Beta shares its landscapes, they show up here.
+  const betaLandscapes = await (await request.get(`${BETA}/landscapes`)).json();
+  for (const l of betaLandscapes)
+    await request.put(`${BETA}/admin/sharing/${l.id}`, {
+      data: { peers: 'all', hiddenObjectIds: [] },
+    });
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Browse landscapes' }).click();
+  await expect(page.getByTestId('remote-landscapes')).toContainText(betaLandscapes[0].name);
+  await page.waitForTimeout(400);
+  await shot(page, 'connections-browse');
+  await page.keyboard.press('Escape');
+  await shot(page, 'connections');
+
+  // The other instance's landscapes show up on the map.
+  await page.getByRole('button', { name: 'Landscape map' }).click();
+  await expect(page.getByText(/^on /).first()).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(400);
+  await shot(page, 'landscape-map-connected');
+
+  // Close from one side: it tells the other side, which closes too.
+  await page.goto('./connections');
+  page.once('dialog', (d) => d.accept());
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Close connection' }).click();
+  await expect(page.getByTestId('peer-status')).toHaveText('Closed');
+  const betaAfter = await (await request.get(`${BETA}/federation`)).json();
+  expect(betaAfter.peers[0]).toMatchObject({ status: 'closed' });
+  expect(betaAfter.peers[0].note).toMatch(/^Closed by /);
+  await request.delete(`${BETA}/federation/peers/${betaPeer.id}`);
+  page.once('dialog', (d) => d.accept());
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByText('No connections yet')).toBeVisible();
 });

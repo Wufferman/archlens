@@ -1,4 +1,5 @@
 import type { Services } from '@archlens/core';
+import type { RemoteInstance } from '@archlens/model';
 
 /**
  * The operations the MCP server needs. Implemented directly by `@archlens/core` services (inside
@@ -13,6 +14,13 @@ export interface McpBackend {
   connections: Pick<Services['connections'], 'create' | 'update' | 'delete'>;
   environments: Pick<Services['environments'], 'delete'>;
   pipelines: Pick<Services['pipelines'], 'delete'>;
+  /** Close the agent's open commit in a landscape's history (absent: older servers). */
+  history?: Pick<Services['history'], 'finishAgentChange'>;
+  /** Every landscape and the links between them, with connected instances (when available). */
+  map?: () => Promise<{
+    local: Awaited<ReturnType<Services['workspace']>>;
+    remotes?: RemoteInstance[];
+  }>;
 }
 
 export class BackendError extends Error {
@@ -39,7 +47,12 @@ export function createHttpBackend(options: HttpBackendOptions): McpBackend {
   const base = options.baseUrl.replace(/\/+$/, '').replace(/\/api$/, '');
   const doFetch = options.fetch ?? fetch;
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = { accept: 'application/json' };
+    // x-archlens-agent: changes are shown live step by step and recorded as the AI agent's
+    // (a label only; with sign-in on, the token decides who is calling).
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      'x-archlens-agent': '1',
+    };
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (options.token) headers.authorization = `Bearer ${options.token}`;
     let res: Response;
@@ -87,5 +100,10 @@ export function createHttpBackend(options: HttpBackendOptions): McpBackend {
     },
     environments: { delete: (id) => del(`/environments/${id}`) },
     pipelines: { delete: (id) => del(`/pipelines/${id}`) },
+    history: {
+      finishAgentChange: (id, message) =>
+        post(`/landscapes/${id}/history/finish`, { message: message ?? '' }),
+    },
+    map: () => get('/map'),
   };
 }

@@ -43,10 +43,14 @@ export function usePath(): string {
 export type Route =
   | { name: 'home' }
   | { name: 'landscapes' }
+  | { name: 'map' }
+  | { name: 'connections' }
+  | { name: 'users' }
   | { name: 'landscape'; landscapeId: string }
   | { name: 'diagram'; landscapeId: string; diagramId: string }
   | { name: 'delivery'; landscapeId: string }
   | { name: 'infrastructure'; landscapeId: string }
+  | { name: 'history'; landscapeId: string }
   | { name: 'view'; diagramId: string }
   | { name: 'notFound' };
 
@@ -54,6 +58,9 @@ export function parseRoute(path: string): Route {
   const parts = path.split('?')[0]!.split('/').filter(Boolean);
   if (parts.length === 0) return { name: 'home' };
   if (parts[0] === 'landscapes' && parts.length === 1) return { name: 'landscapes' };
+  if (parts[0] === 'map' && parts.length === 1) return { name: 'map' };
+  if (parts[0] === 'connections' && parts.length === 1) return { name: 'connections' };
+  if (parts[0] === 'users' && parts.length === 1) return { name: 'users' };
   if (parts[0] === 'l' && parts.length === 2) return { name: 'landscape', landscapeId: parts[1]! };
   if (parts[0] === 'l' && parts[2] === 'd' && parts.length === 4) {
     return { name: 'diagram', landscapeId: parts[1]!, diagramId: parts[3]! };
@@ -63,6 +70,9 @@ export function parseRoute(path: string): Route {
   }
   if (parts[0] === 'l' && parts[2] === 'infrastructure' && parts.length === 3) {
     return { name: 'infrastructure', landscapeId: parts[1]! };
+  }
+  if (parts[0] === 'l' && parts[2] === 'history' && parts.length === 3) {
+    return { name: 'history', landscapeId: parts[1]! };
   }
   if (parts[0] === 'view' && parts.length === 2) return { name: 'view', diagramId: parts[1]! };
   return { name: 'notFound' };
@@ -74,3 +84,4 @@ export const diagramPathFor = (landscapeId: string, diagramId: string) =>
 export const deliveryPathFor = (landscapeId: string) => `/l/${landscapeId}/delivery`;
 
 export const infrastructurePathFor = (landscapeId: string) => `/l/${landscapeId}/infrastructure`;
+export const historyPathFor = (landscapeId: string) => `/l/${landscapeId}/history`;

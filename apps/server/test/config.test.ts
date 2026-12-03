@@ -66,4 +66,12 @@ describe('configuration', () => {
     const none = () => Promise.reject(new Error('nx'));
     expect((await resolveAutoDriver(c.db.auto!, none)).driver).toBe('sqlite');
   });
+
+  it('reads INSTANCE_NAME and PUBLIC_URL for connected instances, also with sign-in off', () => {
+    const c = loadServerConfig({ INSTANCE_NAME: 'Team A', PUBLIC_URL: 'http://archlens-a/' });
+    expect(c.instanceName).toBe('Team A');
+    expect(c.publicUrl).toBe('http://archlens-a');
+    expect(loadServerConfig({ BRAND_NAME: 'Acme' }).instanceName).toBe('Acme');
+    expect(() => loadServerConfig({ PUBLIC_URL: 'ftp://x' })).toThrow(/PUBLIC_URL/);
+  });
 });

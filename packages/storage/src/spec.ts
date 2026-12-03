@@ -2,7 +2,20 @@ import type { EntityName } from './types';
 
 /** How a field is stored in SQL. Mongo/IndexedDB/memory store entities as-is. */
 export type ColumnKind =
-  'id' | 'ref' | 'nullableRef' | 'name' | 'text' | 'short' | 'time' | 'number' | 'bool' | 'json';
+  | 'id'
+  /** A primary key that is not a generated id (settings keyed by email address). */
+  | 'longId'
+  | 'ref'
+  | 'nullableRef'
+  | 'name'
+  | 'text'
+  | 'short'
+  | 'time'
+  | 'number'
+  | 'bool'
+  | 'json'
+  /** JSON that can be large (history): longtext on MySQL/MariaDB. */
+  | 'longJson';
 
 export interface ColumnSpec {
   field: string;
@@ -178,6 +191,61 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
     ],
     indexes: ['landscape_id', 'parent_id'],
   },
+  landscapeLinks: {
+    entity: 'landscapeLinks',
+    table: 'landscape_links',
+    columns: [
+      ...scoped,
+      c('fromObjectId', 'nullableRef'),
+      c('peerId', 'nullableRef'),
+      c('targetLandscapeId', 'ref'),
+      c('targetObjectId', 'nullableRef'),
+      c('targetLandscapeName', 'name'),
+      c('targetObjectName', 'name'),
+      c('description', 'text'),
+      c('technology', 'name'),
+      ...times,
+    ],
+    indexes: ['landscape_id', 'target_landscape_id'],
+  },
+  peers: {
+    entity: 'peers',
+    table: 'instance_peers',
+    columns: [
+      c('id', 'id'),
+      c('name', 'name'),
+      c('url', 'text', 'peer_url'),
+      c('ourSecretHash', 'name'),
+      c('theirSecret', 'name'),
+      c('status', 'short', 'peer_status'),
+      c('note', 'text'),
+      c('lastSeenAt', 'time'),
+      ...times,
+    ],
+    indexes: [],
+  },
+  settings: {
+    entity: 'settings',
+    table: 'instance_settings',
+    columns: [c('id', 'longId'), c('value', 'json', 'setting_value'), c('updatedAt', 'time')],
+    indexes: [],
+  },
+  commits: {
+    entity: 'commits',
+    table: 'landscape_commits',
+    columns: [
+      ...scoped,
+      c('parentId', 'nullableRef'),
+      c('authorKey', 'name'),
+      c('authorName', 'name'),
+      c('message', 'text', 'commit_message'),
+      c('changes', 'longJson'),
+      c('truncated', 'bool', 'is_truncated'),
+      c('sealed', 'bool', 'is_sealed'),
+      c('createdAt', 'time'),
+    ],
+    indexes: ['landscape_id'],
+  },
 };
 
 export function toRow(spec: EntitySpec, entity: object): Record<string, unknown> {
@@ -187,6 +255,7 @@ export function toRow(spec: EntitySpec, entity: object): Record<string, unknown>
     const v = e[col.field];
     switch (col.kind) {
       case 'json':
+      case 'longJson':
         row[col.column] = JSON.stringify(v ?? []);
         break;
       case 'bool':
@@ -212,6 +281,7 @@ export function fromRow<T>(spec: EntitySpec, row: Record<string, unknown>): T {
     const v = row[col.column];
     switch (col.kind) {
       case 'json':
+      case 'longJson':
         e[col.field] = typeof v === 'string' ? JSON.parse(v) : (v ?? []);
         break;
       case 'bool':

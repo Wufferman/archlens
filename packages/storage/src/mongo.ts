@@ -5,9 +5,11 @@ import {
   type EntityMap,
   type EntityName,
   type LandscapeStore,
+  type GlobalStore,
   type Repository,
   type RepositoryTx,
   type ScopedStore,
+  type CommitStore,
   type SchemaStatus,
   SchemaTooNewError,
 } from './types';
@@ -53,6 +55,12 @@ function store<K extends EntityName>(db: Db, name: K, session?: ClientSession) {
     async deleteByLandscape(landscapeId: string) {
       await col.deleteMany({ landscapeId }, opts);
     },
+    async page(landscapeId: string, limit: number, before?: string) {
+      const filter = before ? { landscapeId, _id: { $lt: before } } : { landscapeId };
+      return (await col.find(filter, opts).sort({ _id: -1 }).limit(limit).toArray()).map((d) =>
+        fromDoc<T>(d),
+      );
+    },
   };
 }
 
@@ -73,6 +81,12 @@ function makeTx(db: Db, session?: ClientSession): RepositoryTx {
     pipelines: store(db, 'pipelines', session) as ScopedStore<EntityMap['pipelines']>,
     deployments: store(db, 'deployments', session) as ScopedStore<EntityMap['deployments']>,
     hosts: store(db, 'hosts', session) as ScopedStore<EntityMap['hosts']>,
+    landscapeLinks: store(db, 'landscapeLinks', session) as ScopedStore<
+      EntityMap['landscapeLinks']
+    >,
+    peers: store(db, 'peers', session) as unknown as GlobalStore<EntityMap['peers']>,
+    settings: store(db, 'settings', session) as unknown as GlobalStore<EntityMap['settings']>,
+    commits: store(db, 'commits', session) as unknown as CommitStore,
   };
 }
 
@@ -89,6 +103,10 @@ const MONGO_INDEXES: Record<EntityName, string[]> = {
   pipelines: ['landscapeId'],
   deployments: ['landscapeId', 'environmentId', 'objectId'],
   hosts: ['landscapeId', 'parentId'],
+  landscapeLinks: ['landscapeId', 'targetLandscapeId'],
+  peers: [],
+  settings: [],
+  commits: ['landscapeId'],
 };
 
 /** Collections that existed in schema version 1 (frozen). */
@@ -145,6 +163,29 @@ export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Prom
         .updateMany({ deployProvider: { $exists: false } }, { $set: { deployProvider: '' } });
     },
   },
+  {
+    version: 5,
+    name: '0005_landscape_links',
+    async up(db) {
+      const col = db.collection(ENTITY_SPECS.landscapeLinks.table);
+      for (const field of MONGO_INDEXES.landscapeLinks) await col.createIndex({ [field]: 1 });
+    },
+  },
+  {
+    // Instance settings (roles, sharing): a new collection, created on first write.
+    version: 6,
+    name: '0006_instance_settings',
+    async up() {},
+  },
+  {
+    // History of each landscape.
+    version: 7,
+    name: '0007_landscape_history',
+    async up(db) {
+      const col = db.collection(ENTITY_SPECS.commits.table);
+      for (const field of MONGO_INDEXES.commits) await col.createIndex({ [field]: 1 });
+    },
+  },
 ];
 export const MONGO_SCHEMA_VERSION = MONGO_MIGRATIONS[MONGO_MIGRATIONS.length - 1]!.version;
 type Meta = { _id: string; version: number };
@@ -168,6 +209,10 @@ export class MongoRepository implements Repository {
   readonly pipelines: RepositoryTx['pipelines'];
   readonly deployments: RepositoryTx['deployments'];
   readonly hosts: RepositoryTx['hosts'];
+  readonly landscapeLinks: RepositoryTx['landscapeLinks'];
+  readonly peers: RepositoryTx['peers'];
+  readonly settings: RepositoryTx['settings'];
+  readonly commits: RepositoryTx['commits'];
   private readonly db: Db;
 
   constructor(
@@ -187,6 +232,10 @@ export class MongoRepository implements Repository {
     this.pipelines = tx.pipelines;
     this.deployments = tx.deployments;
     this.hosts = tx.hosts;
+    this.landscapeLinks = tx.landscapeLinks;
+    this.peers = tx.peers;
+    this.settings = tx.settings;
+    this.commits = tx.commits;
   }
 
   /** Detect transaction support (replica set or mongos). Call after connecting. */

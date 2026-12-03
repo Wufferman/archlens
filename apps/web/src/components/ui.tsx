@@ -1,4 +1,5 @@
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useCan } from '../store';
 
 type Variant = 'default' | 'primary' | 'danger' | 'ghost';
 const VARIANTS: Record<Variant, string> = {
@@ -43,7 +44,7 @@ export function Modal({
   }, [onClose]);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/30 p-4 pt-[12vh] backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/30 p-2 pt-[6vh] backdrop-blur-[2px] sm:p-4 sm:pt-[12vh]"
       onMouseDown={onClose}
     >
       <div
@@ -98,4 +99,9 @@ export function Kbd({ children }: { children: ReactNode }) {
       {children}
     </kbd>
   );
+}
+
+/** Shown only to people whose role can make changes (developers and up). */
+export function EditOnly({ children }: { children: ReactNode }) {
+  return useCan('edit') ? <>{children}</> : null;
 }

@@ -122,7 +122,41 @@ claude mcp add --transport http archlens https://arch.example.com/mcp \
   --header "Authorization: Bearer $MCP_TOKEN"
 ```
 
+The token has its own role, `MCP_TOKEN_ROLE` (default `architect`). MCP only offers the tools that
+role may use: with `viewer`, an agent can describe and analyse landscapes but not change them.
+
+## Roles
+
+With sign-in on, every person has one role. Each role can do everything the roles above it can.
+
+| Role      | Can                                                                                                            |
+| --------- | -------------------------------------------------------------------------------------------------------------- |
+| Viewer    | See every landscape, diagram, map and what-if analysis; export SVG, PNG and JSON                               |
+| Developer | Also edit inside landscapes: systems, apps, components, connections, diagrams, flows, delivery, hosts, AI sync |
+| Architect | Also create, rename, import and delete landscapes, and link landscapes to each other                           |
+| Admin     | Also manage people and their roles, connections to other archlens instances, and what is shared with them      |
+
+The web app hides what your role cannot use (a "View only" badge replaces the editing toolbar),
+and the server refuses it with `403` whatever the client sends.
+
+| Variable            | Default     | Purpose                                                                       |
+| ------------------- | ----------- | ----------------------------------------------------------------------------- |
+| `AUTH_ADMINS`       | (none)      | Emails (comma separated) that are always admins; cannot be changed in the app |
+| `AUTH_DEFAULT_ROLE` | `viewer`    | The role of people who sign in without an assigned role                       |
+| `MCP_TOKEN_ROLE`    | `architect` | The role of agents and scripts using `MCP_TOKEN`                              |
+
+Admins give people roles on the **Users** page (account menu → Users and roles). Everyone who has
+signed in is listed; you can also add an email before that person's first sign-in.
+
+**Upgrading, and the first admin.** Until there is an admin (`AUTH_ADMINS` unset and nobody made
+admin in the app), everyone who signs in is an admin, so upgrading never locks anyone out. The
+Users page shows a banner with **Make me an admin**; from then on, people without a role get the
+default role. The server logs a warning while `AUTH_ADMINS` is unset. archlens refuses to remove
+the last admin or your own admin role.
+
+With sign-in off, everyone is an admin (as before).
+
 ## What is not covered (yet)
 
-Everyone who signs in can edit everything: there are no roles or per-landscape permissions. Read-only
-share links also require sign-in while it is on. See the roadmap in the README.
+Roles apply to the whole instance, not per landscape. Read-only share links also require sign-in
+while it is on. See the roadmap in the README.

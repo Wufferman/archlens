@@ -1,10 +1,26 @@
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import { createServices, type Services } from '@archlens/core';
-import { computeDiagramView, isModelError, ModelError, type ModelErrorCode } from '@archlens/model';
+import {
+  AGENT_AUTHOR,
+  computeDiagramView,
+  isModelError,
+  ModelError,
+  type Author,
+  type ModelErrorCode,
+} from '@archlens/model';
 import type { Repository } from '@archlens/storage';
 import { registerMcpRoute } from './mcp';
 import { DISABLED_AUTH, type AuthConfig } from './auth/config';
 import { registerAuth } from './auth/routes';
+import { LiveHub } from './live';
+import { registerFederation } from './federation';
+import { loadIdentity, newIdentity, type Identity, type StoredIdentity } from './federation-crypto';
+import { registerAccess, type Access } from './access';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -26,6 +42,8 @@ export interface AppOptions {
   auth?: AuthConfig;
   /** fetch used for OAuth provider calls (tests inject a fake). */
   fetch?: typeof fetch;
+  /** Connecting to other archlens instances. */
+  federation?: { instanceName?: string; publicUrl?: string; fetch?: typeof fetch };
 }
 
 type Params = { id: string; connectionId?: string };
@@ -37,7 +55,7 @@ type Params = { id: string; connectionId?: string };
 export function buildApp(
   repo: Repository,
   options: AppOptions = {},
-): { app: FastifyInstance; services: Services } {
+): { app: FastifyInstance; services: Services; live: LiveHub } {
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: options.bodyLimit ?? 20 * 1024 * 1024,
@@ -46,7 +64,20 @@ export function buildApp(
   });
   const auth = options.auth ?? DISABLED_AUTH;
   registerAuth(app, auth, { fetch: options.fetch });
-  const svc = createServices(repo, { log: (m) => app.log.info(m) });
+  const live = new LiveHub();
+  live.register(app);
+  // Who is making the current request, for the history ("author" of each commit).
+  const authors = new AsyncLocalStorage<Author>();
+  app.addHook('onRequest', (req, _reply, done) => {
+    authors.run(authorOf(req, auth.enabled), done);
+  });
+  const svc = createServices(repo, {
+    log: (m) => app.log.info(m),
+    onChange: (e) => live.publish(e),
+    author: () => authors.getStore(),
+  });
+  // Roles: who may do what (after sign-in has identified the caller), and sharing settings.
+  const access = registerAccess(app, repo, svc, auth);
 
   app.setErrorHandler((err, req, reply) => {
     if (isModelError(err)) {
@@ -107,6 +138,32 @@ export function buildApp(
     const file = `${doc.landscape.name.replace(/[^a-z0-9-_]+/gi, '-').toLowerCase() || 'landscape'}.archlens.json`;
     return reply.header('content-disposition', `attachment; filename="${file}"`).send(doc);
   });
+  // History: git-style commits of every change, with diffs, revert and restore.
+  app.get<{ Params: Params; Querystring: { before?: string; limit?: string } }>(
+    '/api/landscapes/:id/history',
+    (req) =>
+      svc.history.list(req.params.id, {
+        before: req.query.before || undefined,
+        limit: req.query.limit ? Number(req.query.limit) : undefined,
+      }),
+  );
+  app.get<{ Params: Params }>('/api/commits/:id', (req) => svc.history.get(req.params.id));
+  app.post<{ Params: Params; Body: { message?: unknown } }>(
+    '/api/landscapes/:id/history/finish',
+    (req) =>
+      svc.history.finishAgentChange(
+        req.params.id,
+        typeof req.body?.message === 'string' ? req.body.message : undefined,
+      ),
+  );
+  app.post<{ Params: Params }>('/api/commits/:id/revert', (req) =>
+    svc.history.revert(req.params.id),
+  );
+  app.post<{ Params: Params & { commitId: string } }>(
+    '/api/landscapes/:id/history/:commitId/restore',
+    (req) => svc.history.restore(req.params.id, req.params.commitId),
+  );
+
   app.post<{ Params: Params }>('/api/landscapes/:id/restore', (req) =>
     svc.landscapes.restore(req.params.id, req.body),
   );
@@ -205,6 +262,27 @@ export function buildApp(
     app.delete<{ Params: Params }>(`/api/${kind}/:id`, (req) => service.delete(req.params.id));
   }
 
+  // Links between landscapes, and the landscape map (with connected instances)
+  app.get<{ Params: Params }>('/api/landscapes/:id/links', (req) => svc.links.list(req.params.id));
+  app.post<{ Params: Params }>('/api/landscapes/:id/links', async (req, reply) =>
+    reply.status(201).send(await svc.links.create(req.params.id, req.body)),
+  );
+  app.patch<{ Params: Params }>('/api/links/:id', (req) =>
+    svc.links.update(req.params.id, req.body),
+  );
+  app.delete<{ Params: Params }>('/api/links/:id', (req) => svc.links.delete(req.params.id));
+  const federation = registerFederation(app, repo, svc, {
+    instanceName: options.federation?.instanceName ?? options.mcp?.name ?? 'archlens',
+    publicUrl: options.federation?.publicUrl ?? auth.publicUrl,
+    fetch: options.federation?.fetch,
+    sharingRules: () => access.sharingRules(),
+    identity: instanceIdentity(access),
+  });
+  app.get('/api/map', async () => ({
+    local: await svc.workspace(),
+    remotes: await federation.remotes(),
+  }));
+
   // Infrastructure analysis: what-if failures and single points of failure
   app.post<{ Params: Params }>('/api/landscapes/:id/impact', (req) =>
     svc.analysis.impact(req.params.id, req.body),
@@ -214,7 +292,51 @@ export function buildApp(
   );
 
   if (options.mcp?.enabled !== false)
-    registerMcpRoute(app, svc, { ...options.mcp, requireToken: auth.enabled });
+    registerMcpRoute(app, svc, {
+      ...options.mcp,
+      requireToken: auth.enabled,
+      map: async () => ({ local: await svc.workspace(), remotes: await federation.remotes() }),
+    });
 
-  return { app, services: svc };
+  return { app, services: svc, live };
+}
+
+/** This instance's Ed25519 key pair: created on first use, then kept in the settings. */
+function instanceIdentity(access: Access): () => Promise<Identity> {
+  let loading: Promise<Identity> | null = null;
+  return () =>
+    (loading ??= (async () => {
+      const stored = (await access.getSetting('instance:identity')) as StoredIdentity | undefined;
+      if (stored?.privateKey && stored.publicKey) return loadIdentity(stored);
+      const created = newIdentity();
+      await access.putSetting('instance:identity', created);
+      return loadIdentity(created);
+    })().catch((e) => {
+      loading = null;
+      throw e;
+    }));
+}
+
+/** The author of changes made by a request: the signed-in person, the agent token, or a guest. */
+function authorOf(req: FastifyRequest, signInEnabled: boolean): Author {
+  const u = req.user;
+  // AI agents (MCP, or the API with the agent token): their edits for one task become one commit.
+  if (u?.method === 'token' || req.url.startsWith('/mcp')) return AGENT_AUTHOR;
+  // The stand-alone MCP server (stdio) says so; only believed when nobody is signed in.
+  if (!u && req.headers['x-archlens-agent'] === '1') return AGENT_AUTHOR;
+  if (u) return { key: (u.email ?? u.id).toLowerCase(), name: u.name };
+  if (signInEnabled) return { key: '', name: '' };
+  // Sign-in off: the name the person picked in this browser (unverified, a label only).
+  let name = '';
+  try {
+    name = decodeURIComponent(String(req.headers['x-archlens-author'] ?? ''));
+  } catch {
+    /* ignore a malformed header */
+  }
+  name = [...name]
+    .filter((ch) => ch.charCodeAt(0) >= 32)
+    .join('')
+    .trim()
+    .slice(0, 60);
+  return { key: '', name };
 }

@@ -143,3 +143,109 @@ Format: date — decision — why — alternative considered.
   `ARCHLENS_WEB_IMAGE` and `ARCHLENS_IMAGE_TAG`, so the same file builds locally or runs the
   published images. Alternative: Docker Hub. Rejected, because it needs an account and a token,
   while GHCR sits next to the code.
+- **2026-12-03: Stale tabs never spin forever.** Phones keep tabs for weeks and resume them
+  without reloading. Four guards: (1) opening the browser database gives up with a clear
+  `DatabaseBlockedError` when an old tab blocks the upgrade (4 s after "blocked", 20 s overall),
+  and the app then offers Reload or "continue without saving"; (2) a tab whose database is
+  upgraded by another tab is told it is out of date; (3) every build writes `version.json`
+  (served `no-store`), and the app compares it with its own build id at start, when the tab
+  becomes visible again and every 10 minutes, showing "A new version is available — Reload";
+  (4) API calls time out after 30 s, and a lazily loaded chunk that vanished reloads once.
+  Alternative: a service worker. Rejected: it adds its own caching layer, which is the usual
+  cause of stale apps.
+- **2026-12-03: Phone layout.** Nothing may make the document wider than the screen, because
+  mobile browsers then lay the whole page out wider and zoom it out (that is what broke
+  zooming). The header folds its actions into a "⋯" menu below 1024 px, the tabs shorten, the
+  side and flow panels become bottom sheets, the model tree and what-if panel overlay the page,
+  and infrastructure lanes stack. Inputs use 16 px text on phones, since iOS zooms in on smaller
+  inputs and does not zoom back out. Page zoom stays enabled (accessibility).
+- **2026-12-03: Real-time collaboration over Server-Sent Events.** Every mutation already
+  returns a ChangeSet; core now also hands it to an `onChange` listener after commit (never for
+  a rolled-back transaction), with the landscapes it touched. The server pushes it to everyone
+  with that landscape open over `GET /api/live` (SSE), marked with the tab that caused it so it
+  is not echoed back; AI agents writing over MCP or REST show up live too. Presence (name,
+  colour, view, diagram, selection, pointer) is sent with `POST /api/live/presence`, throttled to
+  ~8/s. Conflicts are last-write-wins per record, which is what the per-record PATCH API already
+  does; a field you are typing in is never overwritten by someone else's edit until you leave
+  it. A reconnect reloads the landscape to catch up. Signed-in people appear under their
+  account name; guests pick a name (random by default). In demo mode, tabs of one browser share
+  the database: a BroadcastChannel keeps each tab's in-memory copy and screen in step.
+  Alternatives: WebSockets (two-way, but needs upgrade handling in every proxy, and SSE
+  reconnects by itself), CRDTs (Yjs) for character-level merging, rejected as heavy for
+  structured records edited field by field. Limitation: live updates reach the clients of one
+  server process (see IDEAS.md for multi-replica fan-out).
+- **2026-12-03: Links between landscapes are their own records, owned by the "from" side.**
+  A `LandscapeLink` points from a system/app/store (or the whole landscape) to a landscape and
+  optionally an object in it, on this instance or on a connected one, with a description and
+  technology. It belongs to the source landscape, so it is exported, imported and deleted with
+  it (export format v5, migration `0005_landscape_links`). It remembers the target's names so a
+  deleted target, or an instance that can no longer be reached, still shows something useful (⚠).
+  Alternatives: cross-landscape `Connection`s, rejected because every diagram, lifting,
+  delivery and failure-analysis rule assumes both ends are in one snapshot; a shared "global"
+  object registry, rejected as a much bigger model change. Only systems, apps and stores can be
+  linked, which is what other teams see of a landscape anyway.
+- **2026-12-03: The landscape map is derived, not stored.** `buildLandscapeMap` (pure, in
+  `@archlens/model`) builds it from every landscape's catalogue, the links, and what connected
+  instances answer at that moment; the web draws it with ELK. Both directions between two
+  landscapes are drawn as one line with two arrowheads (two lines overlapped and could not be
+  clicked apart). Every landscape a connected instance shares is on the map, linked or not, so
+  people can discover them. Hand-dragged positions are not saved (IDEAS.md).
+- **2026-12-03: Instance connections with exchanged keys.** Each side generates a key
+  (`archlens-key-1.` + base64url JSON of its URL, name and a random 256-bit secret) and hands it
+  over out of band. The connection is open only when each side holds the other's key: callers
+  authenticate with `Bearer <secret>`; we keep a SHA-256 of the secret we issued (compared in
+  constant time) and the other side's secret in plain text, because we must present it. Either
+  side closes: both secrets are wiped and the other side is told (`/peer/bye`); if it is
+  offline, its next call is refused (401) and it marks itself closed. Only a catalogue is shared
+  (landscape names; systems, apps and stores with name, type, description), plus the links that
+  point at the other side so it can show them as incoming. Alternatives: OAuth client
+  credentials between instances (needs an authorization server), mutual TLS (needs a CA and
+  proxy configuration), one shared secret (cannot tell who closed it, and one side could not
+  rotate alone). The peer endpoints are exempt from session sign-in (they have their own bearer
+  check); the admin endpoints are not. Instances are reached at `PUBLIC_URL`, falling back to
+  the request's host; the name is `INSTANCE_NAME`, then `BRAND_NAME`.
+- **2026-12-03: Four fixed, ordered roles, instance-wide.** Viewer < Developer < Architect <
+  Admin; each permission (read, edit, manageLandscapes, admin) needs a minimum role. The server
+  decides the permission from the method and route pattern in one place (`permissionFor`), so new
+  routes are protected by default (writes need `edit`). Alternatives: per-landscape ACLs or custom
+  roles, kept for later (IDEAS.md) because they need a much bigger UI and most teams start with
+  four roles. Roles are stored in a new generic `settings` table (key/value JSON, migration 0006) rather than a users table, because archlens has no user accounts of its own: people come
+  from OAuth or `AUTH_USERS`.
+- **2026-12-03: Until someone is an admin, everyone is.** Upgrading an instance with sign-in
+  must not lock people out of what they could do before. `AUTH_ADMINS` (fixed, cannot be changed
+  in the app) is recommended and the server warns without it. The last admin and your own admin
+  role cannot be removed.
+- **2026-12-03: Sharing is opt-in per landscape.** Connected instances previously saw every
+  landscape; now they see nothing until an admin shares it, with everyone or chosen instances,
+  and may hide systems, apps and stores (with everything inside them). Safer default for an
+  architecture model, which often reveals sensitive systems.
+- **2026-12-03: Instance connections use Ed25519 key pairs and a one-paste invitation.** Each
+  instance has a signing key pair (Node's built-in crypto, no new dependency). An invitation
+  carries the inviter's public key and a one-time token; the invited server completes a signed
+  handshake on its own and pins the inviter's key from the invitation, so admins paste once
+  instead of exchanging two keys. Every later call is signed over method, path (from
+  `/api/federation/peer/` on, so path prefixes on reverse proxies don't break it), time, nonce
+  and body hash; replays are refused with an in-memory nonce cache over the 5-minute window.
+  Alternatives: mutual TLS (needs certificate management on both sides and proxy configuration),
+  HTTP Message Signatures (RFC 9421, more general than needed here), keeping shared secrets
+  (a leaked database could be used to impersonate us). The peer's public key and the invitation
+  hash reuse the existing `instance_peers` columns (prefixed `ed25519:` / `invite:`), so no
+  schema migration was needed and v1 connections keep working. The private key is stored in the
+  instance settings table; a key file or KMS is noted in IDEAS.md.
+- **2026-12-03: History as commits of before/after records, written in the change's own
+  transaction.** Each mutation already knows the records it writes; `Ctx` now also remembers how
+  each looked before, and `recordHistory` writes one commit per landscape touched before the
+  transaction commits. Revert and restore compute target records and go through the same
+  integrity check as every other change, producing new commits (history is append-only, like
+  git). Alternatives: full snapshots per commit (simple, but big for large landscapes and every
+  drag), event sourcing as the primary store (a rewrite of all five adapters), or a separate
+  git repository on disk (no MongoDB/browser support, and diffing JSON files is coarser than
+  diffing records). Drags fold into one commit per person per 5 minutes.
+- **2026-12-03: AI agent edits: committed at once, played back step by step.** The user wants to
+  watch an agent build the model. Applying a `sync_model` op by op with pauses would hold a
+  transaction open or leave half a model on failure, so the change is committed atomically and
+  only the live broadcast is staged (`stageChanges`: parents first, each object with its
+  placements, at most 40 steps, 150 ms apart, events kept in order by a queue). One request =
+  one commit: an agent's commit stays open (`sealed: false`) and absorbs its following calls
+  until `finish_change`, someone else's commit, or 10 idle minutes; the stateless MCP endpoint
+  has no notion of a "prompt", so the agent is asked to mark the end itself.

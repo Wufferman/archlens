@@ -6,9 +6,15 @@ import { ViewPage } from './pages/ViewPage';
 import { DeliveryPage } from './pages/DeliveryPage';
 import { InfrastructurePage } from './pages/InfrastructurePage';
 import { LandscapesPage } from './pages/LandscapesPage';
+import { MapPage } from './pages/MapPage';
+import { ConnectionsPage } from './pages/ConnectionsPage';
+import { UsersPage } from './pages/UsersPage';
+import { HistoryPage } from './pages/HistoryPage';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
+import { UpdateBanner } from './components/UpdateBanner';
+import { reportPresence, useLiveCollaboration } from './lib/live';
 import { Button, Spinner } from './components/ui';
 import { exportLandscapeJson, importLandscapeJson } from './pages/landscapeIO';
 import type { LocalDataClient } from './data/client';
@@ -84,6 +90,19 @@ export function App() {
   const path = usePath();
   const route = parseRoute(path);
   const theme = useStore((s) => s.theme);
+  useLiveCollaboration();
+  useEffect(() => {
+    reportPresence({
+      view:
+        route.name === 'diagram'
+          ? 'diagrams'
+          : route.name === 'delivery' || route.name === 'infrastructure'
+            ? route.name
+            : 'other',
+      diagramId: route.name === 'diagram' ? route.diagramId : null,
+      cursor: null,
+    });
+  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
@@ -115,6 +134,15 @@ export function App() {
     case 'landscapes':
       page = <LandscapesPage />;
       break;
+    case 'map':
+      page = <MapPage />;
+      break;
+    case 'connections':
+      page = <ConnectionsPage />;
+      break;
+    case 'users':
+      page = <UsersPage />;
+      break;
     case 'diagram':
       page = (
         <LandscapeGate landscapeId={route.landscapeId}>
@@ -136,6 +164,13 @@ export function App() {
         </LandscapeGate>
       );
       break;
+    case 'history':
+      page = (
+        <LandscapeGate landscapeId={route.landscapeId}>
+          <HistoryPage landscapeId={route.landscapeId} />
+        </LandscapeGate>
+      );
+      break;
     case 'view':
       page = <ViewPage diagramId={route.diagramId} />;
       break;
@@ -154,6 +189,7 @@ export function App() {
 
   return (
     <div className="flex h-full flex-col">
+      <UpdateBanner />
       {route.name !== 'view' && (
         <DemoBanner
           onReset={resetDemo}

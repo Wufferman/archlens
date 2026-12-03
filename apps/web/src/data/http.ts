@@ -1,25 +1,64 @@
 import { ModelError, type ModelErrorCode } from '@archlens/model';
-import type { DataClient } from './client';
+import type { LiveEvent, PresenceLocation } from '@archlens/core';
+import type {
+  AccessInfo,
+  AdminClient,
+  DataClient,
+  FederationClient,
+  LiveTransport,
+  MapData,
+} from './client';
+import { CLIENT_ID, savedDisplayName } from '../lib/client-id';
 import { SIGNED_OUT_EVENT } from '../lib/auth';
+
+const REQUEST_TIMEOUT_MS = 30_000;
 
 /** Calls the archlens REST API. Errors become ModelErrors with the server's code and message. */
 export class HttpClient implements DataClient {
   readonly mode = 'http' as const;
+  /** Identifies this tab to the server, so live updates it caused are not echoed back. */
+  readonly clientId = CLIENT_ID;
   constructor(private readonly base = `${import.meta.env.BASE_URL}api`) {}
 
   private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
     let res: Response;
+    let text: string;
+    // Never wait forever (a phone on a flaky network otherwise shows a spinner indefinitely).
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
     try {
       res = await fetch(`${this.base}${path}`, {
         method,
-        headers: body === undefined ? {} : { 'content-type': 'application/json' },
+        headers: {
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(this.clientId ? { 'x-archlens-client': this.clientId } : {}),
+          // Who made a change, for the history (the server ignores it when people sign in).
+          ...(savedDisplayName()
+            ? { 'x-archlens-author': encodeURIComponent(savedDisplayName()) }
+            : {}),
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal: ctrl.signal,
       });
+      text = await res.text();
     } catch {
-      throw new ModelError('NOT_FOUND', 'The archlens server cannot be reached');
+      throw new ModelError(
+        'NOT_FOUND',
+        ctrl.signal.aborted
+          ? 'The archlens server did not answer in time'
+          : 'The archlens server cannot be reached',
+      );
+    } finally {
+      clearTimeout(timer);
     }
-    const text = await res.text();
-    const json = text ? JSON.parse(text) : undefined;
+    let json: { error?: string; message?: string; details?: unknown } | undefined;
+    try {
+      json = text ? JSON.parse(text) : undefined;
+    } catch {
+      // An HTML error page from a proxy, or a stale page talking to a different server version.
+      if (!res.ok) throw new ModelError('VALIDATION', `Request failed (${res.status})`);
+      throw new ModelError('VALIDATION', 'The server sent an unexpected response');
+    }
     if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     if (!res.ok) {
       const code = (json?.error ?? 'VALIDATION') as ModelErrorCode;
@@ -33,6 +72,10 @@ export class HttpClient implements DataClient {
   private patch = <T>(p: string, b: unknown) => this.req<T>('PATCH', p, b ?? {});
   private put = <T>(p: string, b: unknown) => this.req<T>('PUT', p, b ?? {});
   private del = <T>(p: string) => this.req<T>('DELETE', p);
+
+  live(): LiveTransport {
+    return new SseTransport(this.base, this.clientId);
+  }
 
   async info() {
     const h = await this.get<{ driver: string }>('/health');
@@ -113,6 +156,52 @@ export class HttpClient implements DataClient {
   delivery: DataClient['delivery'] = {
     view: (landscapeId) => this.get(`/landscapes/${landscapeId}/delivery`),
   };
+
+  links: DataClient['links'] = {
+    list: (landscapeId) => this.get(`/landscapes/${landscapeId}/links`),
+    create: (landscapeId, input) => this.post(`/landscapes/${landscapeId}/links`, input),
+    update: (id, input) => this.patch(`/links/${id}`, input),
+    delete: (id) => this.del(`/links/${id}`),
+  };
+
+  history: DataClient['history'] = {
+    list: (landscapeId, opts = {}) =>
+      this.get(
+        `/landscapes/${landscapeId}/history?${new URLSearchParams({
+          ...(opts.before ? { before: opts.before } : {}),
+          ...(opts.limit ? { limit: String(opts.limit) } : {}),
+        })}`,
+      ),
+    get: (id) => this.get(`/commits/${id}`),
+    finishAgentChange: (id, message) =>
+      this.post(`/landscapes/${id}/history/finish`, { message: message ?? '' }),
+    revert: (id) => this.post(`/commits/${id}/revert`, {}),
+    restore: (landscapeId, commitId) =>
+      this.post(`/landscapes/${landscapeId}/history/${commitId}/restore`, {}),
+  };
+
+  map = () => this.get<MapData>('/map');
+
+  access = () => this.get<AccessInfo>('/access/me');
+
+  admin: AdminClient = {
+    users: () => this.get('/admin/users'),
+    setRole: (key, role, name) =>
+      this.put(`/admin/users/${encodeURIComponent(key)}`, { role, ...(name ? { name } : {}) }),
+    removeUser: (key) => this.del(`/admin/users/${encodeURIComponent(key)}`),
+    sharing: () => this.get('/admin/sharing'),
+    setSharing: (landscapeId, rule) => this.put(`/admin/sharing/${landscapeId}`, rule),
+  };
+
+  federation: FederationClient = {
+    overview: () => this.get('/federation'),
+    invite: (label) => this.post('/federation/invites', { label }),
+    accept: (invite) => this.post('/federation/accept', { invite }),
+    check: (id) => this.post(`/federation/peers/${id}/check`, {}),
+    close: (id) => this.post(`/federation/peers/${id}/close`, {}),
+    remove: (id) => this.del(`/federation/peers/${id}`),
+    catalog: (id) => this.get(`/federation/peers/${id}/catalog`),
+  };
 }
 
 /** Is the API reachable? Used at startup to decide whether to offer demo mode. */
@@ -128,5 +217,46 @@ export async function apiReachable(timeoutMs = 4000): Promise<boolean> {
     return false;
   } finally {
     clearTimeout(t);
+  }
+}
+
+/** Live updates from the server: one EventSource per open landscape, presence via POST. */
+class SseTransport implements LiveTransport {
+  private source: EventSource | null = null;
+  constructor(
+    private readonly base: string,
+    private readonly clientId: string,
+  ) {}
+
+  connect(landscapeId: string, name: string, onEvent: (e: LiveEvent) => void) {
+    this.disconnect();
+    const q = new URLSearchParams({ landscapeId, clientId: this.clientId, name });
+    const source = new EventSource(`${this.base}/live?${q}`);
+    for (const type of ['hello', 'changes', 'presence'] as const) {
+      source.addEventListener(type, (m) => {
+        try {
+          onEvent(JSON.parse((m as MessageEvent<string>).data) as LiveEvent);
+        } catch {
+          /* ignore a malformed event */
+        }
+      });
+    }
+    // The browser reconnects by itself after network errors; each reconnect says "hello" again.
+    this.source = source;
+  }
+
+  presence(location: PresenceLocation) {
+    if (!this.source) return;
+    void fetch(`${this.base}/live/presence`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientId: this.clientId, ...location }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  disconnect() {
+    this.source?.close();
+    this.source = null;
   }
 }

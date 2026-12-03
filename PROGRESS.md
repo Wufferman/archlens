@@ -34,19 +34,30 @@
 - [x] README, DECISIONS, UPGRADING, docs for AI/MCP and white labeling, MIT licence
 - [x] Docker images for amd64 and arm64 published to GitHub Container Registry from `main`
       and release tags
+- [x] Phone layout and stale-tab recovery; real-time collaboration with presence
+- [x] Links between landscapes and a landscape map (UI, REST, MCP `get_landscape_map`, export v5)
+- [x] Connected instances: key exchange, discovery of each other's landscapes, close from
+      either side
 - [x] Pushed to GitHub (`claude/fervent-gauss-rs1fml`)
 
 ## Status (2026-12-03)
 
-- Unit tests: model 92, storage 62, core 53, mcp 5, web 19, server 28 (all passing; storage
+- Unit tests: model 93, storage 69, core 60, mcp 5, web 20, server 32 (all passing; storage
   and core tests also verified against real PostgreSQL, MySQL, MariaDB and MongoDB containers:
   storage 110, core 137).
-- E2E: 33 passed, 2 skipped across full-stack, demo and auth (OAuth round trip against a mock
+- E2E: smoke 35 passed in full-stack + demo (landscape map, links, instance connections, live
+  collaboration and phone layout included); auth suite as before. Earlier: 33 passed, 2 skipped across full-stack, demo and auth (OAuth round trip against a mock
   OpenID Connect provider). MCP-through-proxy is full-stack only; demo reset is demo only.
 - Docker: every compose profile (default SQLite, postgres, mysql, mariadb, mongodb) starts and
   reports its driver on `/api/health` through nginx on :8080, `/mcp` answers, BRAND_* env vars
   produce `branding.json`, and sign-in works through the proxy (password login, MCP token,
   stdio MCP, OAuth redirect URI derived with the right host, port and scheme).
+- Connected instances verified in Docker: two server + nginx pairs on one network
+  (`INSTANCE_NAME`, `PUBLIC_URL`), keys exchanged both ways → connected; each sees the other's
+  landscapes; a cross-instance link shows as incoming on the other side and in MCP
+  `get_landscape_map`; closing on one side closes the other; no secret in the logs. SSE
+  (`/api/live`) streams through nginx. This check found and fixed `PUBLIC_URL` being ignored
+  when sign-in is off, and the server image's deploy step not using the optional CA bundle.
 - Upgrade to infrastructure (0003) verified in Docker: the previous image on PostgreSQL, then
   the new image on the same volume: backup written, migration applied, all data kept. Fresh
   MongoDB and MySQL installs seed the demo infrastructure.
@@ -65,3 +76,23 @@
 - **2026-12-03:** Separate CI and CD systems per pipeline (migration 0004, verified upgrading
   MySQL in Docker).
 - **2026-12-03:** Publish multi-arch Docker images to GHCR from CI.
+- **2026-12-03:** Phone layout (no page wider than the screen, "⋯" action menu, bottom-sheet
+  panels) and stale-tab fixes (blocked browser-database upgrade, new-version banner, request
+  timeouts).
+- **2026-12-03:** Real-time collaboration: live changes over SSE (server) and BroadcastChannel
+  (demo tabs), presence avatars, shared selections and pointers.
+- **2026-12-03:** Links between landscapes, the landscape map, and connections between archlens
+  instances (keys exchanged both ways, discovery, close from either side); migration 0005,
+  export v5.
+- **2026-12-03:** Roles (Admin, Architect, Developer, Viewer) enforced by the server, MCP and the
+  UI; Users page; per-landscape sharing with connected instances and hidden objects (migration
+  0006, nothing shared by default).
+- **2026-12-03:** Instance connections with Ed25519 key pairs: one invitation pasted on the
+  other side, an automatic signed handshake, every call signed (replay-protected); key
+  fingerprints in the UI; v1 connections keep working. Verified in Docker: two server + nginx
+  pairs connect with one invitation, matching fingerprints, sharing, links, close; no token or
+  private key in logs or API answers.
+- **2026-12-03:** Git-style history: every change is a commit (author, message, before/after),
+  with diffs, revert and restore to any point, on all databases and in the demo (migration 0007).
+  AI agents over MCP: their edits are played back live step by step to everyone watching (badge,
+  highlights, zoom to fit) and one request becomes one commit (`finish_change`).

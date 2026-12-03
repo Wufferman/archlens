@@ -1,8 +1,9 @@
 import type { AuthUser } from './lib/auth';
 import { create } from 'zustand';
 import { applyChanges, removedRecords, type ChangeSet, type MutationResult } from '@archlens/core';
-import { isModelError, type LandscapeSnapshot } from '@archlens/model';
-import type { DataClient } from './data/client';
+import { can, isModelError, type LandscapeSnapshot, type Permission } from '@archlens/model';
+import type { AccessInfo, DataClient } from './data/client';
+import type { PresencePeer } from '@archlens/core';
 
 export type Selection =
   | { kind: 'object'; id: string }
@@ -41,6 +42,18 @@ interface State {
   supportNudge: boolean;
   /** Signed-in user when the server requires sign-in (null otherwise, and in the demo). */
   user: AuthUser | null;
+  /** What this person may do (from their role). */
+  access: AccessInfo | null;
+  /** The server has a newer build than this page (see lib/version). */
+  updateAvailable: boolean;
+  /** Other people (tabs) looking at the same landscape right now, this tab excluded. */
+  peers: PresencePeer[];
+  /** This tab as the others see it (name and colour), once connected. */
+  me: PresencePeer | null;
+  /** An AI agent's change is being played back here, step by step. */
+  agentEditing: { step: number; total: number } | null;
+  /** Objects and connections that just changed live (id → when), briefly highlighted. */
+  flash: Record<string, number>;
 }
 
 export const useStore = create<State>(() => ({
@@ -59,6 +72,12 @@ export const useStore = create<State>(() => ({
   theme: initialTheme(),
   supportNudge: false,
   user: null,
+  access: null,
+  updateAvailable: false,
+  peers: [],
+  me: null,
+  agentEditing: null,
+  flash: {},
 }));
 
 function initialTheme(): 'light' | 'dark' {
@@ -202,4 +221,20 @@ export function restorePayload(before: LandscapeSnapshot, changes: ChangeSet) {
     flows: [...(removed.flows ?? []), ...flowsBefore],
     pipelines: [...(removed.pipelines ?? []), ...pipelinesBefore],
   };
+}
+
+/** May the current person do this? (Everything until the role is known: the server decides.) */
+export function useCan(permission: Permission): boolean {
+  return useStore((s) => (s.access ? can(s.access.role, permission) : true));
+}
+
+/** Read the current person's role (at start, and when an admin may have changed it). */
+export async function refreshAccess() {
+  const c = useStore.getState().client;
+  if (!c) return;
+  try {
+    useStore.setState({ access: await c.access() });
+  } catch {
+    /* keep what we had; the server still enforces roles */
+  }
 }

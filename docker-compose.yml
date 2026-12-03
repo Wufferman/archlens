@@ -65,6 +65,9 @@ services:
       MCP_ENABLED: ${MCP_ENABLED:-true}
       MCP_TOKEN: ${MCP_TOKEN:-}
       BRAND_NAME: ${BRAND_NAME:-}
+      # Name shown to connected archlens instances. Their address for this one is PUBLIC_URL,
+      # set in auth.env (it is also the sign-in address); see docs/landscape-map.md.
+      INSTANCE_NAME: ${INSTANCE_NAME:-}
       # Candidates for DB_DRIVER=auto. LOCAL DEVELOPMENT DEFAULT CREDENTIALS ONLY.
       DB_AUTO_CANDIDATES: >-
         postgres=postgres://archlens:archlens@postgres:5432/archlens,

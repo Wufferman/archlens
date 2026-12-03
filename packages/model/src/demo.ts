@@ -1,5 +1,6 @@
 import { SnapshotBuilder } from './fixtures';
-import type { LandscapeSnapshot } from './schemas';
+import type { LandscapeLink, LandscapeSnapshot, ModelObject } from './schemas';
+import { nowIso, uuidv7 } from './ids';
 
 export const DEMO_LANDSCAPE_NAME = 'Webshop';
 
@@ -281,4 +282,86 @@ export function buildDemoLandscape(): LandscapeSnapshot {
   });
 
   return b.build();
+}
+
+export const DEMO_BACK_OFFICE_NAME = 'Back office';
+
+/** A second, smaller landscape the webshop talks to: shows links between landscapes. */
+export function buildDemoBackOffice(): LandscapeSnapshot {
+  const b = new SnapshotBuilder(
+    DEMO_BACK_OFFICE_NAME,
+    'Demo landscape: order fulfilment, stock and bookkeeping behind the webshop.',
+  );
+  const ctx = b.rootDiagram;
+  const warehouseStaff = b.object('actor', 'Warehouse Staff', {
+    description: 'Picks, packs and ships orders.',
+  });
+  const erp = b.object('system', 'ERP', {
+    description: 'Orders, stock and invoicing for the whole company.',
+    technologies: ['Odoo'],
+  });
+  const wms = b.object('system', 'Warehouse System', {
+    description: 'Tracks stock per shelf and prints shipping labels.',
+  });
+  const accounting = b.object('system', 'Accounting', {
+    description: 'Bookkeeping and VAT returns (software as a service).',
+    external: true,
+  });
+  b.object('app', 'Order Import', {
+    parent: erp,
+    description: 'Receives paid orders from sales channels.',
+    technologies: ['Python'],
+  });
+  b.connect(warehouseStaff, wms, 'Picks and ships orders', 'Handheld scanner');
+  b.connect(erp, wms, 'Sends orders to fulfil', 'REST');
+  b.connect(erp, accounting, 'Books invoices', 'REST');
+  b.place(ctx, warehouseStaff, 0, 0);
+  b.place(ctx, wms, 320, 0);
+  b.place(ctx, erp, 320, 220);
+  b.place(ctx, accounting, 640, 220);
+  return b.build();
+}
+
+function linkBetween(
+  from: LandscapeSnapshot,
+  fromObject: ModelObject | null,
+  to: LandscapeSnapshot,
+  toObject: ModelObject | null,
+  description: string,
+  technology: string,
+): LandscapeLink {
+  const now = nowIso();
+  const link: LandscapeLink = {
+    id: uuidv7(),
+    landscapeId: from.landscape.id,
+    fromObjectId: fromObject?.id ?? null,
+    peerId: null,
+    targetLandscapeId: to.landscape.id,
+    targetObjectId: toObject?.id ?? null,
+    targetLandscapeName: to.landscape.name,
+    targetObjectName: toObject?.name ?? '',
+    description,
+    technology,
+    createdAt: now,
+    updatedAt: now,
+  };
+  from.links.push(link);
+  return link;
+}
+
+/** Everything the demo starts with: the webshop and the back office, linked both ways. */
+export function buildDemoWorkspace(): LandscapeSnapshot[] {
+  const shop = buildDemoLandscape();
+  const office = buildDemoBackOffice();
+  const find = (s: LandscapeSnapshot, name: string) => s.objects.find((o) => o.name === name)!;
+  linkBetween(shop, find(shop, 'API'), office, find(office, 'ERP'), 'Sends paid orders', 'REST');
+  linkBetween(
+    office,
+    find(office, 'Warehouse System'),
+    shop,
+    find(shop, 'Webshop'),
+    'Updates stock levels',
+    'Webhook',
+  );
+  return [shop, office];
 }

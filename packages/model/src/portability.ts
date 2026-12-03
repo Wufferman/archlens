@@ -25,6 +25,7 @@ export function toExportDocument(snapshot: LandscapeSnapshot): ExportDocument {
     pipelines: snapshot.pipelines,
     deployments: snapshot.deployments,
     hosts: snapshot.hosts,
+    links: snapshot.links,
   };
 }
 
@@ -56,6 +57,8 @@ export const EXPORT_UPGRADERS: Record<
       ? doc.pipelines.map((p: Record<string, unknown>) => ({ deployProvider: '', ...p }))
       : doc.pipelines,
   }),
+  // v4 → v5 (archlens 0.5): links to other landscapes.
+  4: (doc) => ({ ...doc, version: 5, links: doc.links ?? [] }),
 };
 
 /** Bring an older export document up to the current format version. */
@@ -122,6 +125,7 @@ export function integrityProblems(s: LandscapeSnapshot): string[] {
     ...s.pipelines,
     ...s.deployments,
     ...s.hosts,
+    ...s.links,
     ...s.pipelines.flatMap((p) => p.stages),
   ];
   for (const r of all) {
@@ -198,6 +202,9 @@ export function integrityProblems(s: LandscapeSnapshot): string[] {
       seenUp.add(p.id);
     }
   }
+  for (const l of s.links)
+    if (l.fromObjectId && !objects.has(l.fromObjectId))
+      problems.push(`landscape link ${l.id}: object ${l.fromObjectId} missing`);
   return problems;
 }
 
@@ -291,6 +298,13 @@ export function remapSnapshot(
       parentId: ref(h.parentId),
       environmentId: ref(h.environmentId),
       objectIds: h.objectIds.map(id),
+    })),
+    // Targets live in other landscapes (or on other instances): their ids stay as they are.
+    links: s.links.map((l) => ({
+      ...l,
+      id: id(l.id),
+      landscapeId,
+      fromObjectId: ref(l.fromObjectId),
     })),
   };
 }

@@ -34,7 +34,6 @@ import {
   UpdateLandscapeInputSchema,
   UpdateObjectInputSchema,
   uuidv7,
-  buildDemoLandscape,
   computeDeliveryView,
   CreateDeploymentInputSchema,
   CreateEnvironmentInputSchema,
@@ -79,8 +78,28 @@ import {
   type Landscape,
   type LandscapeSnapshot,
   type ModelObject,
+  buildDemoWorkspace,
+  catalogOf,
+  CreateLandscapeLinkInputSchema,
+  LandscapeLinkSchema,
+  UpdateLandscapeLinkInputSchema,
+  type CatalogLandscape,
+  type LandscapeLink,
 } from '@archlens/model';
 import type { EntityMap, EntityName, Repository, RepositoryTx } from '@archlens/storage';
+import {
+  AGENT_AUTHOR,
+  AGENT_IDLE_MS,
+  describeChanges,
+  HISTORY_ENTITIES,
+  isLayoutOnly,
+  MAX_COMMIT_ENTRIES,
+  shortCommitId,
+  type Author,
+  type Commit,
+  type CommitEntry,
+  type HistoryEntity,
+} from '@archlens/model';
 import { z, type ZodType, type ZodTypeDef } from 'zod';
 import { emptyChanges, type ChangeSet, type MutationResult } from './changes';
 
@@ -112,16 +131,27 @@ const RestoreRecordsSchema = z
     pipelines: z.array(PipelineSchema),
     deployments: z.array(DeploymentSchema),
     hosts: z.array(HostSchema),
+    links: z.array(LandscapeLinkSchema),
   })
   .partial();
 
 /** Collects writes during a mutation so they can be returned as a ChangeSet. */
+type Rec = { id: string } & Record<string, unknown>;
+const HISTORY_SET = new Set<string>(HISTORY_ENTITIES);
+
 class Ctx {
   readonly changes: ChangeSet = emptyChanges();
+  /** How each record looked before this mutation (null: it did not exist), for the history. */
+  readonly before = new Map<string, { entity: HistoryEntity; id: string; before: Rec | null }>();
+  /** Commit message to use instead of one written from the changes. */
+  message?: string;
+  /** Landscapes this mutation touched (who must hear about it, see ServiceOptions.onChange). */
+  readonly landscapeIds = new Set<string>();
   private cached?: LandscapeSnapshot;
   constructor(readonly tx: RepositoryTx) {}
 
   async snapshot(landscapeId: string): Promise<LandscapeSnapshot> {
+    this.landscapeIds.add(landscapeId);
     if (!this.cached) this.cached = await loadSnapshot(this.tx, landscapeId);
     return this.cached;
   }
@@ -134,19 +164,33 @@ class Ctx {
   private record<K extends EntityName>(name: K, rows: EntityMap[K][]) {
     const list = (this.changes.upsert[name] ??= []) as EntityMap[K][];
     for (const r of rows) {
+      const owner =
+        (r as { landscapeId?: string }).landscapeId ?? (name === 'landscapes' ? r.id : '');
+      if (owner) this.landscapeIds.add(owner);
       const i = list.findIndex((x) => x.id === r.id);
       if (i >= 0) list[i] = r;
       else list.push(r);
     }
   }
 
+  private remember(name: EntityName, id: string, before: Rec | null) {
+    if (!HISTORY_SET.has(name)) return;
+    const key = `${name}:${id}`;
+    if (!this.before.has(key)) this.before.set(key, { entity: name as HistoryEntity, id, before });
+  }
+
   async insert<K extends EntityName>(name: K, rows: EntityMap[K][]) {
     if (!rows.length) return;
+    for (const r of rows) this.remember(name, r.id, null);
     await (this.tx[name] as unknown as { insert(r: EntityMap[K][]): Promise<void> }).insert(rows);
     this.record(name, rows);
   }
 
   async update<K extends EntityName>(name: K, row: EntityMap[K]) {
+    if (HISTORY_SET.has(name) && !this.before.has(`${name}:${row.id}`)) {
+      const prev = await this.tx[name].get(row.id);
+      if (prev) this.remember(name, row.id, prev as unknown as Rec);
+    }
     const ok = await (
       this.tx[name] as unknown as { update(r: EntityMap[K]): Promise<boolean> }
     ).update(row);
@@ -156,12 +200,18 @@ class Ctx {
 
   async remove(name: EntityName, ids: string[]) {
     if (!ids.length) return;
+    if (HISTORY_SET.has(name)) {
+      const unseen = ids.filter((id) => !this.before.has(`${name}:${id}`));
+      for (const r of await this.tx[name].getMany(unseen)) this.remember(name, r.id, r as Rec);
+    }
     await this.tx[name].delete(ids);
     (this.changes.remove[name] ??= []).push(...ids);
+    if (name === 'landscapes') for (const id of ids) this.landscapeIds.add(id);
   }
 
   /** Apply a deletion plan in reference order (safe to re-run if interrupted). */
   async applyPlan(plan: DeletionPlan) {
+    await this.remove('landscapeLinks', plan.linkIds);
     await this.remove('deployments', plan.deploymentIds);
     for (const h of plan.hostUpdates) await this.update('hosts', { ...h, updatedAt: nowIso() });
     // Nested hosts first, so a parent is never removed while a child still points at it.
@@ -196,6 +246,7 @@ export async function loadSnapshot(
     pipelines,
     deployments,
     hosts,
+    links,
   ] = await Promise.all([
     tx.objects.list(landscapeId),
     tx.connections.list(landscapeId),
@@ -207,6 +258,7 @@ export async function loadSnapshot(
     tx.pipelines.list(landscapeId),
     tx.deployments.list(landscapeId),
     tx.hosts.list(landscapeId),
+    tx.landscapeLinks.list(landscapeId),
   ]);
   return {
     landscape,
@@ -220,6 +272,7 @@ export async function loadSnapshot(
     pipelines,
     deployments,
     hosts,
+    links,
   };
 }
 
@@ -253,6 +306,7 @@ async function insertSnapshot(ctx: Ctx, s: LandscapeSnapshot) {
   await ctx.insert('pipelines', s.pipelines);
   await ctx.insert('deployments', s.deployments);
   await ctx.insert('hosts', hostsParentFirst(s.hosts));
+  await ctx.insert('landscapeLinks', s.links);
 }
 
 function newChildDiagram(o: ModelObject): Diagram | null {
@@ -526,8 +580,48 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
   }
 }
 
+/** A committed mutation, for live updates (other people looking at the same landscape). */
+export interface ChangeEvent {
+  /** Landscapes the change belongs to. Empty means "unknown": tell everyone. */
+  landscapeIds: string[];
+  changes: ChangeSet;
+}
+
 export interface ServiceOptions {
   log?: (msg: string) => void;
+  /** Called after every committed mutation that changed something. Must not throw. */
+  onChange?: (event: ChangeEvent) => void;
+  /** Who is making the current change (recorded in the history). */
+  author?: () => Author | undefined;
+}
+
+/** Folding consecutive moves on diagrams by the same person into one commit. */
+const FOLD_MOVES_MS = 5 * 60 * 1000;
+
+const sameRecord = (a: Rec | null | undefined, b: Rec | null | undefined) => {
+  if (!a || !b) return !a && !b;
+  const strip = (r: Rec) => {
+    const { updatedAt: _u, ...rest } = r;
+    return JSON.stringify(rest, Object.keys(rest).sort());
+  };
+  return strip(a) === strip(b);
+};
+
+/** A commit as listed (without its changes, which can be big). */
+export type CommitSummary = Omit<Commit, 'changes'> & {
+  shortId: string;
+  changeCount: number;
+};
+export const summarizeCommit = (c: Commit): CommitSummary => {
+  const { changes, ...rest } = c;
+  return { ...rest, shortId: shortCommitId(c.id), changeCount: changes.length };
+};
+
+function isEmptyChangeSet(c: ChangeSet): boolean {
+  return (
+    !Object.values(c.upsert).some((r) => r?.length) &&
+    !Object.values(c.remove).some((r) => r?.length)
+  );
 }
 
 /**
@@ -536,11 +630,121 @@ export interface ServiceOptions {
  */
 export function createServices(repo: Repository, options: ServiceOptions = {}) {
   async function mutate<T>(fn: (ctx: Ctx) => Promise<T>): Promise<MutationResult<T>> {
-    return repo.transaction(async (tx) => {
-      const ctx = new Ctx(tx);
+    let ctx: Ctx | undefined;
+    const result = await repo.transaction(async (tx) => {
+      ctx = new Ctx(tx);
       const data = await fn(ctx);
+      await recordHistory(ctx);
       return { data, changes: ctx.changes };
     });
+    // After commit only: a rolled-back transaction must never reach other people's screens.
+    if (options.onChange && ctx && !isEmptyChangeSet(result.changes)) {
+      try {
+        options.onChange({ landscapeIds: [...ctx.landscapeIds], changes: result.changes });
+      } catch (e) {
+        options.log?.(`live update listener failed: ${(e as Error).message}`);
+      }
+    }
+    return result;
+  }
+
+  /** Turn what a mutation changed into one commit per landscape (inside its transaction). */
+  async function recordHistory(ctx: Ctx) {
+    if (!ctx.before.size) return;
+    const removed = new Set<string>();
+    for (const [name, ids] of Object.entries(ctx.changes.remove))
+      for (const id of ids ?? []) removed.add(`${name}:${id}`);
+    const latest = new Map<string, Rec>();
+    for (const [name, rows] of Object.entries(ctx.changes.upsert))
+      for (const r of (rows ?? []) as Rec[]) latest.set(`${name}:${r.id}`, r);
+
+    const byLandscape = new Map<string, CommitEntry[]>();
+    const deletedLandscapes = new Set<string>();
+    for (const [key, b] of ctx.before) {
+      const after = removed.has(key) ? null : (latest.get(key) ?? null);
+      if (sameRecord(b.before, after)) continue;
+      const rec = (after ?? b.before)!;
+      const owner = b.entity === 'landscapes' ? b.id : String(rec.landscapeId ?? '');
+      if (!owner) continue;
+      if (b.entity === 'landscapes' && !after) deletedLandscapes.add(owner);
+      const list = byLandscape.get(owner) ?? [];
+      list.push({ entity: b.entity, id: b.id, before: b.before, after });
+      byLandscape.set(owner, list);
+    }
+    const author = options.author?.() ?? { key: '', name: '' };
+    const now = nowIso();
+    for (const [landscapeId, changes] of byLandscape) {
+      if (deletedLandscapes.has(landscapeId)) continue; // its history went with it
+      const [head] = await ctx.tx.commits.page(landscapeId, 1);
+      const created = changes.find((e) => e.entity === 'landscapes' && !e.before);
+      const isAgent = author.key === AGENT_AUTHOR.key;
+      // An AI agent works in many small calls: they all join one commit until it says it is
+      // done (finish_change), someone else changes the landscape, or it goes quiet.
+      if (
+        isAgent &&
+        !created &&
+        head &&
+        !head.sealed &&
+        !head.truncated &&
+        head.authorKey === AGENT_AUTHOR.key &&
+        Date.now() - Date.parse(head.createdAt) < AGENT_IDLE_MS
+      ) {
+        const merged = new Map(head.changes.map((e) => [`${e.entity}:${e.id}`, e]));
+        for (const e of changes) {
+          const prev = merged.get(`${e.entity}:${e.id}`);
+          merged.set(`${e.entity}:${e.id}`, prev ? { ...e, before: prev.before } : e);
+        }
+        const all = [...merged.values()].filter((e) => !sameRecord(e.before, e.after));
+        const truncated = all.length > MAX_COMMIT_ENTRIES;
+        await ctx.tx.commits.update({
+          ...head,
+          changes: truncated ? [] : all,
+          truncated,
+          message: (ctx.message ?? describeChanges(all)).slice(0, 500),
+          createdAt: now,
+        });
+        continue;
+      }
+      // A drag fires many small saves: fold them into the previous move by the same person.
+      if (
+        !ctx.message &&
+        head &&
+        !head.truncated &&
+        isLayoutOnly(changes) &&
+        isLayoutOnly(head.changes) &&
+        head.authorKey === author.key &&
+        head.authorName === author.name &&
+        Date.now() - Date.parse(head.createdAt) < FOLD_MOVES_MS
+      ) {
+        const merged = new Map(head.changes.map((e) => [`${e.entity}:${e.id}`, e]));
+        for (const e of changes) {
+          const prev = merged.get(`${e.entity}:${e.id}`);
+          merged.set(`${e.entity}:${e.id}`, prev ? { ...e, before: prev.before } : e);
+        }
+        const all = [...merged.values()].filter((e) => !sameRecord(e.before, e.after));
+        await ctx.tx.commits.update({ ...head, changes: all, message: describeChanges(all) });
+        continue;
+      }
+      const truncated = changes.length > MAX_COMMIT_ENTRIES;
+      const message =
+        ctx.message ??
+        (created ? `Create landscape “${String(created.after!.name)}”` : describeChanges(changes));
+      await ctx.tx.commits.insert([
+        {
+          id: uuidv7(),
+          landscapeId,
+          parentId: head?.id ?? null,
+          authorKey: author.key.slice(0, 320),
+          authorName: author.name.slice(0, 200),
+          message: message.slice(0, 500),
+          changes: truncated ? [] : changes,
+          truncated,
+          // An agent's commit stays open for its next edits.
+          sealed: !isAgent,
+          createdAt: now,
+        },
+      ]);
+    }
   }
 
   async function landscapeOf<K extends Exclude<EntityName, 'landscapes'>>(
@@ -607,6 +811,8 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         const l = await ctx.tx.landscapes.get(id);
         if (!l) throw notFound('Landscape', id);
         const order = [
+          'commits',
+          'landscapeLinks',
           'hosts',
           'deployments',
           'pipelines',
@@ -637,6 +843,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       mutate(async (ctx) => {
         const parsed = parseExportDocument(doc);
         const s = remapSnapshot(parsed, { name: opts.name });
+        ctx.message = `Import landscape “${s.landscape.name}”`;
         await insertSnapshot(ctx, s);
         return s.landscape;
       }),
@@ -675,6 +882,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
           ],
           deployments: [...s.deployments, ...(r.deployments ?? [])],
           hosts: [...s.hosts.map((h) => updatedHosts.find((u) => u.id === h.id) ?? h), ...newHosts],
+          links: [...s.links, ...(r.links ?? [])],
         };
         const problems = integrityProblems(merged);
         if (problems.length) {
@@ -693,6 +901,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         await ctx.insert('deployments', r.deployments ?? []);
         await ctx.insert('hosts', hostsParentFirst(newHosts));
         for (const h of updatedHosts) await ctx.update('hosts', h);
+        await ctx.insert('landscapeLinks', r.links ?? []);
         return { restored: all.length };
       }),
 
@@ -711,11 +920,12 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       }),
 
     /** Create the demo landscape (used for first start and demo mode). */
+    /** Seeds the demo: the webshop and the back office it is linked to. Returns the webshop. */
     seedDemo: () =>
       mutate(async (ctx) => {
-        const s = buildDemoLandscape();
-        await insertSnapshot(ctx, s);
-        return s.landscape;
+        const [shop, ...others] = buildDemoWorkspace();
+        for (const s of [shop!, ...others]) await insertSnapshot(ctx, s);
+        return shop!.landscape;
       }),
 
     /** Seed the demo landscape only when there are no landscapes yet. */
@@ -1314,7 +1524,308 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       computeDeliveryView(await landscapes.snapshot(landscapeId)),
   };
 
+  // --- links between landscapes ---------------------------------------------------------
+
+  /** Objects a link may start from or point at: the parts other landscapes can see. */
+  const LINKABLE = new Set(['system', 'app', 'store']);
+
+  const links = {
+    list: (landscapeId: string) => repo.landscapeLinks.list(landscapeId),
+
+    create: (landscapeId: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(CreateLandscapeLinkInputSchema, input);
+        const s = await ctx.snapshot(landscapeId);
+        if (v.id && s.links.some((l) => l.id === v.id))
+          throw new ModelError('CONFLICT', `Link ${v.id} already exists`);
+        checkLinkSource(s, v.fromObjectId ?? null);
+        const peerId = v.peerId ?? null;
+        let targetLandscapeName = v.targetLandscapeName ?? '';
+        let targetObjectName = v.targetObjectName ?? '';
+        if (!peerId) {
+          // A landscape on this instance: it must exist, and so must the object.
+          if (v.targetLandscapeId === landscapeId)
+            throw new ModelError('VALIDATION', 'A link must point at another landscape');
+          const target = await ctx.tx.landscapes.get(v.targetLandscapeId);
+          if (!target) throw notFound('Landscape', v.targetLandscapeId);
+          targetLandscapeName = target.name;
+          targetObjectName = '';
+          if (v.targetObjectId) {
+            const o = await ctx.tx.objects.get(v.targetObjectId);
+            if (!o || o.landscapeId !== target.id)
+              throw new ModelError(
+                'VALIDATION',
+                `${target.name} has no object ${v.targetObjectId}`,
+              );
+            if (!LINKABLE.has(o.type))
+              throw new ModelError('VALIDATION', 'Links point at systems, apps or stores');
+            targetObjectName = o.name;
+          }
+        } else {
+          // A landscape on a connected instance: remember the names it showed us.
+          const peer = await ctx.tx.peers.get(peerId);
+          if (!peer) throw notFound('Connected instance', peerId);
+          if (!targetLandscapeName)
+            throw new ModelError('VALIDATION', 'The remote landscape name is required');
+        }
+        const now = nowIso();
+        const link: LandscapeLink = {
+          id: v.id ?? uuidv7(),
+          landscapeId,
+          fromObjectId: v.fromObjectId ?? null,
+          peerId,
+          targetLandscapeId: v.targetLandscapeId,
+          targetObjectId: v.targetObjectId ?? null,
+          targetLandscapeName,
+          targetObjectName,
+          description: v.description ?? '',
+          technology: v.technology ?? '',
+          createdAt: now,
+          updatedAt: now,
+        };
+        await ctx.insert('landscapeLinks', [link]);
+        return link;
+      }),
+
+    update: (id: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(UpdateLandscapeLinkInputSchema, input);
+        const current = await landscapeOf(ctx.tx, 'landscapeLinks', id, 'Link');
+        if (v.fromObjectId !== undefined)
+          checkLinkSource(await ctx.snapshot(current.landscapeId), v.fromObjectId);
+        const next: LandscapeLink = { ...current, ...v, updatedAt: nowIso() };
+        await ctx.update('landscapeLinks', next);
+        return next;
+      }),
+
+    delete: (id: string) =>
+      mutate(async (ctx) => {
+        const current = await landscapeOf(ctx.tx, 'landscapeLinks', id, 'Link');
+        await ctx.snapshot(current.landscapeId); // so live updates reach that landscape
+        await ctx.remove('landscapeLinks', [id]);
+        return current;
+      }),
+  };
+
+  function checkLinkSource(s: LandscapeSnapshot, fromObjectId: string | null) {
+    if (!fromObjectId) return;
+    const o = s.objects.find((x) => x.id === fromObjectId);
+    if (!o) throw new ModelError('VALIDATION', `This landscape has no object ${fromObjectId}`);
+    if (!LINKABLE.has(o.type))
+      throw new ModelError('VALIDATION', 'Links start from systems, apps or stores');
+  }
+
+  /** Every landscape on this instance (what it shares) and every link between landscapes. */
+  async function workspace(): Promise<{ landscapes: CatalogLandscape[]; links: LandscapeLink[] }> {
+    const all = await landscapes.list();
+    const snapshots = await Promise.all(
+      all.map((l) => repo.transaction((tx) => loadSnapshot(tx, l.id))),
+    );
+    return {
+      landscapes: snapshots.map(catalogOf),
+      links: snapshots.flatMap((s) => s.links),
+    };
+  }
+
+  /** Write a set of target records (null: absent) into a landscape, checking integrity. */
+  async function applyTargets(ctx: Ctx, landscapeId: string, targets: Map<string, Rec | null>) {
+    const s = await ctx.snapshot(landscapeId);
+    const KEYS: Record<Exclude<HistoryEntity, 'landscapes'>, keyof LandscapeSnapshot> = {
+      objects: 'objects',
+      connections: 'connections',
+      diagrams: 'diagrams',
+      diagramObjects: 'diagramObjects',
+      diagramConnections: 'diagramConnections',
+      flows: 'flows',
+      environments: 'environments',
+      pipelines: 'pipelines',
+      deployments: 'deployments',
+      hosts: 'hosts',
+      landscapeLinks: 'links',
+    };
+    const next = { ...s } as unknown as Record<string, unknown>;
+    const writes: {
+      entity: HistoryEntity;
+      id: string;
+      current: Rec | undefined;
+      target: Rec | null;
+    }[] = [];
+    for (const [key, target] of targets) {
+      const i = key.indexOf(':');
+      const entity = key.slice(0, i) as HistoryEntity;
+      const id = key.slice(i + 1);
+      if (entity === 'landscapes') {
+        if (target && !sameRecord(target, s.landscape as unknown as Rec)) {
+          next.landscape = target;
+          writes.push({ entity, id, current: s.landscape as unknown as Rec, target });
+        }
+        continue;
+      }
+      const k = KEYS[entity];
+      const list = next[k] as Rec[];
+      const current = list.find((r) => r.id === id);
+      if (sameRecord(current ?? null, target)) continue;
+      next[k] = target
+        ? current
+          ? list.map((r) => (r.id === id ? target : r))
+          : [...list, target]
+        : list.filter((r) => r.id !== id);
+      writes.push({ entity, id, current, target });
+    }
+    if (!writes.length)
+      throw new ModelError('CONFLICT', 'Nothing to change: it already looks like that');
+    const problems = integrityProblems(next as unknown as LandscapeSnapshot);
+    if (problems.length)
+      throw new ModelError('CONFLICT', `Cannot do that: ${problems.slice(0, 3).join('; ')}`);
+    const now = nowIso();
+    const stamp = (r: Rec) => ('updatedAt' in r ? { ...r, updatedAt: now } : r);
+    const INSERT_ORDER: HistoryEntity[] = [
+      'landscapes',
+      'objects',
+      'diagrams',
+      'connections',
+      'diagramObjects',
+      'diagramConnections',
+      'flows',
+      'environments',
+      'pipelines',
+      'hosts',
+      'deployments',
+      'landscapeLinks',
+    ];
+    // Parents before children (objects and hosts nest).
+    const depthIn = (list: Rec[]) => {
+      const parent = new Map(list.map((r) => [r.id, r.parentId as string | null]));
+      return (id: string) => {
+        let d = 0;
+        for (let p = parent.get(id); p && d < 100; p = parent.get(p)) d++;
+        return d;
+      };
+    };
+    const objDepth = depthIn(next.objects as Rec[]);
+    const hostDepth = depthIn(next.hosts as Rec[]);
+    const depth = (w: (typeof writes)[number]) =>
+      w.entity === 'objects' ? objDepth(w.id) : w.entity === 'hosts' ? hostDepth(w.id) : 0;
+    const rank = (w: (typeof writes)[number]) => INSERT_ORDER.indexOf(w.entity) * 1000 + depth(w);
+    const removals = writes.filter((w) => !w.target).sort((a, b) => rank(b) - rank(a));
+    const upserts = writes.filter((w) => w.target).sort((a, b) => rank(a) - rank(b));
+    for (const w of removals) await ctx.remove(w.entity, [w.id]);
+    for (const w of upserts) {
+      const row = stamp(w.target!) as never;
+      if (w.current) await ctx.update(w.entity, row);
+      else await ctx.insert(w.entity, [row]);
+    }
+    ctx.invalidate();
+    return writes.length;
+  }
+
+  /** Commits of a landscape, newest first, back to (and including) `untilId`. */
+  async function commitsSince(tx: RepositoryTx, landscapeId: string, untilId: string) {
+    const out: Commit[] = [];
+    let before: string | undefined;
+    for (;;) {
+      const page = await tx.commits.page(landscapeId, 200, before);
+      if (!page.length) throw new ModelError('NOT_FOUND', 'That commit is not in this history');
+      for (const c of page) {
+        out.push(c);
+        if (c.id === untilId) return out;
+      }
+      before = page[page.length - 1]!.id;
+    }
+  }
+
+  const history = {
+    /** Newest first; `before` continues from a commit id. */
+    async list(landscapeId: string, opts: { limit?: number; before?: string } = {}) {
+      await landscapes.get(landscapeId);
+      const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+      const page = await repo.commits.page(landscapeId, limit + 1, opts.before);
+      return {
+        commits: page.slice(0, limit).map(summarizeCommit),
+        more: page.length > limit,
+      };
+    },
+
+    async get(commitId: string): Promise<Commit & { shortId: string }> {
+      const c = await repo.commits.get(commitId);
+      if (!c) throw notFound('Commit', commitId);
+      return { ...c, shortId: shortCommitId(c.id) };
+    },
+
+    /**
+     * An AI agent finished a task: close its open commit (later edits start a new one), and
+     * optionally describe it in its own words.
+     */
+    async finishAgentChange(landscapeId: string, message?: string) {
+      return repo.transaction(async (tx) => {
+        const [head] = await tx.commits.page(landscapeId, 1);
+        if (!head || head.sealed || head.authorKey !== AGENT_AUTHOR.key) return null;
+        const sealed: Commit = {
+          ...head,
+          sealed: true,
+          message: message?.trim() ? message.trim().slice(0, 500) : head.message,
+        };
+        await tx.commits.update(sealed);
+        return summarizeCommit(sealed);
+      });
+    },
+
+    /** Undo one commit, if nothing later changed the same records. Makes a new commit. */
+    revert: (commitId: string) =>
+      mutate(async (ctx) => {
+        const c = await ctx.tx.commits.get(commitId);
+        if (!c) throw notFound('Commit', commitId);
+        if (c.truncated)
+          throw new ModelError('CONFLICT', 'This change was too big to keep in the history');
+        if (c.changes.some((e) => e.entity === 'landscapes' && !e.before))
+          throw new ModelError('CONFLICT', 'The landscape was created here: delete it instead');
+        const s = await ctx.snapshot(c.landscapeId);
+        const current = (e: CommitEntry): Rec | null => {
+          if (e.entity === 'landscapes') return s.landscape as unknown as Rec;
+          const key = e.entity === 'landscapeLinks' ? 'links' : e.entity;
+          return (
+            ((s as unknown as Record<string, Rec[]>)[key] ?? []).find((r) => r.id === e.id) ?? null
+          );
+        };
+        const moved = c.changes.filter((e) => !sameRecord(current(e), e.after));
+        if (moved.length)
+          throw new ModelError(
+            'CONFLICT',
+            `Changed again since then (${moved
+              .slice(0, 3)
+              .map((e) => describeChanges([e]))
+              .join('; ')}). Revert the later commits first, or restore to a point.`,
+          );
+        ctx.message = `Revert “${c.message}”`.slice(0, 500);
+        const targets = new Map(c.changes.map((e) => [`${e.entity}:${e.id}`, e.before] as const));
+        return { changed: await applyTargets(ctx, c.landscapeId, targets), reverted: c.id };
+      }),
+
+    /** Make the landscape look like it did right after `commitId`. Makes a new commit. */
+    restore: (landscapeId: string, commitId: string) =>
+      mutate(async (ctx) => {
+        const chain = await commitsSince(ctx.tx, landscapeId, commitId);
+        const target = chain.pop()!;
+        if (!chain.length) throw new ModelError('CONFLICT', 'That is already the latest commit');
+        if (chain.some((c) => c.truncated))
+          throw new ModelError(
+            'CONFLICT',
+            'A later change was too big to keep: cannot go back past it',
+          );
+        // Newest first, so each record ends at its value before the oldest later change.
+        const targets = new Map<string, Rec | null>();
+        for (const c of chain)
+          for (const e of c.changes) {
+            if (e.entity === 'landscapes' && !e.before) continue;
+            targets.set(`${e.entity}:${e.id}`, e.before);
+          }
+        ctx.message = `Restore to ${shortCommitId(target.id)} “${target.message}”`.slice(0, 500);
+        return { changed: await applyTargets(ctx, landscapeId, targets), restoredTo: target.id };
+      }),
+  };
+
   return {
+    history,
     landscapes,
     objects,
     connections,
@@ -1327,6 +1838,8 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
     delivery,
     hosts,
     analysis,
+    links,
+    workspace,
   };
 }
 

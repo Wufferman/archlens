@@ -9,13 +9,13 @@ import { buildDemoLandscape, integrityProblems, type LandscapeSnapshot } from '@
 import { connectWithRetry, prepareDatabase, SchemaTooNewError, type Repository } from '../src/node';
 import { SQL_MIGRATIONS } from '../src/sql-migrations';
 import { MONGO_MIGRATIONS } from '../src/mongo';
-import { IndexedDbRepository, openBrowserRepository } from '../src/indexeddb';
+import { DatabaseBlockedError, IndexedDbRepository, openBrowserRepository } from '../src/indexeddb';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'archlens-upgrade-'));
 const kysely = (repo: Repository) => (repo as unknown as { db: Kysely<never> }).db;
 
-async function snapshotOf(repo: Repository): Promise<LandscapeSnapshot> {
-  const [landscape] = await repo.landscapes.list();
+async function snapshotOf(repo: Repository, index = 0): Promise<LandscapeSnapshot> {
+  const landscape = (await repo.landscapes.list())[index];
   const id = landscape!.id;
   return {
     landscape: landscape!,
@@ -29,6 +29,7 @@ async function snapshotOf(repo: Repository): Promise<LandscapeSnapshot> {
     pipelines: await repo.pipelines.list(id),
     deployments: await repo.deployments.list(id),
     hosts: await repo.hosts.list(id),
+    links: await repo.landscapeLinks.list(id),
   };
 }
 
@@ -70,10 +71,12 @@ describe('upgrading installed databases', () => {
         backupDir: join(dir, 'backups'),
       });
       expect((await repo.schemaStatus()).pending).toEqual([]);
-      const s = await snapshotOf(repo);
-      expect(integrityProblems(s)).toEqual([]);
-      expect(s.objects.length).toBe(before.model_objects!.length);
-      expect(s.flows.length).toBe(before.flows!.length);
+      // Golden files may hold several landscapes: every one must survive intact.
+      const count = (await repo.landscapes.list()).length;
+      const all = await Promise.all([...Array(count).keys()].map((i) => snapshotOf(repo, i)));
+      for (const s of all) expect(integrityProblems(s)).toEqual([]);
+      expect(all.flatMap((s) => s.objects).length).toBe(before.model_objects!.length);
+      expect(all.flatMap((s) => s.flows).length).toBe(before.flows!.length);
       if (result.applied.length)
         expect(result.backupFile && existsSync(result.backupFile)).toBe(true);
       await repo.close();
@@ -106,9 +109,9 @@ describe('upgrading installed databases', () => {
     expect(existsSync(copy)).toBe(true);
     await repo.close();
     repo = await openSqlite(copy);
-    expect((await repo.objects.list((await repo.landscapes.list())[0]!.id)).length).toBe(
-      backup.tables.model_objects.length,
-    );
+    let copied = 0;
+    for (const l of await repo.landscapes.list()) copied += (await repo.objects.list(l.id)).length;
+    expect(copied).toBe(backup.tables.model_objects.length);
     await repo.close();
   });
 
@@ -235,5 +238,30 @@ describe('upgrading installed databases', () => {
     db.close();
     await expect(IndexedDbRepository.open(name)).rejects.toBeInstanceOf(SchemaTooNewError);
     await expect(openBrowserRepository(name)).rejects.toBeInstanceOf(SchemaTooNewError);
+  });
+
+  it('an old tab that ignores the upgrade request gives a clear error instead of loading forever', async () => {
+    const name = `blocked-${Date.now()}`;
+    // An old version holds the database open and never closes it (a frozen background tab).
+    const old = await openDB(name, 1, {
+      upgrade: (d) => void d.createObjectStore('landscapes', { keyPath: 'id' }),
+    });
+    await expect(IndexedDbRepository.open(name, { blockedTimeoutMs: 50 })).rejects.toBeInstanceOf(
+      DatabaseBlockedError,
+    );
+    await expect(
+      openBrowserRepository(name, { blockedTimeoutMs: 50, openTimeoutMs: 100 }),
+    ).rejects.toBeInstanceOf(DatabaseBlockedError);
+    old.close();
+  });
+
+  it('a tab running the current version steps aside when a newer one upgrades', async () => {
+    const name = `versionchange-${Date.now()}`;
+    let told = 0;
+    const repo = await IndexedDbRepository.open(name, { onVersionChange: () => told++ });
+    const newer = await openDB(name, 999);
+    expect(told).toBe(1);
+    newer.close();
+    await repo.close();
   });
 });

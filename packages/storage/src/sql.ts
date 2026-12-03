@@ -16,9 +16,11 @@ import {
   type EntityMap,
   type EntityName,
   type LandscapeStore,
+  type GlobalStore,
   type Repository,
   type RepositoryTx,
   type ScopedStore,
+  type CommitStore,
   type SchemaStatus,
   SchemaTooNewError,
 } from './types';
@@ -88,6 +90,12 @@ function store<K extends EntityName>(db: Db, name: K) {
     async deleteByLandscape(landscapeId: string) {
       await db.deleteFrom(table).where('landscape_id', '=', landscapeId).execute();
     },
+    /** Newest first (ids are time-ordered UUIDv7). */
+    async page(landscapeId: string, limit: number, before?: string) {
+      let q = db.selectFrom(table).selectAll().where('landscape_id', '=', landscapeId);
+      if (before) q = q.where('id', '<', before);
+      return map(await q.orderBy('id', 'desc').limit(limit).execute());
+    },
   };
 }
 
@@ -106,6 +114,10 @@ function makeTx(db: Db): RepositoryTx {
     pipelines: store(db, 'pipelines') as ScopedStore<EntityMap['pipelines']>,
     deployments: store(db, 'deployments') as ScopedStore<EntityMap['deployments']>,
     hosts: store(db, 'hosts') as ScopedStore<EntityMap['hosts']>,
+    landscapeLinks: store(db, 'landscapeLinks') as ScopedStore<EntityMap['landscapeLinks']>,
+    peers: store(db, 'peers') as unknown as GlobalStore<EntityMap['peers']>,
+    settings: store(db, 'settings') as unknown as GlobalStore<EntityMap['settings']>,
+    commits: store(db, 'commits') as unknown as CommitStore,
   };
 }
 
@@ -123,6 +135,10 @@ export class SqlRepository implements Repository {
   readonly pipelines: RepositoryTx['pipelines'];
   readonly deployments: RepositoryTx['deployments'];
   readonly hosts: RepositoryTx['hosts'];
+  readonly landscapeLinks: RepositoryTx['landscapeLinks'];
+  readonly peers: RepositoryTx['peers'];
+  readonly settings: RepositoryTx['settings'];
+  readonly commits: RepositoryTx['commits'];
   readonly db: Kysely<any>;
 
   constructor(
@@ -142,6 +158,10 @@ export class SqlRepository implements Repository {
     this.pipelines = tx.pipelines;
     this.deployments = tx.deployments;
     this.hosts = tx.hosts;
+    this.landscapeLinks = tx.landscapeLinks;
+    this.peers = tx.peers;
+    this.settings = tx.settings;
+    this.commits = tx.commits;
   }
 
   private migrator(): Migrator {

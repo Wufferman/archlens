@@ -1,6 +1,22 @@
-import { createServices, type Services } from '@archlens/core';
-import { deleteIndexedDb, openBrowserRepository, type Repository } from '@archlens/storage/browser';
-import type { LocalDataClient } from './client';
+import {
+  createServices,
+  presenceColor,
+  type ChangeEvent,
+  type LiveEvent,
+  type PresenceLocation,
+  type PresencePeer,
+  type Services,
+} from '@archlens/core';
+import {
+  deleteIndexedDb,
+  MemoryRepository,
+  openBrowserRepository,
+  type Repository,
+} from '@archlens/storage/browser';
+import { OUTDATED_EVENT } from '../lib/events';
+import type { Permission } from '@archlens/model';
+import type { LiveTransport, LocalDataClient } from './client';
+import { CLIENT_ID, savedDisplayName } from '../lib/client-id';
 
 export const DEMO_DB_NAME = 'archlens-demo';
 
@@ -23,8 +39,50 @@ export class LocalClient implements LocalDataClient {
     private repo: Repository,
     private persistent: boolean,
     private svc: Services,
+    private readonly channelName: string,
   ) {
     this.bind();
+    // Tabs of the same browser share one database: keep every tab's in-memory copy in step.
+    if (persistent && typeof BroadcastChannel !== 'undefined') {
+      this.channel = new BroadcastChannel(channelName);
+      this.channel.onmessage = (m) => void this.receive(m.data as TabMessage);
+    }
+  }
+
+  private channel: BroadcastChannel | null = null;
+  private listeners = new Set<(m: TabMessage) => void>();
+
+  /** Another tab changed the data (or moved): apply it here, then tell the live layer. */
+  private async receive(m: TabMessage) {
+    if (m.type === 'changes') await this.repo.applyExternal?.(m.changes);
+    for (const l of this.listeners) l(m);
+  }
+
+  /** Our own committed change: tell the other tabs. */
+  private broadcast = (e: ChangeEvent) =>
+    this.post({
+      type: 'changes',
+      landscapeIds: e.landscapeIds,
+      changes: e.changes,
+      origin: CLIENT_ID,
+    });
+
+  private post(m: TabMessage) {
+    try {
+      this.channel?.postMessage(m);
+    } catch {
+      /* channel closed */
+    }
+  }
+
+  live(): LiveTransport {
+    return new TabTransport(
+      (m) => this.post(m),
+      (l) => {
+        this.listeners.add(l);
+        return () => this.listeners.delete(l);
+      },
+    );
   }
 
   landscapes!: LocalDataClient['landscapes'];
@@ -38,6 +96,22 @@ export class LocalClient implements LocalDataClient {
   deployments!: LocalDataClient['deployments'];
   delivery!: LocalDataClient['delivery'];
   hosts!: LocalDataClient['hosts'];
+  links!: LocalDataClient['links'];
+  history!: LocalDataClient['history'];
+
+  /** The demo has no sign-in: whoever uses this browser can do everything. */
+  async access() {
+    return {
+      role: 'admin' as const,
+      source: 'signin-off',
+      permissions: ['read', 'edit', 'manageLandscapes', 'admin'] as Permission[],
+      signInEnabled: false,
+    };
+  }
+
+  async map() {
+    return json({ local: await this.svc.workspace(), remotes: [] });
+  }
 
   private bind() {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -53,14 +127,33 @@ export class LocalClient implements LocalDataClient {
     this.deployments = wrap(this.svc.deployments);
     this.delivery = wrap(this.svc.delivery);
     this.hosts = wrap(this.svc.hosts);
+    this.links = wrap(this.svc.links);
+    this.history = wrap(this.svc.history);
   }
 
   static async open(name = DEMO_DB_NAME): Promise<LocalClient> {
-    const { repo, persistent } = await openBrowserRepository(name);
+    const { repo, persistent } = await openBrowserRepository(name, {
+      onVersionChange: () => globalThis.dispatchEvent?.(new Event(OUTDATED_EVENT)),
+    });
+    return LocalClient.start(repo, persistent, name);
+  }
+
+  /** A throw-away demo held in memory only (when the browser database cannot be opened). */
+  static async openInMemory(): Promise<LocalClient> {
+    return LocalClient.start(new MemoryRepository({ driver: 'memory' }), false, 'memory');
+  }
+
+  private static async start(
+    repo: Repository,
+    persistent: boolean,
+    name: string,
+  ): Promise<LocalClient> {
     await repo.migrate();
-    const svc = createServices(repo);
-    await svc.landscapes.seedDemoIfEmpty();
-    return new LocalClient(repo, persistent, svc);
+    const client = new LocalClient(repo, persistent, createServices(repo), `archlens-live:${name}`);
+    client.svc = createServices(repo, { onChange: client.broadcast, author: guestAuthor });
+    client.bind();
+    await client.svc.landscapes.seedDemoIfEmpty();
+    return client;
   }
 
   async info() {
@@ -75,8 +168,115 @@ export class LocalClient implements LocalDataClient {
     await repo.migrate();
     this.repo = repo;
     this.persistent = persistent;
-    this.svc = createServices(repo);
+    this.svc = createServices(repo, { onChange: this.broadcast, author: guestAuthor });
     await this.svc.landscapes.seedDemoIfEmpty();
     this.bind();
+  }
+}
+
+/** In the demo, changes are by whoever uses this browser (the name others see). */
+const guestAuthor = () => ({ key: '', name: savedDisplayName() });
+
+type TabMessage =
+  | { type: 'changes'; landscapeIds: string[]; changes: ChangeEvent['changes']; origin: string }
+  | { type: 'beat'; landscapeId: string; peer: PresencePeer }
+  | { type: 'who'; landscapeId: string }
+  | { type: 'bye'; clientId: string };
+
+const BEAT_MS = 4000;
+const GONE_MS = 12_000;
+
+/** Live collaboration between tabs of the same browser (the demo has no server). */
+class TabTransport implements LiveTransport {
+  private landscapeId = '';
+  private me: PresencePeer | null = null;
+  private others = new Map<string, { peer: PresencePeer; landscapeId: string; seen: number }>();
+  private onEvent: (e: LiveEvent) => void = () => {};
+  private unsubscribe: (() => void) | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly onHide = () => this.post({ type: 'bye', clientId: CLIENT_ID });
+
+  constructor(
+    private readonly post: (m: TabMessage) => void,
+    private readonly subscribe: (l: (m: TabMessage) => void) => () => void,
+  ) {}
+
+  connect(landscapeId: string, name: string, onEvent: (e: LiveEvent) => void) {
+    this.disconnect();
+    this.landscapeId = landscapeId;
+    this.onEvent = onEvent;
+    this.me = { clientId: CLIENT_ID, name, color: presenceColor(name), view: 'other' };
+    this.unsubscribe = this.subscribe((m) => this.receive(m));
+    this.timer = setInterval(() => {
+      this.beat();
+      this.prune();
+    }, BEAT_MS);
+    globalThis.addEventListener?.('pagehide', this.onHide);
+    onEvent({ type: 'hello', clientId: CLIENT_ID });
+    this.post({ type: 'who', landscapeId });
+    this.beat();
+    this.emitPresence();
+  }
+
+  presence(location: PresenceLocation) {
+    if (!this.me) return;
+    this.me = { ...this.me, ...location };
+    this.beat();
+    this.emitPresence();
+  }
+
+  disconnect() {
+    if (!this.me) return;
+    this.post({ type: 'bye', clientId: CLIENT_ID });
+    this.unsubscribe?.();
+    if (this.timer) clearInterval(this.timer);
+    globalThis.removeEventListener?.('pagehide', this.onHide);
+    this.me = null;
+    this.others.clear();
+  }
+
+  private beat() {
+    if (this.me) this.post({ type: 'beat', landscapeId: this.landscapeId, peer: this.me });
+  }
+
+  private receive(m: TabMessage) {
+    switch (m.type) {
+      case 'changes':
+        this.onEvent({
+          type: 'changes',
+          landscapeIds: m.landscapeIds,
+          changes: m.changes,
+          origin: m.origin,
+        });
+        return;
+      case 'who':
+        if (m.landscapeId === this.landscapeId) this.beat();
+        return;
+      case 'beat':
+        this.others.set(m.peer.clientId, {
+          peer: m.peer,
+          landscapeId: m.landscapeId,
+          seen: Date.now(),
+        });
+        this.emitPresence();
+        return;
+      case 'bye':
+        if (this.others.delete(m.clientId)) this.emitPresence();
+        return;
+    }
+  }
+
+  private prune() {
+    const before = this.others.size;
+    for (const [id, o] of this.others) if (Date.now() - o.seen > GONE_MS) this.others.delete(id);
+    if (this.others.size !== before) this.emitPresence();
+  }
+
+  private emitPresence() {
+    if (!this.me) return;
+    const here = [...this.others.values()]
+      .filter((o) => o.landscapeId === this.landscapeId)
+      .map((o) => o.peer);
+    this.onEvent({ type: 'presence', landscapeId: this.landscapeId, peers: [this.me, ...here] });
   }
 }

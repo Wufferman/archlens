@@ -4,9 +4,11 @@ import type {
   EntityName,
   EntityStore,
   LandscapeStore,
+  GlobalStore,
   Repository,
   RepositoryTx,
   ScopedStore,
+  CommitStore,
   SchemaStatus,
 } from './types';
 import { ENTITY_NAMES } from './types';
@@ -94,6 +96,7 @@ function makeTx(ov: Overlay): RepositoryTx {
   ): EntityStore<EntityMap[K]> & {
     list(landscapeId?: string): Promise<EntityMap[K][]>;
     deleteByLandscape(landscapeId: string): Promise<void>;
+    page(landscapeId: string, limit: number, before?: string): Promise<EntityMap[K][]>;
   } => ({
     async get(id) {
       const r = ov.get(n, id);
@@ -128,6 +131,14 @@ function makeTx(ov: Overlay): RepositoryTx {
     async deleteByLandscape(landscapeId) {
       for (const r of ov.all(n)) if (r.landscapeId === landscapeId) ov.delete(n, r.id);
     },
+    async page(landscapeId: string, limit: number, before?: string) {
+      return ov
+        .all(n)
+        .filter((r) => r.landscapeId === landscapeId && (!before || r.id < before))
+        .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+        .slice(0, limit)
+        .map((r) => clone(r) as EntityMap[K]);
+    },
   });
   return {
     landscapes: store('landscapes') as unknown as LandscapeStore,
@@ -141,6 +152,10 @@ function makeTx(ov: Overlay): RepositoryTx {
     pipelines: store('pipelines') as ScopedStore<EntityMap['pipelines']>,
     deployments: store('deployments') as ScopedStore<EntityMap['deployments']>,
     hosts: store('hosts') as ScopedStore<EntityMap['hosts']>,
+    landscapeLinks: store('landscapeLinks') as ScopedStore<EntityMap['landscapeLinks']>,
+    peers: store('peers') as unknown as GlobalStore<EntityMap['peers']>,
+    settings: store('settings') as unknown as GlobalStore<EntityMap['settings']>,
+    commits: store('commits') as unknown as CommitStore,
   };
 }
 
@@ -175,6 +190,10 @@ export class MemoryRepository implements Repository {
   pipelines: RepositoryTx['pipelines'];
   deployments: RepositoryTx['deployments'];
   hosts: RepositoryTx['hosts'];
+  landscapeLinks: RepositoryTx['landscapeLinks'];
+  peers: RepositoryTx['peers'];
+  settings: RepositoryTx['settings'];
+  commits: RepositoryTx['commits'];
 
   constructor(options: MemoryRepositoryOptions = {}) {
     this.driver = options.driver ?? 'memory';
@@ -209,6 +228,10 @@ export class MemoryRepository implements Repository {
       pipelines: wrap('pipelines'),
       deployments: wrap('deployments'),
       hosts: wrap('hosts'),
+      landscapeLinks: wrap('landscapeLinks'),
+      peers: wrap('peers'),
+      settings: wrap('settings'),
+      commits: wrap('commits'),
     };
     this.landscapes = this.direct.landscapes;
     this.objects = this.direct.objects;
@@ -221,6 +244,10 @@ export class MemoryRepository implements Repository {
     this.pipelines = this.direct.pipelines;
     this.deployments = this.direct.deployments;
     this.hosts = this.direct.hosts;
+    this.landscapeLinks = this.direct.landscapeLinks;
+    this.peers = this.direct.peers;
+    this.settings = this.direct.settings;
+    this.commits = this.direct.commits;
   }
 
   async migrate(): Promise<void> {}
@@ -234,6 +261,23 @@ export class MemoryRepository implements Repository {
   }
   async ping(): Promise<void> {}
   async close(): Promise<void> {}
+
+  /**
+   * Take in rows another writer already committed (another browser tab sharing the same
+   * IndexedDB database): update the in-memory state only, without persisting them again.
+   */
+  applyExternal(changes: {
+    upsert: Partial<Record<EntityName, { id: string }[]>>;
+    remove: Partial<Record<EntityName, string[]>>;
+  }): Promise<void> {
+    return this.mutex.run(async () => {
+      for (const n of ENTITY_NAMES) {
+        const table = this.tables[n] as Map<string, Row>;
+        for (const id of changes.remove[n] ?? []) table.delete(id);
+        for (const row of changes.upsert[n] ?? []) table.set(row.id, clone(row as Row));
+      }
+    });
+  }
 
   transaction<T>(fn: (tx: RepositoryTx) => Promise<T>): Promise<T> {
     return this.mutex.run(async () => {

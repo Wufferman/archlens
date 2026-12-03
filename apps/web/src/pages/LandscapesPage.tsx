@@ -2,9 +2,9 @@ import { branding } from '../lib/branding';
 import { REPO_URL } from '../components/DemoBanner';
 import { useEffect, useState } from 'react';
 import type { Landscape } from '@archlens/model';
-import { HeaderBar, Logo, ThemeToggle } from '../components/Header';
+import { HeaderBar, Logo, ThemeToggle, HeaderActions } from '../components/Header';
 import { Button, inputClass, Spinner } from '../components/ui';
-import { client, errorMessage, mutate, toast, useStore } from '../store';
+import { client, errorMessage, mutate, toast, useCan, useStore } from '../store';
 import { navigate } from '../lib/router';
 import { SupportLink } from '../components/Support';
 import { exportLandscapeJson, importLandscapeJson } from './landscapeIO';
@@ -12,6 +12,8 @@ import { exportLandscapeJson, importLandscapeJson } from './landscapeIO';
 export function LandscapesPage() {
   const [items, setItems] = useState<Landscape[] | null>(null);
   const [name, setName] = useState('');
+  const canManage = useCan('manageLandscapes');
+  const isAdmin = useCan('admin');
   const load = () =>
     client()
       .landscapes.list()
@@ -35,37 +37,54 @@ export function LandscapesPage() {
     <>
       <HeaderBar>
         <Logo />
-        <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" onClick={importLandscapeJson}>
-            Import JSON
+        <HeaderActions>
+          <Button variant="ghost" onClick={() => navigate('/map')} data-testid="open-map">
+            Landscape map
           </Button>
+          {client().federation && isAdmin && (
+            <Button variant="ghost" onClick={() => navigate('/connections')}>
+              Connections
+            </Button>
+          )}
+          {client().admin && isAdmin && useStore.getState().access?.signInEnabled && (
+            <Button variant="ghost" onClick={() => navigate('/users')}>
+              Users
+            </Button>
+          )}
+          {canManage && (
+            <Button variant="ghost" onClick={importLandscapeJson}>
+              Import JSON
+            </Button>
+          )}
           <ThemeToggle />
-        </div>
+        </HeaderActions>
       </HeaderBar>
-      <main className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto p-6">
+      <main className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto p-4 sm:p-6">
         <h1 className="text-xl font-semibold">Landscapes</h1>
         <p className="mt-1 text-sm text-slate-500">
           A landscape is one model of your software: systems, apps, stores, components and how they
           connect.
         </p>
-        <form
-          className="mt-5 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void create();
-          }}
-        >
-          <input
-            className={inputClass}
-            placeholder="New landscape name"
-            aria-label="New landscape name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <Button variant="primary" type="submit">
-            Create
-          </Button>
-        </form>
+        {canManage && (
+          <form
+            className="mt-5 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void create();
+            }}
+          >
+            <input
+              className={inputClass}
+              placeholder="New landscape name"
+              aria-label="New landscape name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <Button variant="primary" type="submit">
+              Create
+            </Button>
+          </form>
+        )}
         <ul className="mt-6 space-y-2">
           {items === null && (
             <li>
@@ -97,19 +116,22 @@ export function LandscapesPage() {
               <Button variant="ghost" onClick={() => exportLandscapeJson(l.id)}>
                 Export
               </Button>
-              <Button
-                variant="ghost"
-                className="text-red-600"
-                onClick={async () => {
-                  if (!window.confirm(`Delete landscape "${l.name}" and everything in it?`)) return;
-                  await mutate(() => client().landscapes.delete(l.id));
-                  if (useStore.getState().snapshot?.landscape.id === l.id)
-                    useStore.setState({ snapshot: null });
-                  void load();
-                }}
-              >
-                Delete
-              </Button>
+              {canManage && (
+                <Button
+                  variant="ghost"
+                  className="text-red-600"
+                  onClick={async () => {
+                    if (!window.confirm(`Delete landscape "${l.name}" and everything in it?`))
+                      return;
+                    await mutate(() => client().landscapes.delete(l.id));
+                    if (useStore.getState().snapshot?.landscape.id === l.id)
+                      useStore.setState({ snapshot: null });
+                    void load();
+                  }}
+                >
+                  Delete
+                </Button>
+              )}
             </li>
           ))}
         </ul>
