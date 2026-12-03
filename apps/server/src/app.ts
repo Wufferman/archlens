@@ -3,6 +3,8 @@ import { createServices, type Services } from '@archlens/core';
 import { computeDiagramView, isModelError, ModelError, type ModelErrorCode } from '@archlens/model';
 import type { Repository } from '@archlens/storage';
 import { registerMcpRoute } from './mcp';
+import { DISABLED_AUTH, type AuthConfig } from './auth/config';
+import { registerAuth } from './auth/routes';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -20,6 +22,10 @@ export interface AppOptions {
   version?: string;
   /** Serve the MCP endpoint at /mcp (default on). */
   mcp?: { enabled?: boolean; token?: string; name?: string };
+  /** Sign-in (off unless configured). */
+  auth?: AuthConfig;
+  /** fetch used for OAuth provider calls (tests inject a fake). */
+  fetch?: typeof fetch;
 }
 
 type Params = { id: string; connectionId?: string };
@@ -35,7 +41,11 @@ export function buildApp(
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: options.bodyLimit ?? 20 * 1024 * 1024,
+    // Behind the bundled nginx (or another proxy): trust X-Forwarded-Proto/Host for redirect URIs.
+    trustProxy: true,
   });
+  const auth = options.auth ?? DISABLED_AUTH;
+  registerAuth(app, auth, { fetch: options.fetch });
   const svc = createServices(repo, { log: (m) => app.log.info(m) });
 
   app.setErrorHandler((err, req, reply) => {
@@ -194,7 +204,8 @@ export function buildApp(
     app.delete<{ Params: Params }>(`/api/${kind}/:id`, (req) => service.delete(req.params.id));
   }
 
-  if (options.mcp?.enabled !== false) registerMcpRoute(app, svc, options.mcp ?? {});
+  if (options.mcp?.enabled !== false)
+    registerMcpRoute(app, svc, { ...options.mcp, requireToken: auth.enabled });
 
   return { app, services: svc };
 }

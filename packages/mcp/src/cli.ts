@@ -5,14 +5,18 @@
  *
  *   ARCHLENS_URL=http://localhost:8080 archlens-mcp
  *
- * Environment: ARCHLENS_URL (default http://localhost:8080), ARCHLENS_TOKEN (optional bearer token
- * for a proxy in front of archlens), ARCHLENS_NAME (server name shown to the client).
+ * Environment: ARCHLENS_URL (default http://localhost:8080), ARCHLENS_TOKEN or MCP_TOKEN (bearer
+ * token; required when sign-in is enabled, also works for a proxy in front of archlens),
+ * ARCHLENS_NAME (server name shown to the client).
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createArchlensMcpServer, createHttpBackend } from './index';
 
 const baseUrl = process.env.ARCHLENS_URL || 'http://localhost:8080';
-const backend = createHttpBackend({ baseUrl, token: process.env.ARCHLENS_TOKEN || undefined });
+const backend = createHttpBackend({
+  baseUrl,
+  token: process.env.ARCHLENS_TOKEN || process.env.MCP_TOKEN || undefined,
+});
 const server = createArchlensMcpServer(backend, { name: process.env.ARCHLENS_NAME || undefined });
 await server.connect(new StdioServerTransport());
 // stdout is the protocol channel: log to stderr only.

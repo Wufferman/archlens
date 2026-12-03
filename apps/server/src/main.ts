@@ -24,6 +24,16 @@ async function main() {
     throw e;
   }
   const log = (msg: string) => console.log(`[archlens] ${msg}`);
+  if (config.auth.enabled) {
+    const how = [
+      config.auth.passwordUsers.size ? `password (${config.auth.passwordUsers.size} user(s))` : '',
+      ...config.auth.providers.map((p) => p.name),
+    ].filter(Boolean);
+    log(`Sign-in required: ${how.join(', ')}`);
+    for (const w of config.auth.warnings) log(`WARNING: ${w}`);
+  } else {
+    log('Sign-in is off: anyone who can reach this server can edit (see docs/authentication.md)');
+  }
 
   if (config.db.auto) {
     const picked = await resolveAutoDriver(config.db.auto);
@@ -59,6 +69,7 @@ async function main() {
     bodyLimit: config.bodyLimit,
     version: VERSION,
     mcp: config.mcp,
+    auth: config.auth,
   });
   if (config.seedDemo) await services.landscapes.seedDemoIfEmpty();
 
