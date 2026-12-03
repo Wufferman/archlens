@@ -65,13 +65,11 @@ const TECHNOLOGIES = [
   'AWS Lambda',
   'AWS ECS',
   'Cloudflare Workers',
-  'Synology Container Manager',
 ];
 const PROVIDERS = [
   'On-premises',
-  'Synology',
   'QNAP',
-  'simply.com',
+  'Hosting provider',
   'Microsoft Azure',
   'Amazon Web Services',
   'Google Cloud',
@@ -280,7 +278,7 @@ export function InfrastructurePage({ landscapeId }: { landscapeId: string }) {
               {snapshot.hosts.length === 0 ? (
                 <EmptyState
                   title="No infrastructure yet"
-                  text="Add the servers, NAS boxes, clusters, Docker hosts, web hotels and managed services your apps run on, nested where one runs inside another (Docker on a Synology). Then see what breaks when one of them goes down."
+                  text="Add the servers, NAS boxes, clusters, Docker hosts, hosting providers and managed services your apps run on, nested where one runs inside another (Docker on a NAS). Then see what breaks when one of them goes down."
                   action={
                     <Button
                       variant="primary"
@@ -953,7 +951,7 @@ function HostDialog({
               aria-label="Host name"
               className={inputClass}
               value={name}
-              placeholder="Office Synology"
+              placeholder="Office NAS"
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
@@ -992,7 +990,7 @@ function HostDialog({
               className={inputClass}
               list="archlens-host-providers"
               value={provider}
-              placeholder="Synology, simply.com, Azure…"
+              placeholder="Hosting provider, Azure, on-premises…"
               onChange={(e) => setProvider(e.target.value)}
             />
             <datalist id="archlens-host-providers">

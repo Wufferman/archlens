@@ -187,8 +187,8 @@ export type Deployment = z.infer<typeof DeploymentSchema>;
 
 // ---------------------------------------------------------------------------
 // Infrastructure: where things physically/virtually run. A host is anything that runs software:
-// a server, VM, NAS, Kubernetes cluster, container runtime, PaaS service or web hotel. Hosts nest
-// (Synology NAS → Docker; cluster → namespace) and may belong to one environment.
+// a server, VM, NAS, Kubernetes cluster, container runtime, PaaS service or hosting provider. Hosts nest
+// (NAS → Docker; cluster → namespace) and may belong to one environment.
 // ---------------------------------------------------------------------------
 
 export const HOST_KINDS = [
@@ -215,7 +215,7 @@ export const HostSchema = z.object({
   kind: HostKindSchema.default('server'),
   /** How things run there, e.g. Docker Compose, Kubernetes, IIS, systemd, Windows Service. */
   technology: ShortText.default(''),
-  /** Who provides it, e.g. Synology, simply.com, Azure, Hetzner, on-premises. */
+  /** Who provides it, e.g. a hosting provider, Azure, Hetzner, on-premises. */
   provider: ShortText.default(''),
   /** Where it is, e.g. "Office rack", "West Europe", "Copenhagen DC". */
   location: ShortText.default(''),

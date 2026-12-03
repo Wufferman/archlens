@@ -223,11 +223,10 @@ export function buildDemoLandscape(): LandscapeSnapshot {
     description: 'Runs the API and the payment worker, 3 nodes.',
     runs: [api, worker],
   });
-  b.host('simply.com web hotel', {
+  b.host('Hosting provider', {
     kind: 'web-hosting',
     technology: 'IIS',
-    provider: 'simply.com',
-    location: 'Denmark',
+    provider: 'Hosting provider',
     environment: prod,
     url: 'https://shop.example.com',
     description: 'Primary host for the storefront.',
@@ -239,7 +238,7 @@ export function buildDemoLandscape(): LandscapeSnapshot {
     provider: 'Microsoft Azure',
     location: 'North Europe',
     environment: prod,
-    description: 'Takes over the storefront when the web hotel is unavailable.',
+    description: 'Takes over the storefront when the hosting provider is unavailable.',
     runs: [web],
   });
   b.host('Managed PostgreSQL', {
@@ -258,17 +257,15 @@ export function buildDemoLandscape(): LandscapeSnapshot {
     environment: prod,
     runs: [queue],
   });
-  const nas = b.host('Office Synology DS920+', {
+  const nas = b.host('Office NAS', {
     kind: 'nas',
-    technology: 'DSM 7',
-    provider: 'Synology',
+    provider: 'On-premises',
     location: 'Office server rack',
     environment: staging,
   });
-  b.host('Container Manager', {
+  b.host('NAS Docker', {
     kind: 'container-runtime',
     technology: 'Docker Compose',
-    provider: 'Synology',
     parent: nas,
     runs: [web, api, worker, orderDb, queue],
   });

@@ -143,7 +143,7 @@ describe('REST API', () => {
       parentId: sys.body.data.object.id,
     });
     const host = await call('POST', `/api/landscapes/${L}/hosts`, {
-      name: 'Synology',
+      name: 'Office NAS',
       kind: 'nas',
       objectIds: [a.body.data.object.id],
     });
@@ -170,7 +170,7 @@ describe('REST API', () => {
       (await call('POST', `/api/landscapes/${L}/impact`, { target: { kind: 'nope' } })).status,
     ).toBe(400);
     const rep = await call('GET', `/api/landscapes/${L}/resilience`);
-    expect(rep.body.risks[0].target.name).toBe('Synology');
+    expect(rep.body.risks[0].target.name).toBe('Office NAS');
     const del = await call('DELETE', `/api/hosts/${host.body.data.id}`);
     expect(del.body.changes.remove.hosts).toHaveLength(2);
   });

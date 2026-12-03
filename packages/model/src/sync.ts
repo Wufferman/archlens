@@ -115,7 +115,7 @@ export const SyncHostSchema = z
     kind: HostKindSchema.optional(),
     /** How things run there: Docker Compose, Kubernetes, IIS, systemd, … */
     technology: z.string().trim().max(200).optional(),
-    /** Synology, simply.com, Azure, Hetzner, on-premises, … */
+    /** A hosting provider, Azure, Hetzner, on-premises, … */
     provider: z.string().trim().max(200).optional(),
     location: z.string().trim().max(200).optional(),
     url: z.string().trim().max(2000).optional(),
@@ -762,7 +762,7 @@ export const SYNC_SPEC_EXAMPLE: SyncSpec = {
       environment: 'Production',
       runs: ['Webshop/API'],
     },
-    { name: 'Office NAS', kind: 'nas', provider: 'Synology', environment: 'Staging' },
+    { name: 'Office NAS', kind: 'nas', provider: 'On-premises', environment: 'Staging' },
     {
       name: 'NAS Docker',
       kind: 'container-runtime',
