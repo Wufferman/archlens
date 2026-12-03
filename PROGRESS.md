@@ -42,7 +42,7 @@
 
 ## Status (2026-12-03)
 
-- Unit tests: model 93, storage 69, core 60, mcp 5, web 20, server 31 (all passing; storage
+- Unit tests: model 93, storage 69, core 60, mcp 5, web 20, server 32 (all passing; storage
   and core tests also verified against real PostgreSQL, MySQL, MariaDB and MongoDB containers:
   storage 110, core 137).
 - E2E: smoke 35 passed in full-stack + demo (landscape map, links, instance connections, live
@@ -52,6 +52,12 @@
   reports its driver on `/api/health` through nginx on :8080, `/mcp` answers, BRAND_* env vars
   produce `branding.json`, and sign-in works through the proxy (password login, MCP token,
   stdio MCP, OAuth redirect URI derived with the right host, port and scheme).
+- Connected instances verified in Docker: two server + nginx pairs on one network
+  (`INSTANCE_NAME`, `PUBLIC_URL`), keys exchanged both ways → connected; each sees the other's
+  landscapes; a cross-instance link shows as incoming on the other side and in MCP
+  `get_landscape_map`; closing on one side closes the other; no secret in the logs. SSE
+  (`/api/live`) streams through nginx. This check found and fixed `PUBLIC_URL` being ignored
+  when sign-in is off, and the server image's deploy step not using the optional CA bundle.
 - Upgrade to infrastructure (0003) verified in Docker: the previous image on PostgreSQL, then
   the new image on the same volume: backup written, migration applied, all data kept. Fresh
   MongoDB and MySQL installs seed the demo infrastructure.
