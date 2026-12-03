@@ -5,9 +5,10 @@ import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-const external = Object.keys(pkg.dependencies).filter((d) => !d.startsWith('@archlens/'));
+const deps = Object.keys(pkg.dependencies);
+const external = deps.filter((d) => !d.startsWith('@archlens/'));
 
-await build({
+const result = await build({
   entryPoints: [
     'src/main.ts',
     'src/seed-cli.ts',
@@ -20,9 +21,30 @@ await build({
   format: 'esm',
   target: 'node22',
   sourcemap: true,
-  external: [...external, 'kysely', 'idb'],
+  // idb is browser-only (IndexedDB adapter); it must never be reached at runtime here.
+  external: [...external, 'idb'],
+  metafile: true,
   banner: {
     js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);",
   },
   logLevel: 'info',
 });
+
+// Every package left external must be resolvable in the production image, which only installs
+// this package's own dependencies: fail the build instead of the container at startup.
+const pkgName = (p) =>
+  (p.startsWith('@') ? p.split('/').slice(0, 2) : p.split('/').slice(0, 1)).join('/');
+const missing = new Set();
+for (const [out, meta] of Object.entries(result.metafile.outputs)) {
+  if (out.endsWith('.map')) continue;
+  for (const imp of meta.imports) {
+    if (!imp.external || imp.path.startsWith('node:') || imp.path === 'idb') continue;
+    if (!deps.includes(pkgName(imp.path))) missing.add(pkgName(imp.path));
+  }
+}
+if (missing.size) {
+  console.error(
+    `External packages missing from apps/server dependencies: ${[...missing].join(', ')}`,
+  );
+  process.exit(1);
+}
