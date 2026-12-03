@@ -9,6 +9,7 @@ import { LandscapesPage } from './pages/LandscapesPage';
 import { MapPage } from './pages/MapPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { UsersPage } from './pages/UsersPage';
+import { HistoryPage } from './pages/HistoryPage';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
@@ -160,6 +161,13 @@ export function App() {
       page = (
         <LandscapeGate landscapeId={route.landscapeId}>
           <InfrastructurePage landscapeId={route.landscapeId} />
+        </LandscapeGate>
+      );
+      break;
+    case 'history':
+      page = (
+        <LandscapeGate landscapeId={route.landscapeId}>
+          <HistoryPage landscapeId={route.landscapeId} />
         </LandscapeGate>
       );
       break;

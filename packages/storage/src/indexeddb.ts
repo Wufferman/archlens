@@ -47,6 +47,8 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = 
   5: (database) => createStores(database, ['landscapeLinks', 'peers']),
   // Instance settings (roles, sharing; used by the server only, kept for symmetry).
   6: (database) => createStores(database, ['settings']),
+  // History of each landscape (indexed by landscapeId).
+  7: (database) => createStores(database, ['commits']),
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 

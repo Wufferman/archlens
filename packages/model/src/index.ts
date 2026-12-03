@@ -13,3 +13,4 @@ export * from './ai';
 export * from './impact';
 export * from './map';
 export * from './access';
+export * from './history';

@@ -16,7 +16,7 @@ import {
 import { OUTDATED_EVENT } from '../lib/events';
 import type { Permission } from '@archlens/model';
 import type { LiveTransport, LocalDataClient } from './client';
-import { CLIENT_ID } from '../lib/client-id';
+import { CLIENT_ID, savedDisplayName } from '../lib/client-id';
 
 export const DEMO_DB_NAME = 'archlens-demo';
 
@@ -97,6 +97,7 @@ export class LocalClient implements LocalDataClient {
   delivery!: LocalDataClient['delivery'];
   hosts!: LocalDataClient['hosts'];
   links!: LocalDataClient['links'];
+  history!: LocalDataClient['history'];
 
   /** The demo has no sign-in: whoever uses this browser can do everything. */
   async access() {
@@ -127,6 +128,7 @@ export class LocalClient implements LocalDataClient {
     this.delivery = wrap(this.svc.delivery);
     this.hosts = wrap(this.svc.hosts);
     this.links = wrap(this.svc.links);
+    this.history = wrap(this.svc.history);
   }
 
   static async open(name = DEMO_DB_NAME): Promise<LocalClient> {
@@ -148,7 +150,7 @@ export class LocalClient implements LocalDataClient {
   ): Promise<LocalClient> {
     await repo.migrate();
     const client = new LocalClient(repo, persistent, createServices(repo), `archlens-live:${name}`);
-    client.svc = createServices(repo, { onChange: client.broadcast });
+    client.svc = createServices(repo, { onChange: client.broadcast, author: guestAuthor });
     client.bind();
     await client.svc.landscapes.seedDemoIfEmpty();
     return client;
@@ -166,11 +168,14 @@ export class LocalClient implements LocalDataClient {
     await repo.migrate();
     this.repo = repo;
     this.persistent = persistent;
-    this.svc = createServices(repo, { onChange: this.broadcast });
+    this.svc = createServices(repo, { onChange: this.broadcast, author: guestAuthor });
     await this.svc.landscapes.seedDemoIfEmpty();
     this.bind();
   }
 }
+
+/** In the demo, changes are by whoever uses this browser (the name others see). */
+const guestAuthor = () => ({ key: '', name: savedDisplayName() });
 
 type TabMessage =
   | { type: 'changes'; landscapeIds: string[]; changes: ChangeEvent['changes']; origin: string }

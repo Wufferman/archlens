@@ -25,7 +25,15 @@ export interface PresencePeer extends PresenceLocation {
 
 export type LiveEvent =
   | { type: 'hello'; clientId: string }
-  | { type: 'changes'; landscapeIds: string[]; changes: ChangeSet; origin?: string; by?: string }
+  | {
+      type: 'changes';
+      landscapeIds: string[];
+      changes: ChangeSet;
+      origin?: string;
+      by?: string;
+      /** An AI agent's change, played back step by step: which step of how many. */
+      step?: { index: number; total: number; agent: boolean };
+    }
   | { type: 'presence'; landscapeId: string; peers: PresencePeer[] };
 
 const PALETTE = [

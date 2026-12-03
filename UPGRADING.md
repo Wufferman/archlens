@@ -57,6 +57,7 @@ suite.
 | `0004_pipeline_deploy_provider` | 4             | A pipeline's separate CD system (empty for existing ones) |
 | `0005_landscape_links`          | 5             | Links between landscapes, connected instances             |
 | `0006_instance_settings`        | 5             | Instance settings: people's roles, what is shared         |
+| `0007_landscape_history`        | 5             | Git-style history of every landscape (commits)            |
 
 Each one only adds tables or columns with a default (or collections, indexes and default values in
 MongoDB and the browser), so existing data is never lost. Migrations are also safe to re-run, for

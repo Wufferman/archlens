@@ -182,6 +182,48 @@ export function repositoryContract(target: ContractTarget): void {
       expect(await repo.settings.get(key)).toBeUndefined();
     });
 
+    it('keeps a landscape history: large commits, newest first, paged, removed with it', async () => {
+      const s = sampleLandscape('History');
+      await insertSnapshot(repo, s);
+      const big = 'x'.repeat(100_000); // more than a MySQL TEXT column holds
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const id = uuidv7();
+        ids.push(id);
+        await repo.commits.insert([
+          {
+            id,
+            landscapeId: s.landscape.id,
+            parentId: ids[i - 1] ?? null,
+            authorKey: 'ada@example.com',
+            authorName: 'Ada',
+            message: `Commit ${i}`,
+            changes: [
+              {
+                entity: 'objects',
+                id: s.objects[0]!.id,
+                before: null,
+                after: { id: s.objects[0]!.id, description: i === 0 ? big : 'small' },
+              },
+            ],
+            truncated: i === 2,
+            sealed: i !== 1,
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+      }
+      const page1 = await repo.commits.page(s.landscape.id, 2);
+      expect(page1.map((c) => c.message)).toEqual(['Commit 2', 'Commit 1']);
+      expect(page1[0]!.truncated).toBe(true);
+      expect(page1[1]!.parentId).toBe(ids[0]);
+      expect(page1[1]!.sealed).toBe(false);
+      const page2 = await repo.commits.page(s.landscape.id, 2, page1[1]!.id);
+      expect(page2.map((c) => c.message)).toEqual(['Commit 0']);
+      expect(page2[0]!.changes[0]!.after!.description).toBe(big);
+      await repo.commits.deleteByLandscape(s.landscape.id);
+      expect(await repo.commits.page(s.landscape.id, 10)).toEqual([]);
+    });
+
     it('lists landscapes', async () => {
       const s = sampleLandscape('Listed');
       await insertSnapshot(repo, s);

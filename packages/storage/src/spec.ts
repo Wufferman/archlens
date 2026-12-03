@@ -13,7 +13,9 @@ export type ColumnKind =
   | 'time'
   | 'number'
   | 'bool'
-  | 'json';
+  | 'json'
+  /** JSON that can be large (history): longtext on MySQL/MariaDB. */
+  | 'longJson';
 
 export interface ColumnSpec {
   field: string;
@@ -228,6 +230,22 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
     columns: [c('id', 'longId'), c('value', 'json', 'setting_value'), c('updatedAt', 'time')],
     indexes: [],
   },
+  commits: {
+    entity: 'commits',
+    table: 'landscape_commits',
+    columns: [
+      ...scoped,
+      c('parentId', 'nullableRef'),
+      c('authorKey', 'name'),
+      c('authorName', 'name'),
+      c('message', 'text', 'commit_message'),
+      c('changes', 'longJson'),
+      c('truncated', 'bool', 'is_truncated'),
+      c('sealed', 'bool', 'is_sealed'),
+      c('createdAt', 'time'),
+    ],
+    indexes: ['landscape_id'],
+  },
 };
 
 export function toRow(spec: EntitySpec, entity: object): Record<string, unknown> {
@@ -237,6 +255,7 @@ export function toRow(spec: EntitySpec, entity: object): Record<string, unknown>
     const v = e[col.field];
     switch (col.kind) {
       case 'json':
+      case 'longJson':
         row[col.column] = JSON.stringify(v ?? []);
         break;
       case 'bool':
@@ -262,6 +281,7 @@ export function fromRow<T>(spec: EntitySpec, row: Record<string, unknown>): T {
     const v = row[col.column];
     switch (col.kind) {
       case 'json':
+      case 'longJson':
         e[col.field] = typeof v === 'string' ? JSON.parse(v) : (v ?? []);
         break;
       case 'bool':

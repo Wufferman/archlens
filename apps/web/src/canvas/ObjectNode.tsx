@@ -3,6 +3,7 @@ import { Handle, Position, useConnection, type Node, type NodeProps } from '@xyf
 import type { ModelObject } from '@archlens/model';
 import { colorFor, TYPE_LABELS, TypeIcon } from '../lib/c4';
 import { usePeersOn } from '../components/Presence';
+import { useStore } from '../store';
 
 export type ObjectNodeData = {
   object: ModelObject;
@@ -25,6 +26,8 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
   const isTarget = connection.inProgress && connection.fromNode?.id !== o.id;
   const [draft, setDraft] = useState(o.name);
   const peers = usePeersOn(o.id);
+  // Just added or changed live by an AI agent: highlight it for a moment.
+  const flashing = useStore((s) => !!s.flash[o.id]);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (data.editing) {
@@ -71,7 +74,8 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
           data.dimmed ? 'opacity-30' : ''
         } ${selected ? 'shadow-md ring-2 ring-offset-1 dark:ring-offset-slate-950' : ''} ${
           data.highlighted ? 'shadow-lg ring-4' : ''
-        }`}
+        } ${flashing ? 'shadow-lg ring-4 ring-violet-400' : ''}`}
+        data-flash={flashing ? 'true' : undefined}
         style={{
           width,
           height,

@@ -23,8 +23,10 @@ export interface SqlMigration {
 }
 
 /** Portable column types: identical schema on SQLite, PostgreSQL, MySQL and MariaDB. */
-export function columnType(kind: ColumnKind): string {
+export function columnType(kind: ColumnKind, driver?: SqlDriver): string {
   switch (kind) {
+    case 'longJson':
+      return driver === 'mysql' || driver === 'mariadb' ? 'longtext' : 'text';
     case 'longId':
       return 'varchar(400)';
     case 'id':
@@ -241,6 +243,23 @@ const V6_TABLES: Record<string, [string, ColumnKind][]> = {
 };
 const V6_INDEXES: Record<string, string[]> = { instance_settings: [] };
 
+/** Schema version 7 additions (frozen): the history of each landscape. */
+const V7_TABLES: Record<string, [string, ColumnKind][]> = {
+  landscape_commits: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['parent_id', 'nullableRef'],
+    ['author_key', 'name'],
+    ['author_name', 'name'],
+    ['commit_message', 'text'],
+    ['changes', 'longJson'],
+    ['is_truncated', 'bool'],
+    ['is_sealed', 'bool'],
+    ['created_at', 'time'],
+  ],
+};
+const V7_INDEXES: Record<string, string[]> = { landscape_commits: ['landscape_id'] };
+
 async function createTables(
   db: Kysely<any>,
   driver: SqlDriver,
@@ -250,7 +269,7 @@ async function createTables(
   for (const [table, columns] of Object.entries(tables)) {
     let t = db.schema.createTable(table).ifNotExists();
     for (const [column, kind] of columns) {
-      t = t.addColumn(column, sql.raw(columnType(kind)) as any, (c) => {
+      t = t.addColumn(column, sql.raw(columnType(kind, driver)) as any, (c) => {
         let b = c;
         if (kind === 'id' || kind === 'longId') b = b.primaryKey();
         if (kind !== 'nullableRef') b = b.notNull();
@@ -321,6 +340,13 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
     name: '0006_instance_settings',
     async up(db, driver) {
       await createTables(db, driver, V6_TABLES, V6_INDEXES);
+    },
+  },
+  {
+    // archlens 0.7: git-style history of every landscape. New table only.
+    name: '0007_landscape_history',
+    async up(db, driver) {
+      await createTables(db, driver, V7_TABLES, V7_INDEXES);
     },
   },
   // Append new migrations here.

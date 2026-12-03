@@ -92,3 +92,7 @@
   fingerprints in the UI; v1 connections keep working. Verified in Docker: two server + nginx
   pairs connect with one invitation, matching fingerprints, sharing, links, close; no token or
   private key in logs or API answers.
+- **2026-12-03:** Git-style history: every change is a commit (author, message, before/after),
+  with diffs, revert and restore to any point, on all databases and in the demo (migration 0007).
+  AI agents over MCP: their edits are played back live step by step to everyone watching (badge,
+  highlights, zoom to fit) and one request becomes one commit (`finish_change`).

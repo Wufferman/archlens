@@ -7,6 +7,7 @@ import type {
   Environment,
   Flow,
   Host,
+  Commit,
   InstanceSetting,
   LandscapeLink,
   Peer,
@@ -43,11 +44,15 @@ export interface EntityMap {
   peers: Peer;
   /** Instance-wide settings: roles, sharing (server only, not part of any landscape). */
   settings: InstanceSetting;
+  /** History of each landscape (git-style commits); not part of a landscape's snapshot. */
+  commits: Commit;
 }
 export type EntityName = keyof EntityMap;
 /** Entities that do not belong to a landscape. */
 export type GlobalEntityName = 'landscapes' | 'peers' | 'settings';
 export type ScopedEntityName = Exclude<EntityName, GlobalEntityName>;
+/** Entities that make up a landscape's snapshot (everything scoped except its history). */
+export type SnapshotEntityName = Exclude<ScopedEntityName, 'commits'>;
 
 export const ENTITY_NAMES: EntityName[] = [
   'landscapes',
@@ -64,10 +69,17 @@ export const ENTITY_NAMES: EntityName[] = [
   'landscapeLinks',
   'peers',
   'settings',
+  'commits',
 ];
 export const SCOPED_ENTITY_NAMES: ScopedEntityName[] = ENTITY_NAMES.filter(
   (n): n is ScopedEntityName => n !== 'landscapes' && n !== 'peers' && n !== 'settings',
 );
+
+/** A landscape's history: commits are only ever added, listed newest first, or pruned. */
+export interface CommitStore extends ScopedStore<Commit> {
+  /** Newest first, at most `limit`, older than the commit `before` when given. */
+  page(landscapeId: string, limit: number, before?: string): Promise<Commit[]>;
+}
 
 /** CRUD over one entity type. Rows are always complete entities (no partial updates). */
 export interface EntityStore<T extends { id: string }> {
@@ -107,6 +119,7 @@ export interface RepositoryTx {
   landscapeLinks: ScopedStore<LandscapeLink>;
   peers: GlobalStore<Peer>;
   settings: GlobalStore<InstanceSetting>;
+  commits: CommitStore;
 }
 
 /** Where the database schema stands relative to this version of archlens. */

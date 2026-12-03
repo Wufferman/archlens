@@ -8,7 +8,7 @@ import type {
   LiveTransport,
   MapData,
 } from './client';
-import { CLIENT_ID } from '../lib/client-id';
+import { CLIENT_ID, savedDisplayName } from '../lib/client-id';
 import { SIGNED_OUT_EVENT } from '../lib/auth';
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -32,6 +32,10 @@ export class HttpClient implements DataClient {
         headers: {
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           ...(this.clientId ? { 'x-archlens-client': this.clientId } : {}),
+          // Who made a change, for the history (the server ignores it when people sign in).
+          ...(savedDisplayName()
+            ? { 'x-archlens-author': encodeURIComponent(savedDisplayName()) }
+            : {}),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: ctrl.signal,
@@ -158,6 +162,22 @@ export class HttpClient implements DataClient {
     create: (landscapeId, input) => this.post(`/landscapes/${landscapeId}/links`, input),
     update: (id, input) => this.patch(`/links/${id}`, input),
     delete: (id) => this.del(`/links/${id}`),
+  };
+
+  history: DataClient['history'] = {
+    list: (landscapeId, opts = {}) =>
+      this.get(
+        `/landscapes/${landscapeId}/history?${new URLSearchParams({
+          ...(opts.before ? { before: opts.before } : {}),
+          ...(opts.limit ? { limit: String(opts.limit) } : {}),
+        })}`,
+      ),
+    get: (id) => this.get(`/commits/${id}`),
+    finishAgentChange: (id, message) =>
+      this.post(`/landscapes/${id}/history/finish`, { message: message ?? '' }),
+    revert: (id) => this.post(`/commits/${id}/revert`, {}),
+    restore: (landscapeId, commitId) =>
+      this.post(`/landscapes/${landscapeId}/history/${commitId}/restore`, {}),
   };
 
   map = () => this.get<MapData>('/map');

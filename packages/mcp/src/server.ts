@@ -107,7 +107,7 @@ export function createArchlensMcpServer(
   const server = new McpServer(
     { name: product, version: options.version ?? MCP_SERVER_VERSION },
     {
-      instructions: `${product} holds the C4 architecture model (actors, systems, apps, stores, components, connections) and its delivery (repositories, pipelines, environments) and infrastructure (hosts: where each app runs). Use analyze_impact / resilience_report for what-if failure analysis. Read with describe_landscape / get_landscape_spec / search_model, change with sync_model (declarative, idempotent; dry_run first) or the single-object tools. The archlens://docs/sync-format resource documents the format.`,
+      instructions: `${product} holds the C4 architecture model (actors, systems, apps, stores, components, connections) and its delivery (repositories, pipelines, environments) and infrastructure (hosts: where each app runs). Use analyze_impact / resilience_report for what-if failure analysis. Read with describe_landscape / get_landscape_spec / search_model, change with sync_model (declarative, idempotent; dry_run first) or the single-object tools. People watching the landscape see your changes appear live, step by step. All your changes for one request become a single commit in the landscape's history: when you are done, call finish_change with a one-line summary of what you did. The archlens://docs/sync-format resource documents the format.`,
     },
   );
 
@@ -408,6 +408,34 @@ export function createArchlensMcpServer(
           lines.push('', 'Warnings:', ...plan.warnings.map((w) => `- ${w}`));
         if (dry_run && plan.summary.length) lines.push('', 'Run again without dry_run to apply.');
         return text(lines.join('\n'));
+      }),
+  );
+
+  server.registerTool(
+    'finish_change',
+    {
+      title: 'Finish (commit) your change',
+      description:
+        "Call once when you have finished all the changes for the user's request. Everything you changed in this landscape since your last finish_change becomes one commit in its git-style history, with this message; your next edits start a new commit. People can review, revert or restore it in the History view.",
+      inputSchema: {
+        landscape: LANDSCAPE_ARG,
+        message: z
+          .string()
+          .max(500)
+          .describe('One line describing what you changed, like a git commit message'),
+      },
+      annotations: { idempotentHint: true, destructiveHint: false },
+    },
+    ({ landscape: l, message }) =>
+      guard(async () => {
+        const target = await landscape(l);
+        if (!backend.history) return text('This archlens server has no history yet.');
+        const c = await backend.history.finishAgentChange(target.id, message);
+        return text(
+          c
+            ? `Committed ${c.shortId} to ${target.name}: ${c.message} (${c.changeCount} change(s)).`
+            : `Nothing to commit in ${target.name}: no open change of yours.`,
+        );
       }),
   );
 

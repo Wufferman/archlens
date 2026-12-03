@@ -100,6 +100,8 @@ export interface DataClient {
   delivery: Services['delivery'];
   hosts: Services['hosts'];
   links: Services['links'];
+  /** Git-style history of each landscape: commits, diffs, revert, restore. */
+  history: Services['history'];
   /** Every landscape and the links between them, with what connected instances share. */
   map(): Promise<MapData>;
   /** Connections to other instances; absent in the browser-only demo. */

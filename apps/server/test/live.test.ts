@@ -132,3 +132,76 @@ describe('live collaboration', () => {
     eve.close();
   });
 });
+
+describe('AI agents over MCP', () => {
+  const mcp = async (id: number, name: string, args: Record<string, unknown>) => {
+    const r = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+    });
+    const body = await r.json();
+    return body.result.content[0].text as string;
+  };
+
+  it('plays an agent change back step by step, and its calls become one commit', async () => {
+    const l = await (
+      await fetch(`${base}/api/landscapes`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Agent target' }),
+      })
+    ).json();
+    const L = l.data.landscape.id;
+    const viewer = await connect(L, 'tab-viewer', 'Viewer');
+    await viewer.waitFor((e) => e.type === 'presence');
+
+    const synced = await mcp(1, 'sync_model', {
+      landscape: L,
+      spec: {
+        systems: [{ name: 'Shop', apps: [{ name: 'Web' }, { name: 'API' }] }, { name: 'Payments' }],
+        connections: [{ from: 'Web', to: 'API', description: 'Calls' }],
+      },
+    });
+    expect(synced).toMatch(/^Applied/);
+    await viewer.waitFor((e) => e.type === 'changes' && !!e.step && e.step.index === e.step.total);
+    const steps = viewer.events.filter((e) => e.type === 'changes' && e.step);
+    expect(steps.length).toBeGreaterThan(3);
+    for (const s of steps) if (s.type === 'changes') expect(s.by).toBe('AI agent');
+    // Parents arrive before their children.
+    const firstSeen = (name: string) =>
+      steps.findIndex(
+        (s) =>
+          s.type === 'changes' &&
+          (s.changes.upsert.objects ?? []).some((o) => (o as { name: string }).name === name),
+      );
+    expect(firstSeen('Shop')).toBeLessThan(firstSeen('Web'));
+
+    // A second call joins the same commit; finish_change names and closes it.
+    await mcp(2, 'sync_model', { landscape: L, spec: { systems: [{ name: 'Shipping' }] } });
+    const done = await mcp(3, 'finish_change', {
+      landscape: L,
+      message: 'Model the shop, payments and shipping',
+    });
+    expect(done).toMatch(/^Committed [0-9a-f]{7} to Agent target: Model the shop/);
+    const h = await (await fetch(`${base}/api/landscapes/${L}/history`)).json();
+    expect(h.commits.map((c: { message: string }) => c.message)).toEqual([
+      'Model the shop, payments and shipping',
+      'Create landscape “Agent target”',
+    ]);
+    expect(h.commits[0]).toMatchObject({ authorName: 'AI agent', sealed: true });
+    // After finishing, the next edit starts a new commit.
+    await mcp(4, 'sync_model', { landscape: L, spec: { systems: [{ name: 'Search' }] } });
+    const h2 = await (await fetch(`${base}/api/landscapes/${L}/history`)).json();
+    expect(h2.commits).toHaveLength(3);
+    viewer.close();
+  });
+});

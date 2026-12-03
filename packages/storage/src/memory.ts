@@ -8,6 +8,7 @@ import type {
   Repository,
   RepositoryTx,
   ScopedStore,
+  CommitStore,
   SchemaStatus,
 } from './types';
 import { ENTITY_NAMES } from './types';
@@ -95,6 +96,7 @@ function makeTx(ov: Overlay): RepositoryTx {
   ): EntityStore<EntityMap[K]> & {
     list(landscapeId?: string): Promise<EntityMap[K][]>;
     deleteByLandscape(landscapeId: string): Promise<void>;
+    page(landscapeId: string, limit: number, before?: string): Promise<EntityMap[K][]>;
   } => ({
     async get(id) {
       const r = ov.get(n, id);
@@ -129,6 +131,14 @@ function makeTx(ov: Overlay): RepositoryTx {
     async deleteByLandscape(landscapeId) {
       for (const r of ov.all(n)) if (r.landscapeId === landscapeId) ov.delete(n, r.id);
     },
+    async page(landscapeId: string, limit: number, before?: string) {
+      return ov
+        .all(n)
+        .filter((r) => r.landscapeId === landscapeId && (!before || r.id < before))
+        .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+        .slice(0, limit)
+        .map((r) => clone(r) as EntityMap[K]);
+    },
   });
   return {
     landscapes: store('landscapes') as unknown as LandscapeStore,
@@ -145,6 +155,7 @@ function makeTx(ov: Overlay): RepositoryTx {
     landscapeLinks: store('landscapeLinks') as ScopedStore<EntityMap['landscapeLinks']>,
     peers: store('peers') as unknown as GlobalStore<EntityMap['peers']>,
     settings: store('settings') as unknown as GlobalStore<EntityMap['settings']>,
+    commits: store('commits') as unknown as CommitStore,
   };
 }
 
@@ -182,6 +193,7 @@ export class MemoryRepository implements Repository {
   landscapeLinks: RepositoryTx['landscapeLinks'];
   peers: RepositoryTx['peers'];
   settings: RepositoryTx['settings'];
+  commits: RepositoryTx['commits'];
 
   constructor(options: MemoryRepositoryOptions = {}) {
     this.driver = options.driver ?? 'memory';
@@ -219,6 +231,7 @@ export class MemoryRepository implements Repository {
       landscapeLinks: wrap('landscapeLinks'),
       peers: wrap('peers'),
       settings: wrap('settings'),
+      commits: wrap('commits'),
     };
     this.landscapes = this.direct.landscapes;
     this.objects = this.direct.objects;
@@ -234,6 +247,7 @@ export class MemoryRepository implements Repository {
     this.landscapeLinks = this.direct.landscapeLinks;
     this.peers = this.direct.peers;
     this.settings = this.direct.settings;
+    this.commits = this.direct.commits;
   }
 
   async migrate(): Promise<void> {}

@@ -46,7 +46,11 @@ code over MCP.
   landscapes each side shares (with chosen systems kept hidden), and either side can close the
   connection again.
 - **Real-time collaboration.** Several people edit the same landscape at once: changes appear
-  live, with who is here, what they have selected and where their pointer is.
+  live, with who is here, what they have selected and where their pointer is. AI agents too:
+  their edits over MCP appear step by step as they work.
+- **History.** Every change is a commit with author, message and a field-by-field diff; revert
+  any commit or restore the landscape to any point. An agent's whole request is one commit. See
+  [docs/history.md](docs/history.md).
 - **AI agents.** A declarative, idempotent `sync` format, an **MCP server** (HTTP at `/mcp` and
   stdio), and an in-app **AI assistant** that writes prompts for your coding agent and applies its
   answer with a preview.

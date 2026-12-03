@@ -2,7 +2,6 @@
 
 - Per-diagram connection label positions and custom edge routing.
 - Per-landscape permissions and custom roles; groups from the identity provider (OIDC claims) mapped to roles; audit log of model changes.
-- Landscape versions/drafts with visual diffs.
 - Structurizr DSL import; Mermaid/Structurizr export.
 - A GitHub Action that runs `sync` from the repository on every merge and comments drift on PRs.
 - Health/status overlays on the delivery view from a monitoring endpoint (opt-in, self-hosted).
@@ -22,3 +21,7 @@
 - Keep the instance's private key outside the database (a key file, or a KMS), and key rotation
   that tells connected instances the new public key, signed with the old one.
 - Optional approval step: an invitation that, when used, waits for the inviter's admin to accept.
+- History: retention limits, branches/drafts merged back like pull requests, comparing any two
+  commits, and blame (who last changed each element) in the side panel.
+- Show an agent's step-by-step changes on the delivery and infrastructure views too (today the
+  highlight is on diagrams; the data updates live everywhere).

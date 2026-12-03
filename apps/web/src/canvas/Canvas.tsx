@@ -92,6 +92,15 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
   const pendingMoves = useRef(new Map<string, { id: string; x: number; y: number }>());
   const moveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // While an AI agent edits live, keep what it adds in sight: once it pauses, show everything.
+  const agentEditing = useStore((s) => !!s.agentEditing);
+  const wasAgentEditing = useRef(false);
+  useEffect(() => {
+    if (wasAgentEditing.current && !agentEditing)
+      void rf.fitView({ padding: 0.18, maxZoom: 1.1, duration: 500 });
+    wasAgentEditing.current = agentEditing;
+  }, [agentEditing, rf]);
+
   const zoomInto = useCallback(
     (objectId: string) => {
       const d = snapshot ? childDiagramOf(objectId, snapshot.diagrams) : undefined;

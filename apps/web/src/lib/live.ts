@@ -2,15 +2,16 @@ import { useEffect } from 'react';
 import {
   randomGuestName,
   sanitizeName,
+  type ChangeSet,
   type LiveEvent,
   type PresenceLocation,
 } from '@archlens/core';
 import type { LiveTransport } from '../data/client';
 import { applyChangeSet, loadLandscape, toast, useStore } from '../store';
-import { CLIENT_ID } from './client-id';
+import { CLIENT_ID, DISPLAY_NAME_KEY } from './client-id';
 import { navigate } from './router';
 
-const NAME_KEY = 'archlens-display-name';
+const NAME_KEY = DISPLAY_NAME_KEY;
 const SEND_EVERY_MS = 120;
 
 /** The name others see for this browser when nobody is signed in. */
@@ -55,6 +56,7 @@ function handle(e: LiveEvent) {
         return;
       }
       applyChangeSet(e.changes);
+      if (e.step) showAgentStep(e.step, e.changes);
       // Drop a selection whose object or connection someone else just deleted.
       const sel = useStore.getState().selection;
       const gone = new Set([
@@ -135,4 +137,28 @@ export function renameMe(name: string) {
   transport?.disconnect();
   transport = client.live();
   transport.connect(id, clean, handle);
+}
+
+let agentDone: ReturnType<typeof setTimeout> | undefined;
+const FLASH_MS = 1600;
+
+/** An AI agent's change arrives step by step: say so, and highlight what each step touched. */
+function showAgentStep(step: { index: number; total: number }, changes: ChangeSet) {
+  const ids = [...(changes.upsert.objects ?? []), ...(changes.upsert.connections ?? [])].map(
+    (r) => r.id,
+  );
+  const now = Date.now();
+  useStore.setState((s) => ({
+    agentEditing: { step: step.index, total: step.total },
+    flash: { ...s.flash, ...Object.fromEntries(ids.map((id) => [id, now])) },
+  }));
+  setTimeout(() => {
+    useStore.setState((s) => ({
+      flash: Object.fromEntries(
+        Object.entries(s.flash).filter(([, t]) => Date.now() - t < FLASH_MS),
+      ),
+    }));
+  }, FLASH_MS + 50);
+  clearTimeout(agentDone);
+  agentDone = setTimeout(() => useStore.setState({ agentEditing: null }), 2500);
 }

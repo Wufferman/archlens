@@ -232,3 +232,20 @@ Format: date — decision — why — alternative considered.
   hash reuse the existing `instance_peers` columns (prefixed `ed25519:` / `invite:`), so no
   schema migration was needed and v1 connections keep working. The private key is stored in the
   instance settings table; a key file or KMS is noted in IDEAS.md.
+- **2026-12-03: History as commits of before/after records, written in the change's own
+  transaction.** Each mutation already knows the records it writes; `Ctx` now also remembers how
+  each looked before, and `recordHistory` writes one commit per landscape touched before the
+  transaction commits. Revert and restore compute target records and go through the same
+  integrity check as every other change, producing new commits (history is append-only, like
+  git). Alternatives: full snapshots per commit (simple, but big for large landscapes and every
+  drag), event sourcing as the primary store (a rewrite of all five adapters), or a separate
+  git repository on disk (no MongoDB/browser support, and diffing JSON files is coarser than
+  diffing records). Drags fold into one commit per person per 5 minutes.
+- **2026-12-03: AI agent edits: committed at once, played back step by step.** The user wants to
+  watch an agent build the model. Applying a `sync_model` op by op with pauses would hold a
+  transaction open or leave half a model on failure, so the change is committed atomically and
+  only the live broadcast is staged (`stageChanges`: parents first, each object with its
+  placements, at most 40 steps, 150 ms apart, events kept in order by a queue). One request =
+  one commit: an agent's commit stays open (`sealed: false`) and absorbs its following calls
+  until `finish_change`, someone else's commit, or 10 idle minutes; the stateless MCP endpoint
+  has no notion of a "prompt", so the agent is asked to mark the end itself.

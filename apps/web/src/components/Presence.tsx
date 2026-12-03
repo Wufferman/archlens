@@ -59,6 +59,7 @@ export function PresenceBar() {
   const user = useStore((s) => s.user);
   const snapshot = useStore((s) => s.snapshot);
   const [more, setMore] = useState(false);
+  const agent = useStore((s) => s.agentEditing);
   if (!snapshot || !me) return null;
   const L = snapshot.landscape.id;
   const diagramName = (id: string) => {
@@ -81,6 +82,19 @@ export function PresenceBar() {
   const rest = peers.slice(3);
   return (
     <div className="relative flex shrink-0 items-center" data-testid="presence">
+      {agent && (
+        <span
+          className="mr-2 inline-flex animate-pulse items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-violet-800 dark:bg-violet-950 dark:text-violet-200"
+          data-testid="agent-editing"
+          title="An AI agent is changing this landscape; you see each step as it lands"
+        >
+          ✦ AI agent editing
+          <span className="hidden tabular-nums sm:inline">
+            {' '}
+            {agent.step}/{agent.total}
+          </span>
+        </span>
+      )}
       {shown.map((p) => (
         <Avatar
           key={p.clientId}

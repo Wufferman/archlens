@@ -5,6 +5,7 @@ import {
   presenceColor,
   sanitizeLocation,
   sanitizeName,
+  stageChanges,
   type ChangeEvent,
   type LiveEvent,
   type PresenceLocation,
@@ -12,7 +13,10 @@ import {
 } from '@archlens/core';
 
 /** The browser tab a request came from (header x-archlens-client), so it is not echoed back. */
-const requestOrigin = new AsyncLocalStorage<{ clientId?: string; by?: string }>();
+const requestOrigin = new AsyncLocalStorage<{ clientId?: string; by?: string; agent?: boolean }>();
+
+/** Pause between the steps of an AI agent's change as it is played back to people watching. */
+export const AGENT_STEP_MS = 150;
 
 interface Peer extends PresencePeer {
   landscapeId: string;
@@ -32,21 +36,44 @@ const KEEPALIVE_MS = 25_000;
  */
 export class LiveHub {
   private peers = new Map<string, Peer>();
+  /** Events go out in order: an agent's step-by-step playback delays the ones after it. */
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(private readonly stepMs = AGENT_STEP_MS) {}
   private timer?: ReturnType<typeof setInterval>;
 
   /** Call from services' onChange. */
   publish(event: ChangeEvent) {
     const from = requestOrigin.getStore();
-    const message: LiveEvent = {
-      type: 'changes',
-      landscapeIds: event.landscapeIds,
-      changes: event.changes,
-      origin: from?.clientId,
-      by: from?.by,
-    };
     const all = event.landscapeIds.length === 0;
-    for (const p of this.peers.values())
-      if (all || event.landscapeIds.includes(p.landscapeId)) send(p.reply, message);
+    const broadcast = (message: LiveEvent) => {
+      for (const p of this.peers.values())
+        if (all || event.landscapeIds.includes(p.landscapeId)) send(p.reply, message);
+    };
+    const base = {
+      type: 'changes' as const,
+      landscapeIds: event.landscapeIds,
+      origin: from?.clientId,
+      by: from?.agent ? 'AI agent' : from?.by,
+    };
+    // An AI agent's change is committed at once (one transaction, one commit), but played back
+    // to the people watching piece by piece, so they see it being built.
+    const steps = from?.agent ? stageChanges(event.changes) : [event.changes];
+    this.queue = this.queue.then(async () => {
+      for (let i = 0; i < steps.length; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, this.stepMs));
+        broadcast({
+          ...base,
+          changes: steps[i]!,
+          ...(from?.agent ? { step: { index: i + 1, total: steps.length, agent: true } } : {}),
+        });
+      }
+    });
+  }
+
+  /** Resolves once every event published so far has been sent (tests). */
+  flushed(): Promise<void> {
+    return this.queue;
   }
 
   register(app: FastifyInstance) {
@@ -54,8 +81,13 @@ export class LiveHub {
     app.addHook('onRequest', (req, _reply, done) => {
       const clientId = req.headers['x-archlens-client'];
       const by = req.user && req.user.method !== 'token' ? req.user.name : undefined;
+      // AI agents: the MCP endpoint, or the API with the agent token.
+      const agent =
+        req.url.startsWith('/mcp') ||
+        req.user?.method === 'token' ||
+        (!req.user && req.headers['x-archlens-agent'] === '1');
       requestOrigin.run(
-        { clientId: typeof clientId === 'string' ? clientId.slice(0, 64) : undefined, by },
+        { clientId: typeof clientId === 'string' ? clientId.slice(0, 64) : undefined, by, agent },
         done,
       );
     });

@@ -1,6 +1,18 @@
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import { createServices, type Services } from '@archlens/core';
-import { computeDiagramView, isModelError, ModelError, type ModelErrorCode } from '@archlens/model';
+import {
+  AGENT_AUTHOR,
+  computeDiagramView,
+  isModelError,
+  ModelError,
+  type Author,
+  type ModelErrorCode,
+} from '@archlens/model';
 import type { Repository } from '@archlens/storage';
 import { registerMcpRoute } from './mcp';
 import { DISABLED_AUTH, type AuthConfig } from './auth/config';
@@ -54,9 +66,15 @@ export function buildApp(
   registerAuth(app, auth, { fetch: options.fetch });
   const live = new LiveHub();
   live.register(app);
+  // Who is making the current request, for the history ("author" of each commit).
+  const authors = new AsyncLocalStorage<Author>();
+  app.addHook('onRequest', (req, _reply, done) => {
+    authors.run(authorOf(req, auth.enabled), done);
+  });
   const svc = createServices(repo, {
     log: (m) => app.log.info(m),
     onChange: (e) => live.publish(e),
+    author: () => authors.getStore(),
   });
   // Roles: who may do what (after sign-in has identified the caller), and sharing settings.
   const access = registerAccess(app, repo, svc, auth);
@@ -120,6 +138,32 @@ export function buildApp(
     const file = `${doc.landscape.name.replace(/[^a-z0-9-_]+/gi, '-').toLowerCase() || 'landscape'}.archlens.json`;
     return reply.header('content-disposition', `attachment; filename="${file}"`).send(doc);
   });
+  // History: git-style commits of every change, with diffs, revert and restore.
+  app.get<{ Params: Params; Querystring: { before?: string; limit?: string } }>(
+    '/api/landscapes/:id/history',
+    (req) =>
+      svc.history.list(req.params.id, {
+        before: req.query.before || undefined,
+        limit: req.query.limit ? Number(req.query.limit) : undefined,
+      }),
+  );
+  app.get<{ Params: Params }>('/api/commits/:id', (req) => svc.history.get(req.params.id));
+  app.post<{ Params: Params; Body: { message?: unknown } }>(
+    '/api/landscapes/:id/history/finish',
+    (req) =>
+      svc.history.finishAgentChange(
+        req.params.id,
+        typeof req.body?.message === 'string' ? req.body.message : undefined,
+      ),
+  );
+  app.post<{ Params: Params }>('/api/commits/:id/revert', (req) =>
+    svc.history.revert(req.params.id),
+  );
+  app.post<{ Params: Params & { commitId: string } }>(
+    '/api/landscapes/:id/history/:commitId/restore',
+    (req) => svc.history.restore(req.params.id, req.params.commitId),
+  );
+
   app.post<{ Params: Params }>('/api/landscapes/:id/restore', (req) =>
     svc.landscapes.restore(req.params.id, req.body),
   );
@@ -271,4 +315,28 @@ function instanceIdentity(access: Access): () => Promise<Identity> {
       loading = null;
       throw e;
     }));
+}
+
+/** The author of changes made by a request: the signed-in person, the agent token, or a guest. */
+function authorOf(req: FastifyRequest, signInEnabled: boolean): Author {
+  const u = req.user;
+  // AI agents (MCP, or the API with the agent token): their edits for one task become one commit.
+  if (u?.method === 'token' || req.url.startsWith('/mcp')) return AGENT_AUTHOR;
+  // The stand-alone MCP server (stdio) says so; only believed when nobody is signed in.
+  if (!u && req.headers['x-archlens-agent'] === '1') return AGENT_AUTHOR;
+  if (u) return { key: (u.email ?? u.id).toLowerCase(), name: u.name };
+  if (signInEnabled) return { key: '', name: '' };
+  // Sign-in off: the name the person picked in this browser (unverified, a label only).
+  let name = '';
+  try {
+    name = decodeURIComponent(String(req.headers['x-archlens-author'] ?? ''));
+  } catch {
+    /* ignore a malformed header */
+  }
+  name = [...name]
+    .filter((ch) => ch.charCodeAt(0) >= 32)
+    .join('')
+    .trim()
+    .slice(0, 60);
+  return { key: '', name };
 }

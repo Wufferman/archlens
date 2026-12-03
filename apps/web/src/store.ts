@@ -50,6 +50,10 @@ interface State {
   peers: PresencePeer[];
   /** This tab as the others see it (name and colour), once connected. */
   me: PresencePeer | null;
+  /** An AI agent's change is being played back here, step by step. */
+  agentEditing: { step: number; total: number } | null;
+  /** Objects and connections that just changed live (id → when), briefly highlighted. */
+  flash: Record<string, number>;
 }
 
 export const useStore = create<State>(() => ({
@@ -72,6 +76,8 @@ export const useStore = create<State>(() => ({
   updateAvailable: false,
   peers: [],
   me: null,
+  agentEditing: null,
+  flash: {},
 }));
 
 function initialTheme(): 'light' | 'dark' {

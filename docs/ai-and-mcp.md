@@ -77,12 +77,31 @@ Or from a checkout: `ARCHLENS_URL=http://localhost:8080 pnpm --filter @archlens/
 | `create_connection`, `update_connection`, `delete_connection` | Single-connection edits                                                    |
 | `delete_environment`, `delete_pipeline`                       | Delivery clean-up                                                          |
 | `export_landscape`                                            | Full JSON backup                                                           |
+| `finish_change`                                               | Name and close the agent's commit in the history (call once per request)   |
 
 **Resources:** `archlens://docs/sync-format`, `archlens://landscapes`, and per landscape
 `archlens://landscapes/{id}/overview`, `…/spec`, `…/delivery` and `…/infrastructure`.
 
 **Prompts:** `document_codebase`, `update_delivery`, `map_infrastructure`, `review_architecture`. These are the same
 texts the in-app assistant generates.
+
+### Watching an agent work, and one commit per request
+
+People who have the landscape open see an agent's changes **live, step by step**: each system,
+app, store and connection appears in turn (parents first, with its place on the diagrams) and is
+briefly highlighted, an "✦ AI agent editing 3/12" badge shows progress next to the avatars, and
+the view zooms out to show everything when the agent pauses. A change is still saved at once, in
+one transaction: only the playback to the screens is spread out (150 ms per step, at most 40
+steps), so a failed or interrupted change never leaves half a model behind.
+
+In the [history](history.md), everything an agent changes while working on one request becomes
+**one commit**, by "AI agent": its calls keep adding to that commit until it calls
+`finish_change` with a one-line message (the server's MCP instructions ask agents to), a person
+changes the landscape in between, or it has been quiet for 10 minutes. Reverting that commit
+undoes the whole request.
+
+Agents are recognised as such when they use `/mcp`, the API with `MCP_TOKEN`, or the stand-alone
+stdio server (which sends `x-archlens-agent: 1`; only believed while nobody is signed in).
 
 ### Security
 

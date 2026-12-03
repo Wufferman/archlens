@@ -275,6 +275,88 @@ test('renaming an object on one diagram updates every other diagram', async ({ p
   await expect(node(page, 'Customer')).toBeVisible();
 });
 
+test('history: every change is a commit with a diff; revert and restore', async ({ page }) => {
+  await openHome(page);
+  await node(page, 'Webshop').click();
+  const name = page.getByLabel('Name', { exact: true });
+  await name.fill('Online shop');
+  await name.press('Enter');
+  await expect(node(page, 'Online shop')).toBeVisible();
+  const views = page.getByRole('navigation', { name: 'Views' });
+  await views.getByText('History').click();
+  const commits = page.getByTestId('commit');
+  await expect(commits.first()).toContainText('Rename system “Webshop” to “Online shop”');
+  const detail = page.getByTestId('commit-detail');
+  await expect(detail.getByTestId('diff-entry').first()).toContainText('Online shop');
+  await page.waitForTimeout(300);
+  await shot(page, 'history');
+
+  // Revert: a new commit that undoes it.
+  page.once('dialog', (d) => d.accept());
+  await detail.getByRole('button', { name: 'Revert' }).click();
+  await expect(commits.first()).toContainText('Revert “Rename system “Webshop” to “Online shop””');
+  // Restore to before the revert: the rename is back...
+  await commits.nth(1).click();
+  await expect(detail).toContainText('Rename system “Webshop”');
+  page.once('dialog', (d) => d.accept());
+  await detail.getByRole('button', { name: 'Restore to here' }).click();
+  await expect(commits.first()).toContainText('Restore to');
+  await views.getByText('Diagrams').click();
+  await expect(node(page, 'Online shop')).toBeVisible();
+  // ...and reverting that restore puts the original name back for the next tests.
+  await views.getByText('History').click();
+  await expect(commits.first()).toContainText('Restore to');
+  page.once('dialog', (d) => d.accept());
+  await detail.getByRole('button', { name: 'Revert' }).click();
+  await expect(commits.first()).toContainText('Revert “Restore to');
+  await views.getByText('Diagrams').click();
+  await expect(node(page, 'Webshop')).toBeVisible();
+});
+
+test('an AI agent editing over MCP shows up live, step by step, as one commit', async ({
+  page,
+  request,
+}) => {
+  test.skip(test.info().project.name === 'demo', 'needs the MCP endpoint');
+  await openHome(page);
+  const call = (id: number, name: string, args: object) =>
+    request.post('mcp', {
+      headers: { accept: 'application/json, text/event-stream' },
+      data: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } },
+    });
+  const sync = call(1, 'sync_model', {
+    landscape: 'Webshop',
+    spec: {
+      systems: [
+        { name: 'Recommendations', description: 'Suggests products' },
+        { name: 'Reviews', description: 'Customer reviews' },
+        { name: 'Loyalty', description: 'Points and rewards' },
+      ],
+    },
+  });
+  // People watching see the agent at work and each new system as it lands.
+  await expect(page.getByTestId('agent-editing')).toBeVisible({ timeout: 10_000 });
+  await expect(node(page, 'Recommendations')).toBeVisible();
+  await expect(node(page, 'Recommendations').locator('[data-flash]')).toBeVisible();
+  await shot(page, 'agent-live');
+  expect((await sync).ok()).toBe(true);
+  await expect(node(page, 'Loyalty')).toBeVisible();
+  const done = await (
+    await call(2, 'finish_change', { landscape: 'Webshop', message: 'Add three shop services' })
+  ).json();
+  expect(done.result.content[0].text).toMatch(/^Committed/);
+  await expect(page.getByTestId('agent-editing')).toBeHidden({ timeout: 10_000 });
+  await page.getByRole('navigation', { name: 'Views' }).getByText('History').click();
+  await expect(page.getByTestId('commit').first()).toContainText('Add three shop services');
+  await expect(page.getByTestId('commit').first()).toContainText('AI agent');
+  // Undo the whole agent change in one go (keeps the next tests unchanged).
+  page.once('dialog', (d) => d.accept());
+  await page.getByTestId('commit-detail').getByRole('button', { name: 'Revert' }).click();
+  await expect(page.getByTestId('commit').first()).toContainText(
+    'Revert “Add three shop services”',
+  );
+});
+
 test('creates a system, zooms in, adds an app and a store and connects them', async ({ page }) => {
   await openHome(page);
   await page.getByTestId('add-system').click();

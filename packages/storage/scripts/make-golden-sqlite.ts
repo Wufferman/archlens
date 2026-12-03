@@ -57,6 +57,29 @@ await repo.settings.insert([
     updatedAt: now,
   },
 ]);
+const first = buildDemoWorkspace()[0]!;
+const obj = first.objects[0]!;
+await repo.commits.insert([
+  {
+    id: uuidv7(),
+    landscapeId: first.landscape.id,
+    parentId: null,
+    authorKey: 'golden@example.com',
+    authorName: 'Golden',
+    message: `Rename ${obj.type} “${obj.name}”`,
+    changes: [
+      {
+        entity: 'objects',
+        id: obj.id,
+        before: { ...obj, name: `${obj.name} (old)` },
+        after: { ...obj },
+      },
+    ],
+    truncated: false,
+    sealed: true,
+    createdAt: now,
+  },
+]);
 const { sql } = await import('kysely');
 await sql`PRAGMA wal_checkpoint(TRUNCATE)`.execute((repo as never as { db: Kysely<unknown> }).db);
 await sql`PRAGMA journal_mode = DELETE`.execute((repo as never as { db: Kysely<unknown> }).db);

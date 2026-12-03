@@ -5,6 +5,7 @@ import {
   deliveryPathFor,
   diagramPathFor,
   href,
+  historyPathFor,
   infrastructurePathFor,
   navigate,
 } from '../lib/router';
@@ -264,7 +265,11 @@ export function UserMenu() {
 }
 
 /** Switch between the C4 diagrams, the delivery (CI/CD) and the infrastructure views. */
-export function ViewTabs({ active }: { active: 'diagrams' | 'delivery' | 'infrastructure' }) {
+export function ViewTabs({
+  active,
+}: {
+  active: 'diagrams' | 'delivery' | 'infrastructure' | 'history';
+}) {
   const snapshot = useStore((s) => s.snapshot);
   const lastDiagram = useStore((s) => s.lastDiagramId);
   if (!snapshot) return null;
@@ -286,6 +291,7 @@ export function ViewTabs({ active }: { active: 'diagrams' | 'delivery' | 'infras
       short: 'Infra',
       path: infrastructurePathFor(L),
     },
+    { key: 'history', label: 'History', short: 'History', path: historyPathFor(L) },
   ] as const;
   return (
     <nav

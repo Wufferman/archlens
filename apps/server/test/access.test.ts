@@ -148,6 +148,22 @@ describe('roles', () => {
     expect((await call('admin@acme.test', 'GET', '/api/federation')).statusCode).toBe(200);
   });
 
+  it('history: everyone reads it, authors are the signed-in people, viewers cannot revert', async () => {
+    await call('dev@acme.test', 'PATCH', `/api/objects/${objectId}`, { name: 'Renamed by dev' });
+    const h = await call('vic@acme.test', 'GET', `/api/landscapes/${landscapeId}/history`);
+    expect(h.statusCode).toBe(200);
+    const [latest] = h.json().commits;
+    expect(latest).toMatchObject({ authorKey: 'dev@acme.test', authorName: 'dev' });
+    expect(latest.message).toMatch(/^Rename/);
+    expect((await call('vic@acme.test', 'GET', `/api/commits/${latest.id}`)).statusCode).toBe(200);
+    expect(
+      (await call('vic@acme.test', 'POST', `/api/commits/${latest.id}/revert`, {})).statusCode,
+    ).toBe(403);
+    const reverted = await call('dev@acme.test', 'POST', `/api/commits/${latest.id}/revert`, {});
+    expect(reverted.statusCode).toBe(200);
+    expect(reverted.json().data.reverted).toBe(latest.id);
+  });
+
   it('keeps at least one admin and never lets admins lock themselves out', async () => {
     const r = await call(
       'admin@acme.test',
