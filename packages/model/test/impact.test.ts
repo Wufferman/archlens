@@ -184,6 +184,16 @@ describe('resilience report', () => {
     expect(rep.unplaced).toEqual([]);
   });
 
+  it('recognises production by name even when another environment comes later', () => {
+    const { b } = setup();
+    const qa = b.environment('QA');
+    qa.position = 3; // after Production in promotion order
+    const rep = computeResilience(b.build());
+    expect(rep.risks[0]!.environment?.name).toBe('Production');
+    const qaWeight = rep.risks.find((r) => r.environment?.name === 'Staging')?.weight;
+    expect(qaWeight).toBe(0.25); // QA 0.5, Staging 0.25
+  });
+
   it('reports what is not placed anywhere and what nothing uses', () => {
     const b = new SnapshotBuilder();
     const sys = b.object('system', 'Tools');

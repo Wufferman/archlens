@@ -37,6 +37,7 @@ export class LocalClient implements LocalDataClient {
   pipelines!: LocalDataClient['pipelines'];
   deployments!: LocalDataClient['deployments'];
   delivery!: LocalDataClient['delivery'];
+  hosts!: LocalDataClient['hosts'];
 
   private bind() {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -51,6 +52,7 @@ export class LocalClient implements LocalDataClient {
     this.pipelines = wrap(this.svc.pipelines);
     this.deployments = wrap(this.svc.deployments);
     this.delivery = wrap(this.svc.delivery);
+    this.hosts = wrap(this.svc.hosts);
   }
 
   static async open(name = DEMO_DB_NAME): Promise<LocalClient> {

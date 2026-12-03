@@ -93,7 +93,9 @@ export class HttpClient implements DataClient {
     delete: (id) => this.del(`/flows/${id}`),
   };
 
-  private crud<K extends 'environments' | 'pipelines' | 'deployments'>(kind: K): DataClient[K] {
+  private crud<K extends 'environments' | 'pipelines' | 'deployments' | 'hosts'>(
+    kind: K,
+  ): DataClient[K] {
     return {
       list: (landscapeId: string) => this.get(`/landscapes/${landscapeId}/${kind}`),
       create: (landscapeId: string, input: unknown) =>
@@ -106,6 +108,7 @@ export class HttpClient implements DataClient {
   environments = this.crud('environments');
   pipelines = this.crud('pipelines');
   deployments = this.crud('deployments');
+  hosts = this.crud('hosts');
 
   delivery: DataClient['delivery'] = {
     view: (landscapeId) => this.get(`/landscapes/${landscapeId}/delivery`),

@@ -411,11 +411,19 @@ export function computeResilience(snapshot: LandscapeSnapshot): ResilienceReport
       reasons,
     });
   }
-  // Environments ranked by position: the last one (production) weighs 1, the one before 0.5, …
-  const envRank = [...snapshot.environments].sort((a, b) => b.position - a.position);
+  // Production-like environments (by name) weigh 1. The others are ranked by promotion order:
+  // the one closest to production 0.5, the one before 0.25, … Without a production-like name,
+  // the last environment in promotion order counts as production.
+  const isProd = (e: Environment) => /\b(prod|production|live)\b/i.test(e.name);
+  const hasProd = snapshot.environments.some(isProd);
+  const envRank = [...snapshot.environments]
+    .filter((e) => !isProd(e))
+    .sort((a, b) => b.position - a.position);
   const envWeight = (id: string | null) => {
-    const i = envRank.findIndex((e) => e.id === id);
-    return i < 0 ? 1 : 0.5 ** i;
+    const env = snapshot.environments.find((e) => e.id === id);
+    if (!env || isProd(env)) return 1;
+    const i = envRank.indexOf(env);
+    return 0.5 ** (hasProd ? i + 1 : i);
   };
   // A host nested in another one that takes down exactly the same services adds nothing
   // (the Docker runtime on a NAS): report the outermost one only.

@@ -1,7 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { diagramPath, diagramTitle, indexById, type Diagram } from '@archlens/model';
 import { setTheme, useStore } from '../store';
-import { deliveryPathFor, diagramPathFor, href, navigate } from '../lib/router';
+import {
+  deliveryPathFor,
+  diagramPathFor,
+  href,
+  infrastructurePathFor,
+  navigate,
+} from '../lib/router';
 import { branding } from '../lib/branding';
 import { logout } from '../lib/auth';
 
@@ -177,8 +183,8 @@ export function UserMenu() {
   );
 }
 
-/** Switch between the C4 diagrams and the delivery (CI/CD) view of a landscape. */
-export function ViewTabs({ active }: { active: 'diagrams' | 'delivery' }) {
+/** Switch between the C4 diagrams, the delivery (CI/CD) and the infrastructure views. */
+export function ViewTabs({ active }: { active: 'diagrams' | 'delivery' | 'infrastructure' }) {
   const snapshot = useStore((s) => s.snapshot);
   const lastDiagram = useStore((s) => s.lastDiagramId);
   if (!snapshot) return null;
@@ -189,6 +195,7 @@ export function ViewTabs({ active }: { active: 'diagrams' | 'delivery' }) {
   const tabs = [
     { key: 'diagrams', label: 'Diagrams', path: diagramId ? diagramPathFor(L, diagramId) : null },
     { key: 'delivery', label: 'Delivery', path: deliveryPathFor(L) },
+    { key: 'infrastructure', label: 'Infrastructure', path: infrastructurePathFor(L) },
   ] as const;
   return (
     <nav

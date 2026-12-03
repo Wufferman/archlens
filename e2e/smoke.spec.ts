@@ -117,6 +117,58 @@ test('delivery view shows repositories, pipelines, environments and what they ta
   await expect(node(page, 'Webshop')).toBeVisible();
 });
 
+test('infrastructure: where things run, what-if failures and single points of failure', async ({
+  page,
+}) => {
+  await openHome(page);
+  await page.getByRole('navigation', { name: 'Views' }).getByText('Infrastructure').click();
+  const nas = page.getByTestId('host-Office Synology DS920+');
+  await expect(nas).toBeVisible();
+  // nested: Docker (Container Manager) runs inside the Synology
+  await expect(nas.getByTestId('host-Container Manager')).toContainText('Docker Compose');
+  await expect(page.getByTestId('host-simply.com web hotel')).toContainText('IIS');
+  await expect(
+    page.getByRole('region', { name: 'Environment Production' }).getByText('Message broker VM'),
+  ).toBeVisible();
+  await expect(page.getByTestId('risk-Message broker VM')).toContainText('single point of failure');
+
+  // what if the broker VM goes down?
+  await page.getByRole('button', { name: 'What if Message broker VM goes down?' }).click();
+  const panel = page.getByRole('complementary', { name: 'What if' });
+  await expect(page.getByTestId('impact-summary')).toContainText('If Message broker VM goes down');
+  await expect(panel).toContainText('Order processing');
+  await expect(page.getByTestId('host-Message broker VM')).toContainText('down');
+  await page.setViewportSize({ width: 1440, height: 1180 });
+  await page.waitForTimeout(300);
+  await shot(page, 'infrastructure');
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // slowness: the queue is asynchronous, so its users get a backlog instead of slowing down
+  await page.getByRole('button', { name: 'slows down' }).click();
+  await expect(page.getByTestId('impact-summary')).toContainText('slows down');
+  await expect(panel).toContainText('work queues up');
+  await page.getByRole('button', { name: 'Close what-if' }).click();
+
+  // add a second broker in production: the VM is no longer a single point of failure
+  await page.getByRole('button', { name: '+ Host' }).click();
+  await page.getByLabel('Host name').fill('Backup broker');
+  await page.getByLabel('Host kind').selectOption('vm');
+  await page.getByLabel('Environment', { exact: true }).selectOption({ label: 'Production' });
+  await page.getByRole('dialog').getByText('Order Queue').click();
+  await page.getByRole('button', { name: 'Add host' }).click();
+  await expect(page.getByTestId('host-Backup broker')).toContainText('Order Queue');
+  await expect(page.getByTestId('risk-Message broker VM')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('host-Backup broker')).toBeVisible({ timeout: 20_000 });
+
+  // delete it again
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Edit Backup broker' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByTestId('host-Backup broker')).toHaveCount(0);
+  await expect(page.getByTestId('risk-Message broker VM')).toBeVisible();
+});
+
 test('AI assistant: prompt, paste an answer, preview and apply it', async ({ page }) => {
   await openHome(page);
   await page.getByRole('button', { name: '✦ AI' }).click();
