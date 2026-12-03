@@ -24,6 +24,10 @@
 - [x] White labeling: name, logo, favicon, colour scheme at runtime (`branding.json` / env)
 - [x] Optional sign-in: OAuth2/OpenID Connect (GitHub, Google, GitLab, Microsoft, any issuer)
       with PKCE + state and an email allowlist, plus email + password; API/MCP bearer token
+- [x] Infrastructure: nested hosts (server, VM, NAS, cluster, Docker, web hosting, cloud,
+      serverless, managed DB) per environment with what runs on each; what-if simulator (down /
+      slow, redundancy-aware, async links absorb slowness); resilience report (ranked single
+      points of failure, no failover, unplaced, unused); REST, MCP tools and sync `hosts`
 - [x] Quiet "Buy me a coffee" link with a generated PayPal-styled QR; off for rebranded products
 - [x] E2E (Playwright) in both modes, screenshots in `docs/screenshots`
 - [x] README, DECISIONS, UPGRADING, docs for AI/MCP and white labeling, MIT licence
@@ -31,14 +35,18 @@
 
 ## Status (2026-12-03)
 
-- Unit tests: model 77, storage 59, core 48, mcp 4, web 19, server 27 (all passing; storage
-  contract tests also verified against real PostgreSQL, MySQL, MariaDB and MongoDB containers).
-- E2E: 31 passed, 2 skipped across full-stack, demo and auth (OAuth round trip against a mock
+- Unit tests: model 91, storage 60, core 53, mcp 5, web 19, server 28 (all passing; storage
+  and core tests also verified against real PostgreSQL, MySQL, MariaDB and MongoDB containers:
+  storage 108, core 137).
+- E2E: 33 passed, 2 skipped across full-stack, demo and auth (OAuth round trip against a mock
   OpenID Connect provider). MCP-through-proxy is full-stack only; demo reset is demo only.
 - Docker: every compose profile (default SQLite, postgres, mysql, mariadb, mongodb) starts and
   reports its driver on `/api/health` through nginx on :8080, `/mcp` answers, BRAND_* env vars
   produce `branding.json`, and sign-in works through the proxy (password login, MCP token,
   stdio MCP, OAuth redirect URI derived with the right host, port and scheme).
+- Upgrade to infrastructure (0003) verified in Docker: the previous image on PostgreSQL, then
+  the new image on the same volume: backup written, migration applied, all data kept. Fresh
+  MongoDB and MySQL installs seed the demo infrastructure.
 
 ## Log
 
@@ -49,3 +57,5 @@
   Optional sign-in: OAuth2/OpenID Connect and password.
 - **2026-12-03:** "Buy me a coffee" (footer, demo banner, shortcuts dialog, one-time card),
   runtime QR generation, README, PROGRESS checklist.
+- **2026-12-03:** Infrastructure view (hosts, nesting, environments), what-if impact analysis
+  and resilience report; migration 0003, export format v3, MCP tools, docs.

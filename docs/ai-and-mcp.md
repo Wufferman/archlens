@@ -70,15 +70,18 @@ Or from a checkout: `ARCHLENS_URL=http://localhost:8080 pnpm --filter @archlens/
 | `sync_model`                                                  | Declarative, idempotent sync with `dry_run` and opt-in `prune`             |
 | `search_model`, `get_object`                                  | Find objects; one object with children and in/out connections              |
 | `get_delivery`                                                | Repositories, pipelines, environments, what runs where, what talks to what |
+| `get_infrastructure`                                          | Hosts (servers, NAS, clusters, Docker, hosting) and what runs on each      |
+| `analyze_impact`                                              | What if a service or host goes down or slows down                          |
+| `resilience_report`                                           | Single points of failure, apps without failover, unplaced apps             |
 | `create_object`, `update_object`, `delete_object`             | Single-object edits (by id, path such as `Webshop/API`, or name)           |
 | `create_connection`, `update_connection`, `delete_connection` | Single-connection edits                                                    |
 | `delete_environment`, `delete_pipeline`                       | Delivery clean-up                                                          |
 | `export_landscape`                                            | Full JSON backup                                                           |
 
 **Resources:** `archlens://docs/sync-format`, `archlens://landscapes`, and per landscape
-`archlens://landscapes/{id}/overview`, `…/spec` and `…/delivery`.
+`archlens://landscapes/{id}/overview`, `…/spec`, `…/delivery` and `…/infrastructure`.
 
-**Prompts:** `document_codebase`, `update_delivery`, `review_architecture`. These are the same
+**Prompts:** `document_codebase`, `update_delivery`, `map_infrastructure`, `review_architecture`. These are the same
 texts the in-app assistant generates.
 
 ### Security

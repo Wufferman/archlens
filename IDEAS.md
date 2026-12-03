@@ -7,3 +7,8 @@
 - Structurizr DSL import; Mermaid/Structurizr export.
 - A GitHub Action that runs `sync` from the repository on every merge and comments drift on PRs.
 - Health/status overlays on the delivery view from a monitoring endpoint (opt-in, self-hosted).
+- Explicit per-connection settings for the failure analysis (sync/async, criticality, timeouts,
+  retries, circuit breakers) instead of the technology-name heuristic.
+- Infrastructure overlay on diagrams (badge each app with its hosts; colour by what-if status).
+- Import hosts from Docker/Kubernetes/Terraform state, or live health from a monitoring endpoint.
+- Capacity numbers per host (replicas, CPU) so "reduced capacity" can say by how much.
