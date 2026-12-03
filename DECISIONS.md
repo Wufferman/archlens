@@ -174,3 +174,33 @@ Format: date — decision — why — alternative considered.
   reconnects by itself), CRDTs (Yjs) for character-level merging, rejected as heavy for
   structured records edited field by field. Limitation: live updates reach the clients of one
   server process (see IDEAS.md for multi-replica fan-out).
+- **2026-12-03: Links between landscapes are their own records, owned by the "from" side.**
+  A `LandscapeLink` points from a system/app/store (or the whole landscape) to a landscape and
+  optionally an object in it, on this instance or on a connected one, with a description and
+  technology. It belongs to the source landscape, so it is exported, imported and deleted with
+  it (export format v5, migration `0005_landscape_links`). It remembers the target's names so a
+  deleted target, or an instance that can no longer be reached, still shows something useful (⚠).
+  Alternatives: cross-landscape `Connection`s, rejected because every diagram, lifting,
+  delivery and failure-analysis rule assumes both ends are in one snapshot; a shared "global"
+  object registry, rejected as a much bigger model change. Only systems, apps and stores can be
+  linked, which is what other teams see of a landscape anyway.
+- **2026-12-03: The landscape map is derived, not stored.** `buildLandscapeMap` (pure, in
+  `@archlens/model`) builds it from every landscape's catalogue, the links, and what connected
+  instances answer at that moment; the web draws it with ELK. Both directions between two
+  landscapes are drawn as one line with two arrowheads (two lines overlapped and could not be
+  clicked apart). Every landscape a connected instance shares is on the map, linked or not, so
+  people can discover them. Hand-dragged positions are not saved (IDEAS.md).
+- **2026-12-03: Instance connections with exchanged keys.** Each side generates a key
+  (`archlens-key-1.` + base64url JSON of its URL, name and a random 256-bit secret) and hands it
+  over out of band. The connection is open only when each side holds the other's key: callers
+  authenticate with `Bearer <secret>`; we keep a SHA-256 of the secret we issued (compared in
+  constant time) and the other side's secret in plain text, because we must present it. Either
+  side closes: both secrets are wiped and the other side is told (`/peer/bye`); if it is
+  offline, its next call is refused (401) and it marks itself closed. Only a catalogue is shared
+  (landscape names; systems, apps and stores with name, type, description), plus the links that
+  point at the other side so it can show them as incoming. Alternatives: OAuth client
+  credentials between instances (needs an authorization server), mutual TLS (needs a CA and
+  proxy configuration), one shared secret (cannot tell who closed it, and one side could not
+  rotate alone). The peer endpoints are exempt from session sign-in (they have their own bearer
+  check); the admin endpoints are not. Instances are reached at `PUBLIC_URL`, falling back to
+  the request's host; the name is `INSTANCE_NAME`, then `BRAND_NAME`.

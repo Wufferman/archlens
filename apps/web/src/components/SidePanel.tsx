@@ -20,6 +20,7 @@ import {
 } from '../actions';
 import { colorFor, TYPE_LABELS, TypeIcon } from '../lib/c4';
 import { Button, Field, inputClass } from './ui';
+import { LandscapeLinks } from './LandscapeLinks';
 
 interface Props {
   diagram: Diagram;
@@ -226,6 +227,7 @@ function ObjectPanel({
           )}
         </ul>
       </Section>
+      <LandscapeLinks object={object} readOnly={ro} />
       {connections.length > 0 && (
         <Section title={`Connections (${connections.length})`}>
           <ul className="space-y-1 text-sm">

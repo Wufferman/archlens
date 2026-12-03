@@ -214,6 +214,13 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
         <HeaderActions>
           <Button
             variant="ghost"
+            onClick={() => navigate('/map')}
+            title="All landscapes and the links between them"
+          >
+            Map
+          </Button>
+          <Button
+            variant="ghost"
             onClick={() => setAiOpen(true)}
             title="Let an AI agent document your codebase into this model"
           >

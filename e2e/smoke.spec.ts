@@ -513,3 +513,117 @@ test('live collaboration: two people see each other, their edits and selections'
   });
   await otherContext?.close();
 });
+
+test('landscape map: linked landscapes, a new link from a system, edit and delete it', async ({
+  page,
+}) => {
+  await openHome(page);
+  // The demo has two landscapes that depend on each other.
+  await page.getByRole('button', { name: 'Map' }).click();
+  const map = page.getByTestId('landscape-map');
+  await expect(map.locator('[data-testid="map-node"][data-name="Webshop"]')).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(map.locator('[data-testid="map-node"][data-name="Back office"]')).toBeVisible();
+  // Both directions between the two are drawn as one line.
+  await expect(map.getByText('2 links')).toBeVisible();
+  await page.waitForTimeout(400);
+  await shot(page, 'landscape-map');
+
+  // Link from a system on its properties panel.
+  await page.getByRole('button', { name: 'All landscapes' }).click();
+  await page.getByRole('button', { name: /^Webshop/ }).click();
+  await expect(node(page, 'Webshop')).toBeVisible({ timeout: 20_000 });
+  await node(page, 'Email Service').click();
+  const panel = page.getByRole('complementary', { name: 'Properties' });
+  await panel.getByTestId('add-landscape-link').click();
+  const dialog = page.getByRole('dialog', { name: 'Link to another landscape' });
+  await dialog.getByLabel('To landscape').selectOption({ label: 'Back office' });
+  await dialog.getByLabel('To', { exact: true }).selectOption({ label: 'ERP (system)' });
+  await dialog.getByLabel('Description').fill('Sends invoices');
+  await dialog.getByLabel('Technology').fill('SMTP');
+  await dialog.getByRole('button', { name: 'Create link' }).click();
+  await expect(panel.getByTestId('outgoing-link')).toContainText('ERP in Back office');
+  await shot(page, 'landscape-link-panel');
+
+  // It shows up on the map, as a third link between the same two landscapes.
+  await page.goto(test.info().project.name === 'demo' ? './#/map' : './map');
+  await expect(map.getByText('3 links')).toBeVisible({ timeout: 20_000 });
+  await map.getByText('3 links').click({ force: true }); // the label's background sits on top of its text
+  const details = page.getByTestId('map-panel');
+  await expect(details).toContainText('Email Service → ERP');
+  const item = details.locator('li', { hasText: 'Email Service → ERP' });
+  await item.getByRole('button', { name: 'Edit' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit link' });
+  await edit.getByLabel('Technology').fill('SMTP relay');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(details).toContainText('[SMTP relay]');
+  page.once('dialog', (d) => d.accept());
+  await item.getByRole('button', { name: 'Delete' }).click();
+  await expect(map.getByText('2 links')).toBeVisible();
+  await expect(details).not.toContainText('Email Service');
+});
+
+test('connections: keys exchanged in the UI open a connection that either side can close', async ({
+  page,
+}) => {
+  test.skip(test.info().project.name === 'demo', 'needs a server');
+  // One server connected to itself is enough to drive the whole UI: side A creates a key,
+  // side B is created with A's key, then A adds B's key and both report connected.
+  await page.goto('./connections');
+  await expect(page.getByText('No connections yet')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: '+ New connection' }).click();
+  await page.getByRole('dialog').getByRole('textbox').last().fill('Side A');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Create my key', exact: true })
+    .click();
+  const keyA = await page.getByTestId('our-key').inputValue();
+  expect(keyA).toMatch(/^archlens-key-1\./);
+  await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByTestId('peer')).toHaveCount(1);
+  await expect(page.getByTestId('peer-status')).toHaveText('Waiting');
+
+  await page.getByRole('button', { name: '+ New connection' }).click();
+  await page.getByLabel('Their key', { exact: true }).fill(keyA);
+  await page.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click();
+  const keyB = await page.getByTestId('our-key').inputValue();
+  await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByTestId('peer')).toHaveCount(2);
+
+  await page
+    .getByTestId('peer')
+    .filter({ hasText: 'Side A' })
+    .getByRole('button', { name: 'Add their key' })
+    .click();
+  await page.getByLabel('Their key', { exact: true }).fill(keyB);
+  await page.getByRole('dialog').getByRole('button', { name: 'Add key', exact: true }).click();
+  await expect(page.getByTestId('peer-status').first()).toHaveText('Connected');
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Check now' }).click();
+  await expect(page.getByTestId('peer-status')).toHaveText(['Connected', 'Connected']);
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Browse landscapes' }).click();
+  await expect(page.getByTestId('remote-landscapes')).toContainText('Back office');
+  await page.waitForTimeout(400);
+  await shot(page, 'connections-browse');
+  await page.keyboard.press('Escape');
+  await shot(page, 'connections');
+
+  // The other instance's landscapes show up on the map.
+  await page.getByRole('button', { name: 'Landscape map' }).click();
+  await expect(page.getByText(/^on /).first()).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(400);
+  await shot(page, 'landscape-map-connected');
+
+  // Close from one side: it tells the other side, which closes too.
+  await page.goto('./connections');
+  page.once('dialog', (d) => d.accept());
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Close connection' }).click();
+  await page.reload();
+  await expect(page.getByTestId('peer-status')).toHaveText(['Closed', 'Closed']);
+  await expect(page.getByTestId('peer').nth(1)).toContainText('Closed by');
+  for (let i = 0; i < 2; i++) {
+    page.once('dialog', (d) => d.accept());
+    await page.getByTestId('peer').first().getByRole('button', { name: 'Remove' }).click();
+  }
+  await expect(page.getByText('No connections yet')).toBeVisible();
+});

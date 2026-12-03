@@ -136,6 +136,10 @@ export function buildLandscapeMap(
   };
   for (const l of local.landscapes) addNode(localKey(l.id), l, null, null);
   const peers = new Map(remotes.map((r) => [r.peerId, r]));
+  // Everything a connected instance shares is on the map, linked or not (so it can be discovered).
+  for (const r of remotes)
+    if (r.status === 'connected')
+      for (const l of r.landscapes ?? []) addNode(remoteKey(r.peerId, l.id), l, r.peerId, r.name);
 
   const mark = (key: string, id: string | null, name: string) => {
     const n = nodes.get(key);

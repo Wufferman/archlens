@@ -95,6 +95,11 @@ export class LocalClient implements LocalDataClient {
   deployments!: LocalDataClient['deployments'];
   delivery!: LocalDataClient['delivery'];
   hosts!: LocalDataClient['hosts'];
+  links!: LocalDataClient['links'];
+
+  async map() {
+    return json({ local: await this.svc.workspace(), remotes: [] });
+  }
 
   private bind() {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -110,6 +115,7 @@ export class LocalClient implements LocalDataClient {
     this.deployments = wrap(this.svc.deployments);
     this.delivery = wrap(this.svc.delivery);
     this.hosts = wrap(this.svc.hosts);
+    this.links = wrap(this.svc.links);
   }
 
   static async open(name = DEMO_DB_NAME): Promise<LocalClient> {

@@ -38,6 +38,14 @@ code over MCP.
   NAS) and per environment. Simulate a host or service going down or slowing down and see
   the affected services, broken flows and people. A resilience report ranks single points of
   failure and lists apps without failover. See [docs/infrastructure.md](docs/infrastructure.md).
+- **Landscape map and links.** Link a system in one landscape to a system in another, and see
+  every landscape and how they depend on each other on one map. See
+  [docs/landscape-map.md](docs/landscape-map.md).
+- **Connected instances.** Connect two archlens servers by exchanging keys generated on each
+  side. They can then discover and link to each other's landscapes and systems, and either side
+  can close the connection again.
+- **Real-time collaboration.** Several people edit the same landscape at once: changes appear
+  live, with who is here, what they have selected and where their pointer is.
 - **AI agents.** A declarative, idempotent `sync` format, an **MCP server** (HTTP at `/mcp` and
   stdio), and an in-app **AI assistant** that writes prompts for your coding agent and applies its
   answer with a preview.
@@ -172,6 +180,7 @@ Other settings:
 | `MCP_ENABLED` / `MCP_TOKEN`            | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth |
 | `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`      | sign-in off    | Sign-in, see [Authentication](#authentication)         |
 | `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, … | archlens       | White labeling (web container), see the docs           |
+| `INSTANCE_NAME`                        | archlens       | Name shown to connected instances, see the map docs    |
 
 ## Delivery view
 

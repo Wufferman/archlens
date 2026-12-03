@@ -6,6 +6,8 @@ import { ViewPage } from './pages/ViewPage';
 import { DeliveryPage } from './pages/DeliveryPage';
 import { InfrastructurePage } from './pages/InfrastructurePage';
 import { LandscapesPage } from './pages/LandscapesPage';
+import { MapPage } from './pages/MapPage';
+import { ConnectionsPage } from './pages/ConnectionsPage';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
@@ -129,6 +131,12 @@ export function App() {
       break;
     case 'landscapes':
       page = <LandscapesPage />;
+      break;
+    case 'map':
+      page = <MapPage />;
+      break;
+    case 'connections':
+      page = <ConnectionsPage />;
       break;
     case 'diagram':
       page = (

@@ -43,6 +43,8 @@ export function usePath(): string {
 export type Route =
   | { name: 'home' }
   | { name: 'landscapes' }
+  | { name: 'map' }
+  | { name: 'connections' }
   | { name: 'landscape'; landscapeId: string }
   | { name: 'diagram'; landscapeId: string; diagramId: string }
   | { name: 'delivery'; landscapeId: string }
@@ -54,6 +56,8 @@ export function parseRoute(path: string): Route {
   const parts = path.split('?')[0]!.split('/').filter(Boolean);
   if (parts.length === 0) return { name: 'home' };
   if (parts[0] === 'landscapes' && parts.length === 1) return { name: 'landscapes' };
+  if (parts[0] === 'map' && parts.length === 1) return { name: 'map' };
+  if (parts[0] === 'connections' && parts.length === 1) return { name: 'connections' };
   if (parts[0] === 'l' && parts.length === 2) return { name: 'landscape', landscapeId: parts[1]! };
   if (parts[0] === 'l' && parts[2] === 'd' && parts.length === 4) {
     return { name: 'diagram', landscapeId: parts[1]!, diagramId: parts[3]! };

@@ -55,6 +55,7 @@ suite.
 | `0002_delivery`                 | 2             | Environments, pipelines, deployment details               |
 | `0003_infrastructure`           | 3             | Hosts: where apps run (see `docs/infrastructure.md`)      |
 | `0004_pipeline_deploy_provider` | 4             | A pipeline's separate CD system (empty for existing ones) |
+| `0005_landscape_links`          | 5             | Links between landscapes, connected instances             |
 
 Each one only adds tables or columns with a default (or collections, indexes and default values in
 MongoDB and the browser), so existing data is never lost. Migrations are also safe to re-run, for

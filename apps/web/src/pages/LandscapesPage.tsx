@@ -36,6 +36,14 @@ export function LandscapesPage() {
       <HeaderBar>
         <Logo />
         <HeaderActions>
+          <Button variant="ghost" onClick={() => navigate('/map')} data-testid="open-map">
+            Landscape map
+          </Button>
+          {client().federation && (
+            <Button variant="ghost" onClick={() => navigate('/connections')}>
+              Connections
+            </Button>
+          )}
           <Button variant="ghost" onClick={importLandscapeJson}>
             Import JSON
           </Button>

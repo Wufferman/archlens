@@ -34,14 +34,19 @@
 - [x] README, DECISIONS, UPGRADING, docs for AI/MCP and white labeling, MIT licence
 - [x] Docker images for amd64 and arm64 published to GitHub Container Registry from `main`
       and release tags
+- [x] Phone layout and stale-tab recovery; real-time collaboration with presence
+- [x] Links between landscapes and a landscape map (UI, REST, MCP `get_landscape_map`, export v5)
+- [x] Connected instances: key exchange, discovery of each other's landscapes, close from
+      either side
 - [x] Pushed to GitHub (`claude/fervent-gauss-rs1fml`)
 
 ## Status (2026-12-03)
 
-- Unit tests: model 92, storage 62, core 53, mcp 5, web 19, server 28 (all passing; storage
+- Unit tests: model 93, storage 69, core 60, mcp 5, web 20, server 31 (all passing; storage
   and core tests also verified against real PostgreSQL, MySQL, MariaDB and MongoDB containers:
   storage 110, core 137).
-- E2E: 33 passed, 2 skipped across full-stack, demo and auth (OAuth round trip against a mock
+- E2E: smoke 35 passed in full-stack + demo (landscape map, links, instance connections, live
+  collaboration and phone layout included); auth suite as before. Earlier: 33 passed, 2 skipped across full-stack, demo and auth (OAuth round trip against a mock
   OpenID Connect provider). MCP-through-proxy is full-stack only; demo reset is demo only.
 - Docker: every compose profile (default SQLite, postgres, mysql, mariadb, mongodb) starts and
   reports its driver on `/api/health` through nginx on :8080, `/mcp` answers, BRAND_* env vars
@@ -70,3 +75,6 @@
   timeouts).
 - **2026-12-03:** Real-time collaboration: live changes over SSE (server) and BroadcastChannel
   (demo tabs), presence avatars, shared selections and pointers.
+- **2026-12-03:** Links between landscapes, the landscape map, and connections between archlens
+  instances (keys exchanged both ways, discovery, close from either side); migration 0005,
+  export v5.

@@ -1,6 +1,6 @@
 import { ModelError, type ModelErrorCode } from '@archlens/model';
 import type { LiveEvent, PresenceLocation } from '@archlens/core';
-import type { DataClient, LiveTransport } from './client';
+import type { DataClient, FederationClient, LiveTransport, MapData } from './client';
 import { CLIENT_ID } from '../lib/client-id';
 import { SIGNED_OUT_EVENT } from '../lib/auth';
 
@@ -144,6 +144,25 @@ export class HttpClient implements DataClient {
 
   delivery: DataClient['delivery'] = {
     view: (landscapeId) => this.get(`/landscapes/${landscapeId}/delivery`),
+  };
+
+  links: DataClient['links'] = {
+    list: (landscapeId) => this.get(`/landscapes/${landscapeId}/links`),
+    create: (landscapeId, input) => this.post(`/landscapes/${landscapeId}/links`, input),
+    update: (id, input) => this.patch(`/links/${id}`, input),
+    delete: (id) => this.del(`/links/${id}`),
+  };
+
+  map = () => this.get<MapData>('/map');
+
+  federation: FederationClient = {
+    overview: () => this.get('/federation'),
+    create: (input) => this.post('/federation/peers', input),
+    addKey: (id, theirKey) => this.post(`/federation/peers/${id}/key`, { theirKey }),
+    check: (id) => this.post(`/federation/peers/${id}/check`, {}),
+    close: (id) => this.post(`/federation/peers/${id}/close`, {}),
+    remove: (id) => this.del(`/federation/peers/${id}`),
+    catalog: (id) => this.get(`/federation/peers/${id}/catalog`),
   };
 }
 

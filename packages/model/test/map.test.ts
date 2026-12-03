@@ -30,7 +30,7 @@ describe('landscape map', () => {
           peerId: 'peer-1',
           name: 'Partner archlens',
           status: 'connected',
-          landscapes: [catalogOf(remote)],
+          landscapes: [catalogOf(remote), catalogOf(new SnapshotBuilder('Partner HR').build())],
           incoming: [
             {
               id: 'x',
@@ -55,6 +55,11 @@ describe('landscape map', () => {
     const back = map.edges.find((e) => e.fromKey === partnerNode.key)!;
     expect(back.toKey).toBe(localKey(local.landscape.id));
     expect(back.links[0]).toMatchObject({ link: null, fromName: 'CRM', toName: 'API' });
+    // Their unlinked landscapes are on the map too, so they can be discovered.
+    expect(map.nodes.find((n) => n.name === 'Partner HR')).toMatchObject({
+      peerId: 'peer-1',
+      linked: [],
+    });
     // The closed connection: the box stays, from what the link remembered.
     const old = map.nodes.find((n) => n.peerId === 'peer-2')!;
     expect(old).toMatchObject({
