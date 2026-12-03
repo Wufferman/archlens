@@ -157,6 +157,26 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
     ],
     indexes: ['landscape_id', 'environment_id', 'object_id'],
   },
+  hosts: {
+    entity: 'hosts',
+    table: 'hosts',
+    columns: [
+      ...scoped,
+      c('name', 'name'),
+      c('description', 'text'),
+      c('kind', 'short', 'host_kind'),
+      c('technology', 'name'),
+      c('provider', 'name'),
+      c('location', 'name', 'host_location'),
+      c('url', 'text', 'host_url'),
+      c('parentId', 'nullableRef'),
+      c('environmentId', 'nullableRef'),
+      c('objectIds', 'json'),
+      c('position', 'number', 'sort_position'),
+      ...times,
+    ],
+    indexes: ['landscape_id', 'parent_id'],
+  },
 };
 
 export function toRow(spec: EntitySpec, entity: object): Record<string, unknown> {

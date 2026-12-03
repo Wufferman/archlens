@@ -72,6 +72,7 @@ function makeTx(db: Db, session?: ClientSession): RepositoryTx {
     environments: store(db, 'environments', session) as ScopedStore<EntityMap['environments']>,
     pipelines: store(db, 'pipelines', session) as ScopedStore<EntityMap['pipelines']>,
     deployments: store(db, 'deployments', session) as ScopedStore<EntityMap['deployments']>,
+    hosts: store(db, 'hosts', session) as ScopedStore<EntityMap['hosts']>,
   };
 }
 
@@ -87,6 +88,7 @@ const MONGO_INDEXES: Record<EntityName, string[]> = {
   environments: ['landscapeId'],
   pipelines: ['landscapeId'],
   deployments: ['landscapeId', 'environmentId', 'objectId'],
+  hosts: ['landscapeId', 'parentId'],
 };
 
 /** Collections that existed in schema version 1 (frozen). */
@@ -126,6 +128,14 @@ export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Prom
       }
     },
   },
+  {
+    version: 3,
+    name: '0003_infrastructure',
+    async up(db) {
+      const col = db.collection(ENTITY_SPECS.hosts.table);
+      for (const field of MONGO_INDEXES.hosts) await col.createIndex({ [field]: 1 });
+    },
+  },
 ];
 export const MONGO_SCHEMA_VERSION = MONGO_MIGRATIONS[MONGO_MIGRATIONS.length - 1]!.version;
 type Meta = { _id: string; version: number };
@@ -148,6 +158,7 @@ export class MongoRepository implements Repository {
   readonly environments: RepositoryTx['environments'];
   readonly pipelines: RepositoryTx['pipelines'];
   readonly deployments: RepositoryTx['deployments'];
+  readonly hosts: RepositoryTx['hosts'];
   private readonly db: Db;
 
   constructor(
@@ -166,6 +177,7 @@ export class MongoRepository implements Repository {
     this.environments = tx.environments;
     this.pipelines = tx.pipelines;
     this.deployments = tx.deployments;
+    this.hosts = tx.hosts;
   }
 
   /** Detect transaction support (replica set or mongos). Call after connecting. */

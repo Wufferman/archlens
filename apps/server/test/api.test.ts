@@ -133,6 +133,48 @@ describe('REST API', () => {
     expect((await call('DELETE', `/api/pipelines/${pipe.body.data.id}`)).status).toBe(200);
   });
 
+  it('serves infrastructure hosts and what-if analysis', async () => {
+    const created = await call('POST', '/api/landscapes', { name: 'Infra' });
+    const L = created.body.data.landscape.id;
+    const sys = await call('POST', `/api/landscapes/${L}/objects`, { type: 'system', name: 'S' });
+    const a = await call('POST', `/api/landscapes/${L}/objects`, {
+      type: 'app',
+      name: 'A',
+      parentId: sys.body.data.object.id,
+    });
+    const host = await call('POST', `/api/landscapes/${L}/hosts`, {
+      name: 'Synology',
+      kind: 'nas',
+      objectIds: [a.body.data.object.id],
+    });
+    expect(host.status).toBe(201);
+    const nested = await call('POST', `/api/landscapes/${L}/hosts`, {
+      name: 'Docker',
+      parentId: host.body.data.id,
+    });
+    expect(
+      (await call('PATCH', `/api/hosts/${host.body.data.id}`, { parentId: nested.body.data.id }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await call('PATCH', `/api/hosts/${host.body.data.id}`, { technology: 'DSM 7' })).body.data
+        .technology,
+    ).toBe('DSM 7');
+    expect((await call('GET', `/api/landscapes/${L}/hosts`)).body).toHaveLength(2);
+    const impact = await call('POST', `/api/landscapes/${L}/impact`, {
+      target: { kind: 'host', id: host.body.data.id },
+    });
+    expect(impact.body.services[0].object.name).toBe('A');
+    expect(impact.body.services[0].status).toBe('down');
+    expect(
+      (await call('POST', `/api/landscapes/${L}/impact`, { target: { kind: 'nope' } })).status,
+    ).toBe(400);
+    const rep = await call('GET', `/api/landscapes/${L}/resilience`);
+    expect(rep.body.risks[0].target.name).toBe('Synology');
+    const del = await call('DELETE', `/api/hosts/${host.body.data.id}`);
+    expect(del.body.changes.remove.hosts).toHaveLength(2);
+  });
+
   it('syncs a declarative spec and returns the model as a spec', async () => {
     const created = await call('POST', '/api/landscapes', { name: 'Synced' });
     const L = created.body.data.landscape.id;

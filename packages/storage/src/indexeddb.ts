@@ -29,6 +29,7 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase) => void> = {
       'flows',
     ]),
   2: (database) => createStores(database, ['environments', 'pipelines', 'deployments']),
+  3: (database) => createStores(database, ['hosts']),
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 

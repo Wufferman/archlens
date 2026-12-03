@@ -105,6 +105,7 @@ function makeTx(db: Db): RepositoryTx {
     environments: store(db, 'environments') as ScopedStore<EntityMap['environments']>,
     pipelines: store(db, 'pipelines') as ScopedStore<EntityMap['pipelines']>,
     deployments: store(db, 'deployments') as ScopedStore<EntityMap['deployments']>,
+    hosts: store(db, 'hosts') as ScopedStore<EntityMap['hosts']>,
   };
 }
 
@@ -121,6 +122,7 @@ export class SqlRepository implements Repository {
   readonly environments: RepositoryTx['environments'];
   readonly pipelines: RepositoryTx['pipelines'];
   readonly deployments: RepositoryTx['deployments'];
+  readonly hosts: RepositoryTx['hosts'];
   readonly db: Kysely<any>;
 
   constructor(
@@ -139,6 +141,7 @@ export class SqlRepository implements Repository {
     this.environments = tx.environments;
     this.pipelines = tx.pipelines;
     this.deployments = tx.deployments;
+    this.hosts = tx.hosts;
   }
 
   private migrator(): Migrator {

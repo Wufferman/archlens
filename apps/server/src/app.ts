@@ -191,6 +191,7 @@ export function buildApp(
     ['environments', svc.environments],
     ['pipelines', svc.pipelines],
     ['deployments', svc.deployments],
+    ['hosts', svc.hosts],
   ] as const) {
     app.get<{ Params: Params }>(`/api/landscapes/:id/${kind}`, (req) =>
       service.list(req.params.id),
@@ -203,6 +204,14 @@ export function buildApp(
     );
     app.delete<{ Params: Params }>(`/api/${kind}/:id`, (req) => service.delete(req.params.id));
   }
+
+  // Infrastructure analysis: what-if failures and single points of failure
+  app.post<{ Params: Params }>('/api/landscapes/:id/impact', (req) =>
+    svc.analysis.impact(req.params.id, req.body),
+  );
+  app.get<{ Params: Params }>('/api/landscapes/:id/resilience', (req) =>
+    svc.analysis.resilience(req.params.id),
+  );
 
   if (options.mcp?.enabled !== false)
     registerMcpRoute(app, svc, { ...options.mcp, requireToken: auth.enabled });

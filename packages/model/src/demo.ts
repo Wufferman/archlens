@@ -213,5 +213,73 @@ export function buildDemoLandscape(): LandscapeSnapshot {
   b.deployment(prod, payments, { url: 'https://api.payments.example' });
   b.deployment(prod, email, { url: 'smtp://mail.example' });
 
+  // Infrastructure: where each environment actually runs.
+  b.host('Production cluster', {
+    kind: 'cluster',
+    technology: 'Kubernetes (AKS)',
+    provider: 'Microsoft Azure',
+    location: 'West Europe',
+    environment: prod,
+    description: 'Runs the API and the payment worker, 3 nodes.',
+    runs: [api, worker],
+  });
+  b.host('simply.com web hotel', {
+    kind: 'web-hosting',
+    technology: 'IIS',
+    provider: 'simply.com',
+    location: 'Denmark',
+    environment: prod,
+    url: 'https://shop.example.com',
+    description: 'Primary host for the storefront.',
+    runs: [web],
+  });
+  b.host('Storefront failover', {
+    kind: 'cloud-service',
+    technology: 'Azure App Service',
+    provider: 'Microsoft Azure',
+    location: 'North Europe',
+    environment: prod,
+    description: 'Takes over the storefront when the web hotel is unavailable.',
+    runs: [web],
+  });
+  b.host('Managed PostgreSQL', {
+    kind: 'database-service',
+    technology: 'Azure Database for PostgreSQL',
+    provider: 'Microsoft Azure',
+    location: 'West Europe',
+    environment: prod,
+    runs: [orderDb],
+  });
+  b.host('Message broker VM', {
+    kind: 'vm',
+    technology: 'RabbitMQ (systemd)',
+    provider: 'Hetzner',
+    location: 'Falkenstein',
+    environment: prod,
+    runs: [queue],
+  });
+  const nas = b.host('Office Synology DS920+', {
+    kind: 'nas',
+    technology: 'DSM 7',
+    provider: 'Synology',
+    location: 'Office server rack',
+    environment: staging,
+  });
+  b.host('Container Manager', {
+    kind: 'container-runtime',
+    technology: 'Docker Compose',
+    provider: 'Synology',
+    parent: nas,
+    runs: [web, api, worker, orderDb, queue],
+  });
+  b.host('Dev cluster', {
+    kind: 'cluster',
+    technology: 'Kubernetes (k3s)',
+    provider: 'On-premises (Proxmox)',
+    location: 'Office server rack',
+    environment: dev,
+    runs: [web, api, worker, orderDb, queue],
+  });
+
   return b.build();
 }

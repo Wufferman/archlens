@@ -24,6 +24,7 @@ export function toExportDocument(snapshot: LandscapeSnapshot): ExportDocument {
     environments: snapshot.environments,
     pipelines: snapshot.pipelines,
     deployments: snapshot.deployments,
+    hosts: snapshot.hosts,
   };
 }
 
@@ -45,6 +46,8 @@ export const EXPORT_UPGRADERS: Record<
     pipelines: doc.pipelines ?? [],
     deployments: doc.deployments ?? [],
   }),
+  // v2 → v3 (archlens 0.3): adds infrastructure (hosts).
+  2: (doc) => ({ ...doc, version: 3, hosts: doc.hosts ?? [] }),
 };
 
 /** Bring an older export document up to the current format version. */
@@ -110,6 +113,7 @@ export function integrityProblems(s: LandscapeSnapshot): string[] {
     ...s.environments,
     ...s.pipelines,
     ...s.deployments,
+    ...s.hosts,
     ...s.pipelines.flatMap((p) => p.stages),
   ];
   for (const r of all) {
@@ -164,6 +168,27 @@ export function integrityProblems(s: LandscapeSnapshot): string[] {
     if (deploymentKeys.has(key))
       problems.push(`deployment ${d.id}: duplicate for object/environment`);
     deploymentKeys.add(key);
+  }
+  const hosts = indexById(s.hosts);
+  for (const h of s.hosts) {
+    if (h.parentId && !hosts.has(h.parentId)) problems.push(`host ${h.name}: parent missing`);
+    if (h.environmentId && !environments.has(h.environmentId))
+      problems.push(`host ${h.name}: environment missing`);
+    for (const oid of h.objectIds)
+      if (!objects.has(oid)) problems.push(`host ${h.name}: object ${oid} missing`);
+    // No cycles in the host tree.
+    const seenUp = new Set<string>([h.id]);
+    for (
+      let p = h.parentId ? hosts.get(h.parentId) : undefined;
+      p;
+      p = p.parentId ? hosts.get(p.parentId) : undefined
+    ) {
+      if (seenUp.has(p.id)) {
+        problems.push(`host ${h.name}: parent cycle`);
+        break;
+      }
+      seenUp.add(p.id);
+    }
   }
   return problems;
 }
@@ -250,6 +275,14 @@ export function remapSnapshot(
       landscapeId,
       environmentId: id(d.environmentId),
       objectId: id(d.objectId),
+    })),
+    hosts: s.hosts.map((h) => ({
+      ...h,
+      id: id(h.id),
+      landscapeId,
+      parentId: ref(h.parentId),
+      environmentId: ref(h.environmentId),
+      objectIds: h.objectIds.map(id),
     })),
   };
 }

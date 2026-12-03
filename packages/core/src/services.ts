@@ -57,6 +57,18 @@ import {
   SyncOptionsSchema,
   type SyncPlan,
   type SyncRef,
+  computeImpact,
+  computeResilience,
+  CreateHostInputSchema,
+  hostSubtree,
+  HostSchema,
+  ImpactModeSchema,
+  ImpactTargetSchema,
+  planHostDeletion,
+  UpdateHostInputSchema,
+  type Host,
+  type ImpactResult,
+  type ResilienceReport,
   type Connection,
   type DeletionPlan,
   type Diagram,
@@ -99,6 +111,7 @@ const RestoreRecordsSchema = z
     environments: z.array(EnvironmentSchema),
     pipelines: z.array(PipelineSchema),
     deployments: z.array(DeploymentSchema),
+    hosts: z.array(HostSchema),
   })
   .partial();
 
@@ -150,6 +163,9 @@ class Ctx {
   /** Apply a deletion plan in reference order (safe to re-run if interrupted). */
   async applyPlan(plan: DeletionPlan) {
     await this.remove('deployments', plan.deploymentIds);
+    for (const h of plan.hostUpdates) await this.update('hosts', { ...h, updatedAt: nowIso() });
+    // Nested hosts first, so a parent is never removed while a child still points at it.
+    await this.remove('hosts', [...plan.hostIds].reverse());
     for (const p of plan.pipelineUpdates)
       await this.update('pipelines', { ...p, updatedAt: nowIso() });
     await this.remove('flows', plan.flowIds);
@@ -179,6 +195,7 @@ export async function loadSnapshot(
     environments,
     pipelines,
     deployments,
+    hosts,
   ] = await Promise.all([
     tx.objects.list(landscapeId),
     tx.connections.list(landscapeId),
@@ -189,6 +206,7 @@ export async function loadSnapshot(
     tx.environments.list(landscapeId),
     tx.pipelines.list(landscapeId),
     tx.deployments.list(landscapeId),
+    tx.hosts.list(landscapeId),
   ]);
   return {
     landscape,
@@ -201,7 +219,25 @@ export async function loadSnapshot(
     environments,
     pipelines,
     deployments,
+    hosts,
   };
+}
+
+/** Parents before children, so inserts never reference a host that is not there yet. */
+function hostsParentFirst(hosts: Host[]): Host[] {
+  const ids = new Set(hosts.map((h) => h.id));
+  const out: Host[] = [];
+  const done = new Set<string>();
+  const visit = (h: Host, depth: number) => {
+    if (done.has(h.id) || depth > 100) return;
+    const parent =
+      h.parentId && ids.has(h.parentId) ? hosts.find((x) => x.id === h.parentId) : null;
+    if (parent) visit(parent, depth + 1);
+    done.add(h.id);
+    out.push(h);
+  };
+  for (const h of hosts) visit(h, 0);
+  return out;
 }
 
 /** Insert a full snapshot (already consistent) in dependency order. */
@@ -216,6 +252,7 @@ async function insertSnapshot(ctx: Ctx, s: LandscapeSnapshot) {
   await ctx.insert('environments', s.environments);
   await ctx.insert('pipelines', s.pipelines);
   await ctx.insert('deployments', s.deployments);
+  await ctx.insert('hosts', hostsParentFirst(s.hosts));
 }
 
 function newChildDiagram(o: ModelObject): Diagram | null {
@@ -273,6 +310,7 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
   const diagrams = [...base.diagrams];
   const placed: DiagramObject[] = [];
   const objects = indexById(base.objects);
+  let hostCount = base.hosts.reduce((m, h) => Math.max(m, h.position + 1), 0);
 
   for (const op of plan.operations) {
     switch (op.op) {
@@ -439,6 +477,49 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
         }
         break;
       }
+      case 'upsertHost': {
+        const current = op.id ? await ctx.tx.hosts.get(op.id) : undefined;
+        const f = op.fields;
+        const patch = {
+          ...(f.description !== undefined ? { description: f.description } : {}),
+          ...(f.kind !== undefined ? { kind: f.kind } : {}),
+          ...(f.technology !== undefined ? { technology: f.technology } : {}),
+          ...(f.provider !== undefined ? { provider: f.provider } : {}),
+          ...(f.location !== undefined ? { location: f.location } : {}),
+          ...(f.url !== undefined ? { url: f.url } : {}),
+          ...(f.environment !== undefined
+            ? { environmentId: f.environment ? idOf(f.environment) : null }
+            : {}),
+          ...(f.parent !== undefined ? { parentId: f.parent ? idOf(f.parent) : null } : {}),
+          ...(f.runs ? { objectIds: [...new Set(f.runs.map(idOf))] } : {}),
+        };
+        if (current) {
+          await ctx.update('hosts', { ...current, ...patch, updatedAt: now });
+          keys.set(op.key, current.id);
+        } else {
+          const host: Host = {
+            id: uuidv7(),
+            landscapeId,
+            name: op.name,
+            description: '',
+            kind: 'server',
+            technology: '',
+            provider: '',
+            location: '',
+            url: '',
+            parentId: null,
+            environmentId: null,
+            objectIds: [],
+            position: hostCount++,
+            ...patch,
+            createdAt: now,
+            updatedAt: now,
+          };
+          await ctx.insert('hosts', [host]);
+          keys.set(op.key, host.id);
+        }
+        break;
+      }
     }
   }
 }
@@ -524,6 +605,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         const l = await ctx.tx.landscapes.get(id);
         if (!l) throw notFound('Landscape', id);
         const order = [
+          'hosts',
           'deployments',
           'pipelines',
           'environments',
@@ -573,6 +655,9 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         const existingPipelines = new Set(s.pipelines.map((p) => p.id));
         const newPipelines = (r.pipelines ?? []).filter((p) => !existingPipelines.has(p.id));
         const updatedPipelines = (r.pipelines ?? []).filter((p) => existingPipelines.has(p.id));
+        const existingHosts = new Set(s.hosts.map((h) => h.id));
+        const newHosts = (r.hosts ?? []).filter((h) => !existingHosts.has(h.id));
+        const updatedHosts = (r.hosts ?? []).filter((h) => existingHosts.has(h.id));
         const merged: LandscapeSnapshot = {
           landscape: s.landscape,
           objects: [...s.objects, ...(r.objects ?? [])],
@@ -587,6 +672,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
             ...newPipelines,
           ],
           deployments: [...s.deployments, ...(r.deployments ?? [])],
+          hosts: [...s.hosts.map((h) => updatedHosts.find((u) => u.id === h.id) ?? h), ...newHosts],
         };
         const problems = integrityProblems(merged);
         if (problems.length) {
@@ -603,6 +689,8 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         await ctx.insert('pipelines', newPipelines);
         for (const p of updatedPipelines) await ctx.update('pipelines', p);
         await ctx.insert('deployments', r.deployments ?? []);
+        await ctx.insert('hosts', hostsParentFirst(newHosts));
+        for (const h of updatedHosts) await ctx.update('hosts', h);
         return { restored: all.length };
       }),
 
@@ -1122,6 +1210,101 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       }),
   };
 
+  // --- infrastructure: hosts, impact and resilience ------------------------
+
+  /** Validate a host's references: environment, objects, and a parent that is not inside it. */
+  async function checkHost(ctx: Ctx, landscapeId: string, host: Host) {
+    const s = await ctx.snapshot(landscapeId);
+    if (host.environmentId && !s.environments.some((e) => e.id === host.environmentId))
+      throw notFound('Environment', host.environmentId);
+    await checkObjects(ctx, landscapeId, host.objectIds);
+    if (host.parentId) {
+      if (!s.hosts.some((h) => h.id === host.parentId)) throw notFound('Host', host.parentId);
+      if (hostSubtree(host.id, s.hosts).some((h) => h.id === host.parentId))
+        throw new ModelError(
+          'VALIDATION',
+          'A host cannot be placed inside itself or a host it contains',
+        );
+    }
+  }
+
+  const hosts = {
+    list: (landscapeId: string) => repo.hosts.list(landscapeId),
+
+    create: (landscapeId: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(CreateHostInputSchema, input);
+        const s = await ctx.snapshot(landscapeId);
+        if (v.id && s.hosts.some((h) => h.id === v.id))
+          throw new ModelError('CONFLICT', `Host ${v.id} already exists`);
+        const now = nowIso();
+        const host: Host = {
+          id: v.id ?? uuidv7(),
+          landscapeId,
+          name: v.name,
+          description: v.description ?? '',
+          kind: v.kind ?? 'server',
+          technology: v.technology ?? '',
+          provider: v.provider ?? '',
+          location: v.location ?? '',
+          url: v.url ?? '',
+          parentId: v.parentId ?? null,
+          environmentId: v.environmentId ?? null,
+          objectIds: [...new Set(v.objectIds ?? [])],
+          position: v.position ?? s.hosts.reduce((m, h) => Math.max(m, h.position + 1), 0),
+          createdAt: now,
+          updatedAt: now,
+        };
+        await checkHost(ctx, landscapeId, host);
+        await ctx.insert('hosts', [host]);
+        return host;
+      }),
+
+    update: (id: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(UpdateHostInputSchema, input);
+        const current = await landscapeOf(ctx.tx, 'hosts', id, 'Host');
+        const next: Host = {
+          ...current,
+          ...v,
+          objectIds: v.objectIds ? [...new Set(v.objectIds)] : current.objectIds,
+          updatedAt: nowIso(),
+        };
+        await checkHost(ctx, current.landscapeId, next);
+        await ctx.update('hosts', next);
+        return next;
+      }),
+
+    /** Deletes the host and the hosts nested in it. What ran there stays in the model. */
+    delete: (id: string) =>
+      mutate(async (ctx) => {
+        const current = await landscapeOf(ctx.tx, 'hosts', id, 'Host');
+        const plan = planHostDeletion(await ctx.snapshot(current.landscapeId), id);
+        await ctx.applyPlan(plan);
+        return plan;
+      }),
+  };
+
+  const analysis = {
+    /** What happens if this object or host goes down (or slows down)? */
+    async impact(landscapeId: string, input: unknown): Promise<ImpactResult> {
+      const v = validate(
+        z.object({ target: ImpactTargetSchema, mode: ImpactModeSchema.default('down') }),
+        input,
+      );
+      const s = await landscapes.snapshot(landscapeId);
+      const known =
+        v.target.kind === 'host'
+          ? s.hosts.some((h) => h.id === v.target.id)
+          : s.objects.some((o) => o.id === v.target.id);
+      if (!known) throw notFound(v.target.kind === 'host' ? 'Host' : 'Object', v.target.id);
+      return computeImpact(s, v.target, v.mode);
+    },
+    /** Single points of failure, ranked, plus what is not placed on any infrastructure. */
+    resilience: async (landscapeId: string): Promise<ResilienceReport> =>
+      computeResilience(await landscapes.snapshot(landscapeId)),
+  };
+
   const delivery = {
     /** The derived delivery view: repositories → pipelines → environments → dependencies. */
     view: async (landscapeId: string): Promise<DeliveryView> =>
@@ -1139,6 +1322,8 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
     pipelines,
     deployments,
     delivery,
+    hosts,
+    analysis,
   };
 }
 

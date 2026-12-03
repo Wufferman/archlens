@@ -173,6 +173,28 @@ const V2_INDEXES: Record<string, string[]> = {
   deployments: ['landscape_id', 'environment_id', 'object_id'],
 };
 
+/** Schema version 3 additions (frozen): infrastructure hosts. */
+const V3_TABLES: Record<string, [string, ColumnKind][]> = {
+  hosts: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['name', 'name'],
+    ['description', 'text'],
+    ['host_kind', 'short'],
+    ['technology', 'name'],
+    ['provider', 'name'],
+    ['host_location', 'name'],
+    ['host_url', 'text'],
+    ['parent_id', 'nullableRef'],
+    ['environment_id', 'nullableRef'],
+    ['object_ids', 'json'],
+    ['sort_position', 'number'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+};
+const V3_INDEXES: Record<string, string[]> = { hosts: ['landscape_id', 'parent_id'] };
+
 async function createTables(
   db: Kysely<any>,
   driver: SqlDriver,
@@ -215,9 +237,16 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
       await createTables(db, driver, V2_TABLES, V2_INDEXES);
     },
   },
+  {
+    // archlens 0.3: infrastructure (where things run). New table only.
+    name: '0003_infrastructure',
+    async up(db, driver) {
+      await createTables(db, driver, V3_TABLES, V3_INDEXES);
+    },
+  },
   // Append new migrations here. Example of a safe, data-preserving change:
   // {
-  //   name: '0003_object_status',
+  //   name: '0004_object_status',
   //   async up(db) {
   //     await db.schema.alterTable('model_objects')
   //       .addColumn('status', sql.raw('varchar(32)') as any, (c) => c.notNull().defaultTo('live'))

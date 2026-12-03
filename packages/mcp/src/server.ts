@@ -5,6 +5,11 @@ import {
   ancestorsOf,
   buildAgentPrompt,
   computeDeliveryView,
+  computeImpact,
+  computeResilience,
+  impactMarkdown,
+  infrastructureMarkdown,
+  resilienceMarkdown,
   ConnectionDirectionSchema,
   deliveryMarkdown,
   indexById,
@@ -91,7 +96,7 @@ export function createArchlensMcpServer(
   const server = new McpServer(
     { name: product, version: options.version ?? MCP_SERVER_VERSION },
     {
-      instructions: `${product} holds the C4 architecture model (actors, systems, apps, stores, components, connections) and its delivery (repositories, pipelines, environments). Read with describe_landscape / get_landscape_spec / search_model, change with sync_model (declarative, idempotent; dry_run first) or the single-object tools. The archlens://docs/sync-format resource documents the format.`,
+      instructions: `${product} holds the C4 architecture model (actors, systems, apps, stores, components, connections) and its delivery (repositories, pipelines, environments) and infrastructure (hosts: where each app runs). Use analyze_impact / resilience_report for what-if failure analysis. Read with describe_landscape / get_landscape_spec / search_model, change with sync_model (declarative, idempotent; dry_run first) or the single-object tools. The archlens://docs/sync-format resource documents the format.`,
     },
   );
 
@@ -172,6 +177,63 @@ export function createArchlensMcpServer(
     },
     ({ landscape: l }) =>
       guard(async () => text(deliveryMarkdown(computeDeliveryView(await snapshotOf(l))))),
+  );
+
+  server.registerTool(
+    'get_infrastructure',
+    {
+      title: 'Get the infrastructure',
+      description:
+        'Where everything runs: servers, VMs, NAS, clusters, container runtimes, web hosting and managed services, nested, with the environment each serves and the apps and stores on it.',
+      inputSchema: { landscape: LANDSCAPE_ARG },
+      annotations: { readOnlyHint: true },
+    },
+    ({ landscape: l }) => guard(async () => text(infrastructureMarkdown(await snapshotOf(l)))),
+  );
+
+  server.registerTool(
+    'analyze_impact',
+    {
+      title: 'What if it fails?',
+      description:
+        'Simulate a failure: what happens if a service (app, store, system) or a host goes down, or slows down. Lists affected services with the dependency path, broken or degraded flows, and affected people. Hosts take nested hosts with them; services that also run on another host of the same environment only lose capacity.',
+      inputSchema: {
+        landscape: LANDSCAPE_ARG,
+        target: z
+          .string()
+          .min(1)
+          .describe('Object path ("Webshop/API"), unique name, host name, or id'),
+        mode: z
+          .enum(['down', 'slow'])
+          .default('down')
+          .describe('"down": unavailable. "slow": high latency (asynchronous links absorb it).'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    ({ landscape: l, target, mode }) =>
+      guard(async () => {
+        const s = await snapshotOf(l);
+        const host =
+          s.hosts.find((h) => h.id === target.trim()) ??
+          s.hosts.find((h) => norm(h.name) === norm(target));
+        const t = host
+          ? { kind: 'host' as const, id: host.id }
+          : { kind: 'object' as const, id: findObject(s, target).id };
+        return text(impactMarkdown(computeImpact(s, t, mode)));
+      }),
+  );
+
+  server.registerTool(
+    'resilience_report',
+    {
+      title: 'Resilience report',
+      description:
+        'Single points of failure ranked by impact (production first), apps running on a single host without failover, apps not placed on any infrastructure, and services nothing depends on.',
+      inputSchema: { landscape: LANDSCAPE_ARG },
+      annotations: { readOnlyHint: true },
+    },
+    ({ landscape: l }) =>
+      guard(async () => text(resilienceMarkdown(computeResilience(await snapshotOf(l))))),
   );
 
   server.registerTool(
@@ -546,6 +608,15 @@ export function createArchlensMcpServer(
       'text/markdown',
       'Repositories, pipelines, environments and dependencies',
       async (id) => deliveryMarkdown(computeDeliveryView(await backend.landscapes.snapshot(id))),
+    ],
+    [
+      'infrastructure',
+      'text/markdown',
+      'Hosts, what runs where, and single points of failure',
+      async (id) => {
+        const s = await backend.landscapes.snapshot(id);
+        return `${infrastructureMarkdown(s)}\n\n${resilienceMarkdown(computeResilience(s))}`;
+      },
     ],
   ];
   for (const [suffix, mimeType, description, read] of views) {
