@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@xyflow/react/dist/style.css';
 import './index.css';
 import { App } from './App';
-import { useStore } from './store';
+import { refreshAccess, useStore } from './store';
 import { HttpClient, apiReachable } from './data/http';
 import type { DataClient } from './data/client';
 import { Button, Spinner } from './components/ui';
@@ -119,8 +119,9 @@ function showLogin(auth: AuthInfo, error: string | null, notice?: string) {
       auth={auth}
       error={error}
       notice={notice}
-      onSignedIn={(user) => {
-        useStore.setState({ user });
+      onSignedIn={async (user) => {
+        useStore.setState({ user, access: null });
+        await refreshAccess();
         render(<App />);
       }}
     />,
@@ -140,7 +141,7 @@ async function boot() {
       if (auth.enabled) {
         window.addEventListener(SIGNED_OUT_EVENT, () => {
           if (!useStore.getState().user) return;
-          useStore.setState({ user: null, snapshot: null });
+          useStore.setState({ user: null, snapshot: null, access: null });
           showLogin(auth, null, 'Your session has ended. Please sign in again.');
         });
         if (!auth.user) {
@@ -153,6 +154,7 @@ async function boot() {
       render(<ApiUnavailable />);
       return;
     }
+    await refreshAccess();
     render(<App />);
   } catch (e) {
     render(<StartupProblem error={e as Error} />);

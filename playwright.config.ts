@@ -79,6 +79,7 @@ export default defineConfig({
         PUBLIC_URL: 'http://localhost:4175',
         AUTH_SESSION_SECRET: randomBytes(32).toString('hex'),
         AUTH_USERS: `alice@example.com:${scryptHash(E2E_PASSWORD)}`,
+        AUTH_ADMINS: 'alice@example.com',
         AUTH_ALLOWED_DOMAINS: 'acme.test',
         AUTH_ALLOW_INSECURE_URLS: 'true', // the mock provider runs on plain http
         OAUTH_MOCK_CLIENT_ID: 'archlens-e2e',

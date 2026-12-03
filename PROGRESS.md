@@ -84,3 +84,6 @@
 - **2026-12-03:** Links between landscapes, the landscape map, and connections between archlens
   instances (keys exchanged both ways, discovery, close from either side); migration 0005,
   export v5.
+- **2026-12-03:** Roles (Admin, Architect, Developer, Viewer) enforced by the server, MCP and the
+  UI; Users page; per-landscape sharing with connected instances and hidden objects (migration
+  0006, nothing shared by default).

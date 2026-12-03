@@ -44,6 +44,8 @@ export interface ToolbarProps {
   onRedo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  /** View only (the person's role cannot edit): no add, layout, undo or redo. */
+  readOnly?: boolean;
 }
 
 /** Floating toolbar: drag a type onto the canvas (or click to add it in the middle). */
@@ -54,32 +56,46 @@ export function Toolbar(p: ToolbarProps) {
       role="toolbar"
       aria-label="Diagram tools"
     >
-      {creatableTypes(p.level).map((t) => (
-        <div
-          key={t}
-          draggable
-          onDragStart={(e) => {
-            e.dataTransfer.setData(DRAG_TYPE, t);
-            e.dataTransfer.effectAllowed = 'copy';
-          }}
-        >
-          <ToolButton
-            title={`Add ${TYPE_LABELS[t]} (drag or click)`}
-            onClick={() => p.onAdd(t)}
-            testId={`add-${t}`}
+      {p.readOnly && (
+        <span className="px-2 text-xs font-medium text-slate-500" data-testid="view-only">
+          View only
+        </span>
+      )}
+      {!p.readOnly &&
+        creatableTypes(p.level).map((t) => (
+          <div
+            key={t}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData(DRAG_TYPE, t);
+              e.dataTransfer.effectAllowed = 'copy';
+            }}
           >
-            <TypeIcon type={t} color={colorFor(t)} />
-            <span className="hidden lg:inline">{TYPE_LABELS[t]}</span>
-          </ToolButton>
-        </div>
-      ))}
+            <ToolButton
+              title={`Add ${TYPE_LABELS[t]} (drag or click)`}
+              onClick={() => p.onAdd(t)}
+              testId={`add-${t}`}
+            >
+              <TypeIcon type={t} color={colorFor(t)} />
+              <span className="hidden lg:inline">{TYPE_LABELS[t]}</span>
+            </ToolButton>
+          </div>
+        ))}
       <Sep />
-      <ToolButton title="Add existing object (A)" onClick={p.onAddExisting} testId="add-existing">
-        ＋ <span className="hidden xl:inline">Existing</span>
-      </ToolButton>
-      <ToolButton title="Auto-layout (L)" onClick={p.onLayout} testId="auto-layout">
-        ⌗ <span className="hidden xl:inline">Layout</span>
-      </ToolButton>
+      {!p.readOnly && (
+        <>
+          <ToolButton
+            title="Add existing object (A)"
+            onClick={p.onAddExisting}
+            testId="add-existing"
+          >
+            ＋ <span className="hidden xl:inline">Existing</span>
+          </ToolButton>
+          <ToolButton title="Auto-layout (L)" onClick={p.onLayout} testId="auto-layout">
+            ⌗ <span className="hidden xl:inline">Layout</span>
+          </ToolButton>
+        </>
+      )}
       <ToolButton
         title="Flows (F)"
         onClick={p.onToggleFlows}
@@ -88,13 +104,17 @@ export function Toolbar(p: ToolbarProps) {
       >
         ▶ <span className="hidden xl:inline">Flows</span>
       </ToolButton>
-      <Sep />
-      <ToolButton title="Undo (Ctrl+Z)" onClick={p.onUndo} testId="undo">
-        <span className={p.canUndo ? '' : 'opacity-30'}>↶</span>
-      </ToolButton>
-      <ToolButton title="Redo (Ctrl+Shift+Z)" onClick={p.onRedo} testId="redo">
-        <span className={p.canRedo ? '' : 'opacity-30'}>↷</span>
-      </ToolButton>
+      {!p.readOnly && (
+        <>
+          <Sep />
+          <ToolButton title="Undo (Ctrl+Z)" onClick={p.onUndo} testId="undo">
+            <span className={p.canUndo ? '' : 'opacity-30'}>↶</span>
+          </ToolButton>
+          <ToolButton title="Redo (Ctrl+Shift+Z)" onClick={p.onRedo} testId="redo">
+            <span className={p.canRedo ? '' : 'opacity-30'}>↷</span>
+          </ToolButton>
+        </>
+      )}
       <Sep />
       <ToolButton title="Export SVG" onClick={() => p.onExport('svg')} testId="export-svg">
         SVG

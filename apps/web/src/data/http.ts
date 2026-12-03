@@ -1,6 +1,13 @@
 import { ModelError, type ModelErrorCode } from '@archlens/model';
 import type { LiveEvent, PresenceLocation } from '@archlens/core';
-import type { DataClient, FederationClient, LiveTransport, MapData } from './client';
+import type {
+  AccessInfo,
+  AdminClient,
+  DataClient,
+  FederationClient,
+  LiveTransport,
+  MapData,
+} from './client';
 import { CLIENT_ID } from '../lib/client-id';
 import { SIGNED_OUT_EVENT } from '../lib/auth';
 
@@ -154,6 +161,17 @@ export class HttpClient implements DataClient {
   };
 
   map = () => this.get<MapData>('/map');
+
+  access = () => this.get<AccessInfo>('/access/me');
+
+  admin: AdminClient = {
+    users: () => this.get('/admin/users'),
+    setRole: (key, role, name) =>
+      this.put(`/admin/users/${encodeURIComponent(key)}`, { role, ...(name ? { name } : {}) }),
+    removeUser: (key) => this.del(`/admin/users/${encodeURIComponent(key)}`),
+    sharing: () => this.get('/admin/sharing'),
+    setSharing: (landscapeId, rule) => this.put(`/admin/sharing/${landscapeId}`, rule),
+  };
 
   federation: FederationClient = {
     overview: () => this.get('/federation'),

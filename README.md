@@ -58,6 +58,8 @@ code over MCP.
 - **Sign-in (optional).** OAuth2 / OpenID Connect (GitHub, Google, GitLab, Microsoft, Keycloak,
   Okta, …) and email + password as an alternative. See
   [docs/authentication.md](docs/authentication.md).
+- **Roles.** Admin, Architect, Developer and Viewer, assigned in the app; the UI hides what a
+  role cannot use and the server refuses it. See [docs/authentication.md](docs/authentication.md#roles).
 - **White labeling.** Name, logo, favicon and colour scheme at runtime. See
   [docs/white-labeling.md](docs/white-labeling.md).
 - **Demo mode.** The same app and business logic, running in the browser on IndexedDB (this is
@@ -251,6 +253,18 @@ Any OpenID Connect issuer works (`OAUTH_SSO_ISSUER=https://sso.example.com/realm
 uses PKCE and state, only verified emails on your allowlist get in, and sessions are signed
 HttpOnly cookies. Agents keep working through `MCP_TOKEN`. Details:
 [docs/authentication.md](docs/authentication.md).
+
+With sign-in on, everyone has a role:
+
+| Role      | Can                                                                                 |
+| --------- | ----------------------------------------------------------------------------------- |
+| Viewer    | See every landscape, diagram, map and analysis; export them                         |
+| Developer | Also edit what is inside landscapes (objects, diagrams, flows, delivery, hosts, AI) |
+| Architect | Also create, rename, import, delete and link landscapes                             |
+| Admin     | Also manage people and roles, connections to other instances, and sharing           |
+
+Set `AUTH_ADMINS=you@example.com` and give everyone else a role on the **Users** page (account
+menu). People without one get `AUTH_DEFAULT_ROLE` (viewer).
 
 ## White labeling
 

@@ -27,7 +27,7 @@ import {
   HeaderDivider,
   HeaderTitle,
 } from '../components/Header';
-import { Button, Field, inputClass, Modal } from '../components/ui';
+import { Button, EditOnly, Field, inputClass, Modal } from '../components/ui';
 import { AiAssistant } from '../components/AiAssistant';
 import { client, mutate, useStore } from '../store';
 import {
@@ -250,13 +250,15 @@ export function InfrastructurePage({ landscapeId }: { landscapeId: string }) {
         <ViewTabs active="infrastructure" />
         <HeaderTitle>{snapshot.landscape.name}</HeaderTitle>
         <HeaderActions>
-          <Button
-            variant="ghost"
-            onClick={() => setAiOpen(true)}
-            title="Let an AI agent map where everything runs"
-          >
-            ✦ AI
-          </Button>
+          <EditOnly>
+            <Button
+              variant="ghost"
+              onClick={() => setAiOpen(true)}
+              title="Let an AI agent map where everything runs"
+            >
+              ✦ AI
+            </Button>
+          </EditOnly>
           <Button
             variant="ghost"
             onClick={() =>
@@ -271,9 +273,11 @@ export function InfrastructurePage({ landscapeId }: { landscapeId: string }) {
           >
             ⚡ What if…
           </Button>
-          <Button variant="ghost" onClick={() => setDialog({ kind: 'host', host: null })}>
-            + Host
-          </Button>
+          <EditOnly>
+            <Button variant="ghost" onClick={() => setDialog({ kind: 'host', host: null })}>
+              + Host
+            </Button>
+          </EditOnly>
           <ThemeToggle />
         </HeaderActions>
       </HeaderBar>
@@ -288,12 +292,14 @@ export function InfrastructurePage({ landscapeId }: { landscapeId: string }) {
                   title="No infrastructure yet"
                   text="Add the servers, NAS boxes, clusters, Docker hosts, hosting providers and managed services your apps run on, nested where one runs inside another (Docker on a NAS). Then see what breaks when one of them goes down."
                   action={
-                    <Button
-                      variant="primary"
-                      onClick={() => setDialog({ kind: 'host', host: null })}
-                    >
-                      Add the first host
-                    </Button>
+                    <EditOnly>
+                      <Button
+                        variant="primary"
+                        onClick={() => setDialog({ kind: 'host', host: null })}
+                      >
+                        Add the first host
+                      </Button>
+                    </EditOnly>
                   }
                 />
               ) : (
@@ -453,7 +459,7 @@ function HostCard({
         <IconButton label={`What if ${host.name} goes down?`} onClick={() => onSimulate(host.id)}>
           ⚡
         </IconButton>
-        <IconButton label={`Edit ${host.name}`} onClick={() => onEdit(host)}>
+        <IconButton edit label={`Edit ${host.name}`} onClick={() => onEdit(host)}>
           ✎
         </IconButton>
       </header>

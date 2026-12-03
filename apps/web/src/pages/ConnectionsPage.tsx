@@ -3,7 +3,8 @@ import { HeaderActions, HeaderBar, HeaderDivider, Logo, ThemeToggle } from '../c
 import { Button, Field, inputClass, Modal, Spinner } from '../components/ui';
 import { client, errorMessage, toast } from '../store';
 import { navigate } from '../lib/router';
-import type { FederationClient, PeerView } from '../data/client';
+import type { AdminClient, FederationClient, PeerView } from '../data/client';
+import { SharingSection } from '../components/SharingSection';
 
 const STATUS: Record<PeerView['status'], { label: string; tone: string }> = {
   connected: {
@@ -119,7 +120,8 @@ function AddKeyDialog({
   );
 }
 
-function ConnectionsInner({ fed }: { fed: FederationClient }) {
+function ConnectionsInner({ fed, admin }: { fed: FederationClient; admin?: AdminClient }) {
+  const [version, setVersion] = useState(0);
   const [data, setData] = useState<{ instanceName: string; url: string; peers: PeerView[] }>();
   const [newKey, setNewKey] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ peer: PeerView | null } | null>(null);
@@ -131,6 +133,7 @@ function ConnectionsInner({ fed }: { fed: FederationClient }) {
   const load = useCallback(async () => {
     try {
       setData(await fed.overview());
+      setVersion((v) => v + 1);
     } catch (e) {
       toast(errorMessage(e), 'error');
     }
@@ -273,6 +276,7 @@ function ConnectionsInner({ fed }: { fed: FederationClient }) {
           }}
         />
       )}
+      {admin && <SharingSection admin={admin} version={version} />}
       {newKey && <KeyDialog keyText={newKey} onClose={() => setNewKey(null)} />}
       {browse && (
         <Modal title={`Landscapes on ${browse.peer.name}`} onClose={() => setBrowse(null)} wide>
@@ -304,6 +308,7 @@ function ConnectionsInner({ fed }: { fed: FederationClient }) {
 
 export function ConnectionsPage() {
   const fed = client().federation;
+  const admin = client().admin;
   return (
     <>
       <HeaderBar>
@@ -318,7 +323,7 @@ export function ConnectionsPage() {
         </HeaderActions>
       </HeaderBar>
       {fed ? (
-        <ConnectionsInner fed={fed} />
+        <ConnectionsInner fed={fed} admin={admin} />
       ) : (
         <main className="flex flex-1 items-center justify-center p-8 text-center text-sm text-slate-500">
           Connecting instances needs a self-hosted archlens server; the browser demo has none.

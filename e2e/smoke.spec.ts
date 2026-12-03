@@ -608,8 +608,27 @@ test('connections: keys exchanged in the UI open a connection that either side c
   await expect(page.getByTestId('peer-status').first()).toHaveText('Connected');
   await page.getByTestId('peer').first().getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByTestId('peer-status')).toHaveText(['Connected', 'Connected']);
+  // Nothing is shared until an admin chooses: share Back office, but keep one system hidden.
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Browse landscapes' }).click();
+  await expect(page.getByText('They have no landscapes yet.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const row = page.getByTestId('sharing-row').filter({ hasText: 'Back office' });
+  await expect(row.getByTestId('sharing-summary')).toHaveText('Not shared');
+  await row.getByRole('button', { name: 'Sharing…' }).click();
+  const share = page.getByRole('dialog');
+  await share.getByLabel('All connected instances, including ones connected later').check();
+  const firstHideable = share.getByTestId('hide-objects').getByRole('checkbox').first();
+  const hiddenName = (await firstHideable.getAttribute('aria-label'))!.replace(/^Hide /, '');
+  await firstHideable.check();
+  await page.waitForTimeout(300);
+  await shot(page, 'sharing');
+  await share.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(row.getByTestId('sharing-summary')).toHaveText(
+    'Shared with all connected instances · 1 hidden',
+  );
   await page.getByTestId('peer').first().getByRole('button', { name: 'Browse landscapes' }).click();
   await expect(page.getByTestId('remote-landscapes')).toContainText('Back office');
+  await expect(page.getByTestId('remote-landscapes')).not.toContainText(hiddenName);
   await page.waitForTimeout(400);
   await shot(page, 'connections-browse');
   await page.keyboard.press('Escape');

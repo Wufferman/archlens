@@ -69,7 +69,13 @@ connection can be removed from the list; to connect again, exchange new keys.
 
 ### What is shared
 
-Only the catalogue: for each landscape its name and description, and the name, type, description
+Nothing, until an admin chooses. Under **What you share** on the Connections page, pick per
+landscape who can see it: nobody (the default), all connected instances (including ones connected
+later), or chosen instances. You can also keep systems, apps and stores hidden: a hidden one, with
+everything inside it, never reaches other instances, and links from it are not shown there.
+Links you make from a landscape you do not share are not shown to the other side either.
+
+For a shared landscape, only the catalogue is sent: for each landscape its name and description, and the name, type, description
 and "external" flag of its systems, apps and stores. Components, connections, diagrams, flows,
 delivery and infrastructure data are never shared. A connected instance also learns which of its
 landscapes your links point at (so it can show them as incoming), with their description and

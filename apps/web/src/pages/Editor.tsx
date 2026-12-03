@@ -34,13 +34,16 @@ import {
   removeFromDiagram,
   setConnectionHidden,
 } from '../actions';
-import { errorMessage, redo, toast, undo, useStore } from '../store';
+import { errorMessage, redo, toast, undo, useCan, useStore } from '../store';
 import { diagramPathFor, href, navigate } from '../lib/router';
 import { autoLayout } from '../lib/layout';
 import { exportDiagramImage } from '../lib/export-image';
 import { safeFileName } from '../lib/download';
 import { TYPE_LABELS } from '../lib/c4';
 import { exportLandscapeJson, importLandscapeJson } from './landscapeIO';
+
+/** Shortcuts that change the model (ignored for people who can only view). */
+const EDIT_KEYS = new Set(['a', 'A', 'l', 'L', 'F2', 'Delete']);
 
 function isTyping(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
@@ -52,6 +55,8 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
   const undoStack = useStore((s) => s.undoStack);
   const redoStack = useStore((s) => s.redoStack);
   const theme = useStore((s) => s.theme);
+  const canEdit = useCan('edit');
+  const canManage = useCan('manageLandscapes');
   const view = useDiagramView(diagramId);
   const rf = useReactFlow();
   const [flowsOpen, setFlowsOpen] = useState(false);
@@ -128,6 +133,8 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
       if (isTyping(e)) return;
       const mod = e.ctrlKey || e.metaKey;
       const sel = useStore.getState().selection;
+      // View only: navigation and help, nothing that changes the model.
+      if (!canEdit && (mod || EDIT_KEYS.has(e.key) || (e.key === 'Backspace' && sel))) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         void (e.shiftKey ? redo() : undo());
@@ -219,13 +226,15 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
           >
             Map
           </Button>
-          <Button
-            variant="ghost"
-            onClick={() => setAiOpen(true)}
-            title="Let an AI agent document your codebase into this model"
-          >
-            ✦ AI
-          </Button>
+          {canEdit && (
+            <Button
+              variant="ghost"
+              onClick={() => setAiOpen(true)}
+              title="Let an AI agent document your codebase into this model"
+            >
+              ✦ AI
+            </Button>
+          )}
           <Button
             variant="ghost"
             onClick={() => exportLandscapeJson(landscapeId)}
@@ -233,13 +242,15 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
           >
             Export JSON
           </Button>
-          <Button
-            variant="ghost"
-            onClick={importLandscapeJson}
-            title="Import a landscape JSON file"
-          >
-            Import
-          </Button>
+          {canManage && (
+            <Button
+              variant="ghost"
+              onClick={importLandscapeJson}
+              title="Import a landscape JSON file"
+            >
+              Import
+            </Button>
+          )}
           <Button
             variant="ghost"
             title="Copy a read-only link to this diagram"
@@ -277,7 +288,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
         )}
         <main className="relative min-w-0 flex-1 bg-[var(--canvas-bg)]">
           <div key={diagramId} className="h-full w-full animate-[zoomin_260ms_ease-out]">
-            <Canvas diagramId={diagramId} onZoomInto={openDiagram} />
+            <Canvas diagramId={diagramId} readOnly={!canEdit} onZoomInto={openDiagram} />
           </div>
           <Toolbar
             level={view.diagram.level}
@@ -291,6 +302,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
             onRedo={redo}
             canUndo={undoStack.length > 0}
             canRedo={redoStack.length > 0}
+            readOnly={!canEdit}
           />
           {!flowsOpen && !flowPlay && diagramFlows[0] && (
             <button
@@ -312,9 +324,9 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
             </button>
           )}
           {flowsOpen && (
-            <FlowPanel view={view} readOnly={false} onClose={() => setFlowsOpen(false)} />
+            <FlowPanel view={view} readOnly={!canEdit} onClose={() => setFlowsOpen(false)} />
           )}
-          <SidePanel diagram={view.diagram} readOnly={false} onOpenDiagram={openDiagram} />
+          <SidePanel diagram={view.diagram} readOnly={!canEdit} onOpenDiagram={openDiagram} />
         </main>
       </div>
       {addExisting && (

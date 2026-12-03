@@ -23,8 +23,8 @@ import {
   HeaderDivider,
   HeaderTitle,
 } from '../components/Header';
-import { Button, Field, inputClass, Modal } from '../components/ui';
-import { client, mutate, useStore } from '../store';
+import { Button, EditOnly, Field, inputClass, Modal } from '../components/ui';
+import { client, mutate, useCan, useStore } from '../store';
 import { colorFor, TypeIcon } from '../lib/c4';
 import { AiAssistant } from '../components/AiAssistant';
 
@@ -169,22 +169,28 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
         <ViewTabs active="delivery" />
         <HeaderTitle>{snapshot.landscape.name}</HeaderTitle>
         <HeaderActions>
-          <Button
-            variant="ghost"
-            onClick={() => setAiOpen(true)}
-            title="Let an AI agent map your CI/CD and environments"
-          >
-            ✦ AI
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => setDialog({ kind: 'environment', environment: null })}
-          >
-            + Environment
-          </Button>
-          <Button variant="ghost" onClick={() => setDialog({ kind: 'pipeline', pipeline: null })}>
-            + Pipeline
-          </Button>
+          <EditOnly>
+            <Button
+              variant="ghost"
+              onClick={() => setAiOpen(true)}
+              title="Let an AI agent map your CI/CD and environments"
+            >
+              ✦ AI
+            </Button>
+          </EditOnly>
+          <EditOnly>
+            <Button
+              variant="ghost"
+              onClick={() => setDialog({ kind: 'environment', environment: null })}
+            >
+              + Environment
+            </Button>
+          </EditOnly>
+          <EditOnly>
+            <Button variant="ghost" onClick={() => setDialog({ kind: 'pipeline', pipeline: null })}>
+              + Pipeline
+            </Button>
+          </EditOnly>
           <ThemeToggle />
         </HeaderActions>
       </HeaderBar>
@@ -198,9 +204,11 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
                 title="No environments yet"
                 text="Add the places your software runs (for example Development, Staging and Production). Pipelines deploy to them; connections in the model show what each one talks to."
                 action={
-                  <Button variant="primary" onClick={quickStart}>
-                    Add Development, Staging and Production
-                  </Button>
+                  <EditOnly>
+                    <Button variant="primary" onClick={quickStart}>
+                      Add Development, Staging and Production
+                    </Button>
+                  </EditOnly>
                 }
               />
             ) : (
@@ -240,13 +248,15 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
           <section aria-label="Code and pipelines">
             <SectionTitle
               action={
-                <Button
-                  variant="ghost"
-                  className="!py-0.5 text-xs"
-                  onClick={() => setDialog({ kind: 'pipeline', pipeline: null })}
-                >
-                  + Pipeline
-                </Button>
+                <EditOnly>
+                  <Button
+                    variant="ghost"
+                    className="!py-0.5 text-xs"
+                    onClick={() => setDialog({ kind: 'pipeline', pipeline: null })}
+                  >
+                    + Pipeline
+                  </Button>
+                </EditOnly>
               }
             >
               Code &amp; pipelines · where code lives and how it ships
@@ -275,12 +285,14 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
                 title="No pipelines yet"
                 text="A pipeline names the repository the code lives in, the apps it builds, and its stages. Stages that deploy point at an environment."
                 action={
-                  <Button
-                    variant="primary"
-                    onClick={() => setDialog({ kind: 'pipeline', pipeline: null })}
-                  >
-                    Add a pipeline
-                  </Button>
+                  <EditOnly>
+                    <Button
+                      variant="primary"
+                      onClick={() => setDialog({ kind: 'pipeline', pipeline: null })}
+                    >
+                      Add a pipeline
+                    </Button>
+                  </EditOnly>
                 }
               />
             ) : (
@@ -386,13 +398,13 @@ function EnvironmentColumn({
           )}
         </div>
         <div className="flex gap-0.5 opacity-60 transition group-hover:opacity-100">
-          <IconButton label="Move left" disabled={first} onClick={() => onMove(-1)}>
+          <IconButton edit label="Move left" disabled={first} onClick={() => onMove(-1)}>
             ‹
           </IconButton>
-          <IconButton label="Move right" disabled={last} onClick={() => onMove(1)}>
+          <IconButton edit label="Move right" disabled={last} onClick={() => onMove(1)}>
             ›
           </IconButton>
-          <IconButton label={`Edit ${environment.name}`} onClick={onEdit}>
+          <IconButton edit label={`Edit ${environment.name}`} onClick={onEdit}>
             ✎
           </IconButton>
         </div>
@@ -558,12 +570,17 @@ export function IconButton({
   children,
   onClick,
   disabled,
+  edit,
 }: {
   label: string;
   children: ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  /** Changes something: hidden from people who can only view. */
+  edit?: boolean;
 }) {
+  const canEdit = useCan('edit');
+  if (edit && !canEdit) return null;
   return (
     <button
       type="button"
@@ -651,7 +668,7 @@ function PipelineRow({ p, onEdit }: { p: DeliveryPipeline; onEdit: () => void })
           </div>
           {pipeline.description && <p className="text-xs text-slate-500">{pipeline.description}</p>}
         </div>
-        <IconButton label={`Edit ${pipeline.name}`} onClick={onEdit}>
+        <IconButton edit label={`Edit ${pipeline.name}`} onClick={onEdit}>
           ✎
         </IconButton>
       </div>
@@ -1083,10 +1100,16 @@ function PipelineDialog({
                   />
                   manual
                 </label>
-                <IconButton label="Move up" disabled={i === 0} onClick={() => moveStage(i, -1)}>
+                <IconButton
+                  edit
+                  label="Move up"
+                  disabled={i === 0}
+                  onClick={() => moveStage(i, -1)}
+                >
                   ↑
                 </IconButton>
                 <IconButton
+                  edit
                   label="Move down"
                   disabled={i === stages.length - 1}
                   onClick={() => moveStage(i, 1)}
@@ -1094,6 +1117,7 @@ function PipelineDialog({
                   ↓
                 </IconButton>
                 <IconButton
+                  edit
                   label="Remove stage"
                   onClick={() => setStages((all) => all.filter((x) => x.key !== s.key))}
                 >

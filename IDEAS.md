@@ -1,7 +1,7 @@
 # Ideas (out of scope for now)
 
 - Per-diagram connection label positions and custom edge routing.
-- Authentication and roles (OIDC), audit log of model changes.
+- Per-landscape permissions and custom roles; groups from the identity provider (OIDC claims) mapped to roles; audit log of model changes.
 - Landscape versions/drafts with visual diffs.
 - Structurizr DSL import; Mermaid/Structurizr export.
 - A GitHub Action that runs `sync` from the repository on every merge and comments drift on PRs.
@@ -16,8 +16,6 @@
 - Live updates across several server replicas (PostgreSQL LISTEN/NOTIFY, MongoDB change
   streams or Redis pub/sub) so archlens can run behind a load balancer.
 - Field-level merge or "someone else changed this while you were editing" warnings.
-- Choose per landscape what a connected instance may see (today: every landscape's catalogue).
-- Roles for who may create or close instance connections when sign-in is on.
 - Draw links to other landscapes on the context diagram (as external systems with a link badge).
 - Save hand-arranged positions on the landscape map.
 - Notify the other instance about link changes as they happen, instead of when the map is opened.

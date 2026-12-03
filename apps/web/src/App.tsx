@@ -8,6 +8,7 @@ import { InfrastructurePage } from './pages/InfrastructurePage';
 import { LandscapesPage } from './pages/LandscapesPage';
 import { MapPage } from './pages/MapPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
+import { UsersPage } from './pages/UsersPage';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
@@ -137,6 +138,9 @@ export function App() {
       break;
     case 'connections':
       page = <ConnectionsPage />;
+      break;
+    case 'users':
+      page = <UsersPage />;
       break;
     case 'diagram':
       page = (

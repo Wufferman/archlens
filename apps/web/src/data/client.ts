@@ -1,5 +1,44 @@
 import type { LiveEvent, PresenceLocation, Services } from '@archlens/core';
-import type { CatalogLandscape, LandscapeLink, RemoteInstance } from '@archlens/model';
+import type {
+  CatalogLandscape,
+  LandscapeLink,
+  Permission,
+  RemoteInstance,
+  Role,
+  SharingRule,
+} from '@archlens/model';
+
+/** What the current person may do. */
+export interface AccessInfo {
+  role: Role;
+  /** How the role was decided: assigned, default, AUTH_ADMINS, no admin yet, sign-in off. */
+  source: string;
+  permissions: Permission[];
+  signInEnabled: boolean;
+}
+
+export interface UserView {
+  key: string;
+  name: string;
+  role: Role | null;
+  lastSeenAt: string;
+  effectiveRole: Role;
+  source: string;
+  fixed: boolean;
+  passwordAccount: boolean;
+}
+
+/** People, roles and sharing (admins, self-hosted servers only). */
+export interface AdminClient {
+  users(): Promise<{ users: UserView[]; defaultRole: Role; noAdminYet: boolean }>;
+  setRole(key: string, role: Role | null, name?: string): Promise<UserView>;
+  removeUser(key: string): Promise<unknown>;
+  sharing(): Promise<{
+    peers: { id: string; name: string; status: string }[];
+    landscapes: (CatalogLandscape & { rule: SharingRule })[];
+  }>;
+  setSharing(landscapeId: string, rule: SharingRule): Promise<SharingRule>;
+}
 
 /** Everything the landscape map is drawn from. */
 export interface MapData {
@@ -55,6 +94,10 @@ export interface DataClient {
   map(): Promise<MapData>;
   /** Connections to other instances; absent in the browser-only demo. */
   federation?: FederationClient;
+  /** Users, roles and sharing; absent in the browser-only demo. */
+  admin?: AdminClient;
+  /** The current person's role and permissions (everything in the demo). */
+  access(): Promise<AccessInfo>;
   /** Health info (driver for the server, storage kind for demo mode). */
   info(): Promise<{ driver: string; persistent: boolean }>;
   /** Real-time updates and presence for one landscape at a time. */

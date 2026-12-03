@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ModelObject } from '@archlens/model';
-import { client, mutate, useStore } from '../store';
+import { client, mutate, useCan, useStore } from '../store';
 import { navigate } from '../lib/router';
 import { Button } from './ui';
 import { LinkDialog } from './LinkDialog';
@@ -16,7 +16,16 @@ interface Incoming {
 }
 
 /** "Links to other landscapes" on the properties panel of a system, app or store. */
-export function LandscapeLinks({ object, readOnly }: { object: ModelObject; readOnly: boolean }) {
+export function LandscapeLinks({
+  object,
+  readOnly: viewOnly,
+}: {
+  object: ModelObject;
+  readOnly: boolean;
+}) {
+  // Linking landscapes is for architects and admins.
+  const canLink = useCan('manageLandscapes');
+  const readOnly = viewOnly || !canLink;
   const snapshot = useStore((s) => s.snapshot)!;
   const [adding, setAdding] = useState(false);
   const [incoming, setIncoming] = useState<Incoming[]>([]);

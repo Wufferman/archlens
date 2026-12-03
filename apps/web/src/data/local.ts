@@ -14,6 +14,7 @@ import {
   type Repository,
 } from '@archlens/storage/browser';
 import { OUTDATED_EVENT } from '../lib/events';
+import type { Permission } from '@archlens/model';
 import type { LiveTransport, LocalDataClient } from './client';
 import { CLIENT_ID } from '../lib/client-id';
 
@@ -96,6 +97,16 @@ export class LocalClient implements LocalDataClient {
   delivery!: LocalDataClient['delivery'];
   hosts!: LocalDataClient['hosts'];
   links!: LocalDataClient['links'];
+
+  /** The demo has no sign-in: whoever uses this browser can do everything. */
+  async access() {
+    return {
+      role: 'admin' as const,
+      source: 'signin-off',
+      permissions: ['read', 'edit', 'manageLandscapes', 'admin'] as Permission[],
+      signInEnabled: false,
+    };
+  }
 
   async map() {
     return json({ local: await this.svc.workspace(), remotes: [] });

@@ -1,4 +1,5 @@
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useCan } from '../store';
 
 type Variant = 'default' | 'primary' | 'danger' | 'ghost';
 const VARIANTS: Record<Variant, string> = {
@@ -98,4 +99,9 @@ export function Kbd({ children }: { children: ReactNode }) {
       {children}
     </kbd>
   );
+}
+
+/** Shown only to people whose role can make changes (developers and up). */
+export function EditOnly({ children }: { children: ReactNode }) {
+  return useCan('edit') ? <>{children}</> : null;
 }

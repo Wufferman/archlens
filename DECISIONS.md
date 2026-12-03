@@ -204,3 +204,18 @@ Format: date — decision — why — alternative considered.
   rotate alone). The peer endpoints are exempt from session sign-in (they have their own bearer
   check); the admin endpoints are not. Instances are reached at `PUBLIC_URL`, falling back to
   the request's host; the name is `INSTANCE_NAME`, then `BRAND_NAME`.
+- **2026-12-03: Four fixed, ordered roles, instance-wide.** Viewer < Developer < Architect <
+  Admin; each permission (read, edit, manageLandscapes, admin) needs a minimum role. The server
+  decides the permission from the method and route pattern in one place (`permissionFor`), so new
+  routes are protected by default (writes need `edit`). Alternatives: per-landscape ACLs or custom
+  roles, kept for later (IDEAS.md) because they need a much bigger UI and most teams start with
+  four roles. Roles are stored in a new generic `settings` table (key/value JSON, migration 0006) rather than a users table, because archlens has no user accounts of its own: people come
+  from OAuth or `AUTH_USERS`.
+- **2026-12-03: Until someone is an admin, everyone is.** Upgrading an instance with sign-in
+  must not lock people out of what they could do before. `AUTH_ADMINS` (fixed, cannot be changed
+  in the app) is recommended and the server warns without it. The last admin and your own admin
+  role cannot be removed.
+- **2026-12-03: Sharing is opt-in per landscape.** Connected instances previously saw every
+  landscape; now they see nothing until an admin shares it, with everyone or chosen instances,
+  and may hide systems, apps and stores (with everything inside them). Safer default for an
+  architecture model, which often reveals sensitive systems.

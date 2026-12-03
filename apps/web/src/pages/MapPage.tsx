@@ -23,7 +23,7 @@ import {
 import { HeaderActions, HeaderBar, HeaderDivider, Logo, ThemeToggle } from '../components/Header';
 import { Button, Spinner } from '../components/ui';
 import { LinkDialog } from '../components/LinkDialog';
-import { client, errorMessage, mutate, toast, useStore } from '../store';
+import { client, errorMessage, mutate, toast, useCan, useStore } from '../store';
 import { navigate } from '../lib/router';
 import type { MapData } from '../data/client';
 
@@ -150,6 +150,8 @@ function pairLabel(p: Pair) {
 
 function MapInner() {
   const theme = useStore((s) => s.theme);
+  const canLink = useCan('manageLandscapes');
+  const isAdmin = useCan('admin');
   const rf = useReactFlow();
   const [data, setData] = useState<MapData | null>(null);
   const [vertical] = useState(isNarrow);
@@ -238,13 +240,15 @@ function MapInner() {
         <HeaderDivider />
         <h1 className="truncate text-sm font-semibold">Landscape map</h1>
         <HeaderActions>
-          <Button variant="ghost" onClick={() => setAdding({})} data-testid="map-add-link">
-            + Link landscapes
-          </Button>
+          {canLink && (
+            <Button variant="ghost" onClick={() => setAdding({})} data-testid="map-add-link">
+              + Link landscapes
+            </Button>
+          )}
           <Button variant="ghost" onClick={() => void load()}>
             Refresh
           </Button>
-          {client().federation && (
+          {client().federation && isAdmin && (
             <Button variant="ghost" onClick={() => navigate('/connections')}>
               Connections
             </Button>
@@ -295,7 +299,7 @@ function MapInner() {
             <Controls showInteractive={false} position="bottom-left" />
           </ReactFlow>
         )}
-        {map && map.nodes.length > 0 && map.edges.length === 0 && !selected && (
+        {canLink && map && map.nodes.length > 0 && map.edges.length === 0 && !selected && (
           <div className="pointer-events-none absolute inset-x-0 top-4 flex justify-center px-4">
             <div className="pointer-events-auto rounded-xl border border-slate-200 bg-white/95 px-4 py-3 text-center text-sm shadow dark:border-slate-700 dark:bg-slate-900/95">
               No links between landscapes yet.{' '}
@@ -348,9 +352,11 @@ function MapInner() {
                     <Button variant="primary" onClick={() => navigate(`/l/${selNode.landscapeId}`)}>
                       Open landscape
                     </Button>
-                    <Button onClick={() => setAdding({ fromLandscapeId: selNode.landscapeId })}>
-                      + Link from here
-                    </Button>
+                    {canLink && (
+                      <Button onClick={() => setAdding({ fromLandscapeId: selNode.landscapeId })}>
+                        + Link from here
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
@@ -381,7 +387,7 @@ function MapInner() {
                       {l.technology && (
                         <div className="text-xs text-slate-500">[{l.technology}]</div>
                       )}
-                      {l.link ? (
+                      {l.link && !canLink ? null : l.link ? (
                         <div className="mt-2 flex gap-2">
                           <Button onClick={() => setEditing(l.link!.id)}>Edit</Button>
                           <Button variant="danger" onClick={() => void removeLink(l.link!.id)}>
