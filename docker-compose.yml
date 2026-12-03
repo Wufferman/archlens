@@ -6,6 +6,10 @@
 #   docker compose --profile mariadb up --build     -> MariaDB
 #   docker compose --profile mongodb up --build     -> MongoDB
 #
+# Or run the published images instead of building (only this file is needed): set
+# ARCHLENS_SERVER_IMAGE, ARCHLENS_WEB_IMAGE and ARCHLENS_IMAGE_TAG in .env (see .env.example),
+# then `docker compose pull && docker compose up -d`. See README "Published images".
+#
 # A profile starts that database container; the single `server` service detects it
 # (DB_DRIVER=auto) and connects to it. Without a profile it uses SQLite.
 #
@@ -14,7 +18,7 @@
 
 services:
   web:
-    image: archlens-web:local
+    image: ${ARCHLENS_WEB_IMAGE:-archlens-web}:${ARCHLENS_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: apps/web/Dockerfile
@@ -40,7 +44,7 @@ services:
   # mongodb, i.e. whichever profile you enabled) and falls back to SQLite otherwise.
   # Set DB_DRIVER/DATABASE_URL explicitly to point at your own database instead.
   server:
-    image: archlens-server:local
+    image: ${ARCHLENS_SERVER_IMAGE:-archlens-server}:${ARCHLENS_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: apps/server/Dockerfile

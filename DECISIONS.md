@@ -133,3 +133,13 @@ Format: date — decision — why — alternative considered.
   to production, and the delivery view does not need to join pipelines. Needed migration
   `0004_pipeline_deploy_provider` (a column with a default; idempotent because MySQL cannot roll
   back DDL), a Mongo/IndexedDB backfill, and export format v4.
+- **2026-12-03: Images are published to GitHub Container Registry.** A workflow
+  (`docker-publish.yml`) builds the server and web images for linux/amd64 and linux/arm64 with
+  Buildx and publishes `latest`, `main` and `sha-…` from `main`, plus `X.Y.Z` and `X.Y` from `v*`
+  tags (no bare major tag while on 0.x). It uses the built-in `GITHUB_TOKEN`, so there are no
+  secrets to manage. Pull requests build the images without publishing. The web build stage
+  runs on the builder's platform (the output is static files), so only the server, which has a
+  native SQLite module, is built under emulation. Compose takes `ARCHLENS_SERVER_IMAGE`,
+  `ARCHLENS_WEB_IMAGE` and `ARCHLENS_IMAGE_TAG`, so the same file builds locally or runs the
+  published images. Alternative: Docker Hub. Rejected, because it needs an account and a token,
+  while GHCR sits next to the code.

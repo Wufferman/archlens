@@ -78,6 +78,34 @@ docker compose --profile mongodb up --build
 `GET /api/health` reports which driver is in use. The credentials in `docker-compose.yml` are
 **local development defaults only**.
 
+### Published images
+
+Every push to `main` builds both images for **linux/amd64** and **linux/arm64** (ARM NAS boxes,
+Raspberry Pi, Apple silicon) and publishes them to the GitHub Container Registry:
+
+- `ghcr.io/wufferman/archlens-server`
+- `ghcr.io/wufferman/archlens-web`
+
+Tags: `latest` and `main` are the newest `main`, `sha-<commit>` is one exact build, and a release
+tagged `v1.2.3` also gets `1.2.3` and `1.2`.
+
+To run them without cloning the repository, download `docker-compose.yml` and create a `.env`
+next to it:
+
+```bash
+ARCHLENS_SERVER_IMAGE=ghcr.io/wufferman/archlens-server
+ARCHLENS_WEB_IMAGE=ghcr.io/wufferman/archlens-web
+ARCHLENS_IMAGE_TAG=latest
+```
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+The database profiles work the same way (`docker compose --profile postgres up -d`). To upgrade,
+pull again and restart: the server backs up the database and migrates it at startup (see
+[UPGRADING.md](UPGRADING.md)). Pin a release tag instead of `latest` in production.
+
 ### Development
 
 Requires Node 22 and pnpm 10.
