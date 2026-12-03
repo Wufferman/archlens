@@ -97,3 +97,13 @@ Format: date — decision — why — alternative considered.
   (`qrcode-generator`, error correction H, so the coffee cup in the middle is safe), so it can
   never disagree with the link. A renamed (white-labelled) product hides the author's link unless
   it sets its own, because rebranded deployments should not advertise someone else.
+- **2026-12-03: Sign-in is configured, not stored.** OAuth2/OpenID Connect providers and
+  password users come from environment variables (`auth.env`). Sessions are stateless HMAC-signed
+  cookies, so there are no user or session tables, nothing to migrate across the five drivers,
+  and nothing changes for existing installs (sign-in stays off until configured). The cost is
+  that logout is per browser, and ending all sessions means rotating `AUTH_SESSION_SECRET`.
+  Identity comes from the userinfo endpoint over the back channel, with no ID-token parsing or
+  JWKS. OAuth requires an email/domain allowlist unless `AUTH_ALLOW_ANY_ACCOUNT=true`, and only
+  verified emails count (Microsoft needs explicit `TRUST_EMAIL`, because of the multi-tenant email
+  claim issue). With sign-in on, `/mcp` and `/api` take `MCP_TOKEN` as a bearer token, so agents
+  keep working. Roles are left for later.

@@ -13,3 +13,4 @@ test-results
 .DS_Store
 !packages/storage/test/fixtures/*.db
 apps/web/dist-*
+auth.env

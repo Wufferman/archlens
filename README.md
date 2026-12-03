@@ -40,6 +40,9 @@ environment talks to), and let AI agents keep it all in sync with your code over
   repository interface, all running the same contract tests.
 - **Safe upgrades.** Versioned, append-only migrations, an automatic backup before every schema
   upgrade, and a refusal to start against a newer schema. See [UPGRADING.md](UPGRADING.md).
+- **Sign-in (optional).** OAuth2 / OpenID Connect (GitHub, Google, GitLab, Microsoft, Keycloak,
+  Okta, …) and email + password as an alternative. See
+  [docs/authentication.md](docs/authentication.md).
 - **White labeling.** Name, logo, favicon and colour scheme at runtime. See
   [docs/white-labeling.md](docs/white-labeling.md).
 - **Demo mode.** The same app and business logic, running in the browser on IndexedDB (this is
@@ -132,6 +135,7 @@ Other settings:
 | `DB_CONNECT_TIMEOUT_MS`                | `60000`        | Keep retrying the database this long at startup        |
 | `SEED_DEMO`                            | `true`         | Seed the demo landscape into an empty database         |
 | `MCP_ENABLED` / `MCP_TOKEN`            | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth |
+| `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`      | sign-in off    | Sign-in, see [Authentication](#authentication)         |
 | `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, … | archlens       | White labeling (web container), see the docs           |
 
 ## Delivery view
@@ -167,6 +171,24 @@ archlens never calls an AI service itself. It gives your agent what it needs:
   resources and prompts. A stdio server ships in the image (`node dist/mcp.js`).
 
 Details: [docs/ai-and-mcp.md](docs/ai-and-mcp.md).
+
+## Authentication
+
+Sign-in is off by default. To turn it on, copy `auth.env.example` to `auth.env` and add an OAuth2
+/ OpenID Connect provider, password users, or both:
+
+```bash
+PUBLIC_URL=https://arch.example.com
+AUTH_SESSION_SECRET=<openssl rand -hex 32>
+OAUTH_GITHUB_CLIENT_ID=...
+OAUTH_GITHUB_CLIENT_SECRET=...
+AUTH_ALLOWED_DOMAINS=example.com
+```
+
+Any OpenID Connect issuer works (`OAUTH_SSO_ISSUER=https://sso.example.com/realms/main`). The flow
+uses PKCE and state, only verified emails on your allowlist get in, and sessions are signed
+HttpOnly cookies. Agents keep working through `MCP_TOKEN`. Details:
+[docs/authentication.md](docs/authentication.md).
 
 ## White labeling
 
@@ -207,7 +229,7 @@ Design decisions and their reasons are logged in [DECISIONS.md](DECISIONS.md), a
 
 ## Roadmap
 
-- Authentication and roles (today: put archlens behind your SSO proxy)
+- Roles and per-landscape permissions (sign-in exists; everyone signed in can edit)
 - Real-time collaboration (presence, live updates between browsers)
 - Versions and drafts of a landscape, with diffs
 - Import from Structurizr DSL / export to Structurizr and Mermaid
