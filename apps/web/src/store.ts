@@ -1,3 +1,4 @@
+import type { AuthUser } from './lib/auth';
 import { create } from 'zustand';
 import { applyChanges, removedRecords, type ChangeSet, type MutationResult } from '@archlens/core';
 import { isModelError, type LandscapeSnapshot } from '@archlens/model';
@@ -38,6 +39,8 @@ interface State {
   theme: 'light' | 'dark';
   /** The one-time "buy me a coffee" card (see components/Support). */
   supportNudge: boolean;
+  /** Signed-in user when the server requires sign-in (null otherwise, and in the demo). */
+  user: AuthUser | null;
 }
 
 export const useStore = create<State>(() => ({
@@ -55,6 +58,7 @@ export const useStore = create<State>(() => ({
   lastDiagramId: null,
   theme: initialTheme(),
   supportNudge: false,
+  user: null,
 }));
 
 function initialTheme(): 'light' | 'dark' {

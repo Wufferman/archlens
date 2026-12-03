@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { diagramPath, diagramTitle, indexById, type Diagram } from '@archlens/model';
 import { setTheme, useStore } from '../store';
 import { deliveryPathFor, diagramPathFor, href, navigate } from '../lib/router';
 import { branding } from '../lib/branding';
+import { logout } from '../lib/auth';
 
 export function BrandMark({ size = 22 }: { size?: number }) {
   const b = branding();
@@ -113,7 +114,66 @@ export function HeaderBar({ children }: { children: ReactNode }) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900">
       {children}
+      <UserMenu />
     </header>
+  );
+}
+
+/** Avatar with the signed-in user's name and a sign-out action (only when sign-in is on). */
+export function UserMenu() {
+  const user = useStore((s) => s.user);
+  const [open, setOpen] = useState(false);
+  if (!user) return null;
+  const initials =
+    user.name
+      .split(/[\s._-]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]!.toUpperCase())
+      .join('') || '?';
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={`Account: ${user.name}`}
+        aria-expanded={open}
+        data-testid="user-menu"
+        className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-brand-600 text-[11px] font-semibold text-white ring-2 ring-white dark:ring-slate-900"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {user.picture ? (
+          <img
+            src={user.picture}
+            alt=""
+            className="h-full w-full object-cover"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          initials
+        )}
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-9 z-50 w-60 rounded-xl border border-slate-200 bg-white p-1.5 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900">
+            <div className="px-2.5 py-2">
+              <div className="truncate font-medium text-slate-900 dark:text-white">{user.name}</div>
+              {user.email && <div className="truncate text-xs text-slate-500">{user.email}</div>}
+            </div>
+            <button
+              type="button"
+              className="w-full rounded-lg px-2.5 py-1.5 text-left text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              onClick={async () => {
+                await logout();
+                window.location.reload();
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

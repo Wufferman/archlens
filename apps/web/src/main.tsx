@@ -8,6 +8,8 @@ import { HttpClient, apiReachable } from './data/http';
 import type { DataClient } from './data/client';
 import { Button, Spinner } from './components/ui';
 import { branding, loadBranding } from './lib/branding';
+import { fetchAuth, SIGNED_OUT_EVENT, takeAuthError, type AuthInfo } from './lib/auth';
+import { LoginPage } from './pages/LoginPage';
 
 const DEMO_BUILD = import.meta.env.VITE_DEMO_MODE === 'true';
 const root = createRoot(document.getElementById('root')!);
@@ -52,6 +54,20 @@ function ApiUnavailable() {
   );
 }
 
+function showLogin(auth: AuthInfo, error: string | null, notice?: string) {
+  render(
+    <LoginPage
+      auth={auth}
+      error={error}
+      notice={notice}
+      onSignedIn={(user) => {
+        useStore.setState({ user });
+        render(<App />);
+      }}
+    />,
+  );
+}
+
 async function boot() {
   await loadBranding();
   render(
@@ -64,6 +80,19 @@ async function boot() {
       useStore.setState({ client: await startLocal() });
     } else if (await apiReachable()) {
       useStore.setState({ client: new HttpClient() });
+      const auth = await fetchAuth();
+      if (auth.enabled) {
+        window.addEventListener(SIGNED_OUT_EVENT, () => {
+          if (!useStore.getState().user) return;
+          useStore.setState({ user: null, snapshot: null });
+          showLogin(auth, null, 'Your session has ended. Please sign in again.');
+        });
+        if (!auth.user) {
+          showLogin(auth, takeAuthError());
+          return;
+        }
+        useStore.setState({ user: auth.user });
+      }
     } else {
       render(<ApiUnavailable />);
       return;
