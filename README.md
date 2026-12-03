@@ -1,0 +1,228 @@
+# archlens
+
+**[▶ Try the live demo](https://wufferman.github.io/archlens/)**. It runs entirely in your
+browser; nothing to install, and nothing leaves your machine.
+
+archlens is an open-source, self-hosted tool for interactive [C4](https://c4model.com)
+architecture models, an alternative to IcePanel. The **model is the source of truth**: diagrams
+are views of it. Rename a service once and every diagram updates. Zoom from the system context into
+apps and into components. Connections drawn deep inside a system are lifted to the right level
+automatically. Add the delivery side (repositories, CI/CD pipelines, environments and what each
+environment talks to), and let AI agents keep it all in sync with your code over MCP.
+
+![Context diagram](docs/screenshots/full-stack-context.png)
+
+| Drill down into a system                                      | Delivery: what runs where and what it talks to        |
+| ------------------------------------------------------------- | ----------------------------------------------------- |
+| ![App diagram](docs/screenshots/full-stack-app-diagram.png)   | ![Delivery](docs/screenshots/full-stack-delivery.png) |
+| **AI assistant: paste an agent's answer, preview, apply**     | **Dark mode, read-only sharing, white labeling**      |
+| ![AI assistant](docs/screenshots/full-stack-ai-assistant.png) | ![Dark mode](docs/screenshots/full-stack-dark.png)    |
+
+## Features
+
+- **C4 model with zoomable diagrams.** Context (L1) → App/container (L2) → Component (L3). Each
+  system and app gets its own diagram; open it with the zoom button or by double-clicking.
+- **One model, many views.** Objects and connections live in the model and appear on any
+  diagram. Connections between nested objects are **lifted** to the level you are looking at, and
+  parallel ones are aggregated ("3 connections").
+- **Editor.** Drag-and-drop, inline rename, side panel, model tree with search, add existing
+  objects, auto-layout (ELK), undo/redo, keyboard shortcuts, dark mode.
+- **Flows.** Step-by-step stories over the connections of a diagram, with a play mode.
+- **Delivery view.** Where the code is stored, the pipelines and their stages, the environments
+  they deploy to, what runs in each environment and which services it talks to (derived from the
+  model, so it stays correct as the model changes).
+- **AI agents.** A declarative, idempotent `sync` format, an **MCP server** (HTTP at `/mcp` and
+  stdio), and an in-app **AI assistant** that writes prompts for your coding agent and applies its
+  answer with a preview.
+- **Export.** SVG and PNG per diagram; JSON for whole landscapes (versioned format, importable into
+  any archlens, any database); read-only share links.
+- **Five databases.** SQLite (default), PostgreSQL, MySQL, MariaDB and MongoDB behind one
+  repository interface, all running the same contract tests.
+- **Safe upgrades.** Versioned, append-only migrations, an automatic backup before every schema
+  upgrade, and a refusal to start against a newer schema. See [UPGRADING.md](UPGRADING.md).
+- **White labeling.** Name, logo, favicon and colour scheme at runtime. See
+  [docs/white-labeling.md](docs/white-labeling.md).
+- **Demo mode.** The same app and business logic, running in the browser on IndexedDB (this is
+  what GitHub Pages serves).
+
+## Quick start
+
+```bash
+git clone https://github.com/Wufferman/archlens.git
+cd archlens
+docker compose up --build
+```
+
+Open <http://localhost:8080>. With no configuration, archlens stores everything in SQLite on the
+`archlens-data` volume and seeds a demo landscape on first start.
+
+To run against another database, start its profile. The server finds it automatically:
+
+```bash
+docker compose --profile postgres up --build
+docker compose --profile mysql up --build
+docker compose --profile mariadb up --build
+docker compose --profile mongodb up --build
+```
+
+`GET /api/health` reports which driver is in use. The credentials in `docker-compose.yml` are
+**local development defaults only**.
+
+### Development
+
+Requires Node 22 and pnpm 10.
+
+```bash
+pnpm install
+pnpm dev            # server on :3000 (SQLite in .data/) + Vite on :5173
+pnpm lint && pnpm typecheck && pnpm test
+pnpm test:e2e       # Playwright: full stack, and the static demo under /archlens/
+```
+
+## Database configuration
+
+All settings are environment variables (or a `.env` file). See [.env.example](.env.example).
+Set either `DATABASE_URL` (the driver is inferred from the scheme) or `DB_DRIVER` plus
+`DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD`. `DB_PASSWORD_FILE` reads Docker secrets.
+Passwords are never logged; the server logs only the driver and host.
+
+**SQLite** (default)
+
+```bash
+DB_DRIVER=sqlite
+DB_SQLITE_PATH=/data/archlens.db
+```
+
+**PostgreSQL**
+
+```bash
+DATABASE_URL=postgres://archlens:secret@db.internal:5432/archlens
+```
+
+**MySQL** (8.x; `allowPublicKeyRetrieval` is needed for the default `caching_sha2_password`)
+
+```bash
+DATABASE_URL=mysql://archlens:secret@db.internal:3306/archlens?allowPublicKeyRetrieval=true
+```
+
+**MariaDB**
+
+```bash
+DB_DRIVER=mariadb
+DB_HOST=db.internal
+DB_PORT=3306
+DB_NAME=archlens
+DB_USER=archlens
+DB_PASSWORD_FILE=/run/secrets/db_password
+```
+
+**MongoDB** (a replica set enables multi-document transactions; a standalone server works too,
+with ordered, idempotent cascades)
+
+```bash
+DATABASE_URL=mongodb://archlens:secret@mongo.internal:27017/archlens?replicaSet=rs0&authSource=admin
+```
+
+Other settings:
+
+| Variable                               | Default        | Purpose                                                |
+| -------------------------------------- | -------------- | ------------------------------------------------------ |
+| `DB_AUTO_MIGRATE`                      | `true`         | Apply migrations at startup (after a backup)           |
+| `DB_BACKUP_DIR`                        | next to data   | Where pre-migration backups go                         |
+| `DB_CONNECT_TIMEOUT_MS`                | `60000`        | Keep retrying the database this long at startup        |
+| `SEED_DEMO`                            | `true`         | Seed the demo landscape into an empty database         |
+| `MCP_ENABLED` / `MCP_TOKEN`            | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth |
+| `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, … | archlens       | White labeling (web container), see the docs           |
+
+## Delivery view
+
+Open **Delivery** next to **Diagrams**. You maintain three things:
+
+1. **Environments**, in promotion order (Development → Staging → Production).
+2. **Pipelines**, one per CI/CD workflow: the **repository** where the code is stored, the CI/CD
+   system, what it **ships** (apps and stores from the model), and ordered **stages**. A stage can
+   deploy to an environment and can require manual approval.
+3. Optionally, **deployment details**: an app's URL or version in an environment, or which instance
+   of an external service an environment uses (sandbox in staging, live in production).
+
+Everything else is derived. An app appears in every environment its pipeline deploys to.
+"Talks to" follows the model's connections, so adding a connection on a diagram updates the
+delivery view. Apps that no pipeline deploys are listed, so gaps are easy to spot.
+
+## AI agents and MCP
+
+archlens never calls an AI service itself. It gives your agent what it needs:
+
+- **✦ AI** in the app generates a prompt (document this codebase / map CI/CD / review the
+  architecture). The prompt includes the format guide and the current model. Paste the agent's
+  JSON answer back, **preview** the exact changes, and apply them. This works in the demo too.
+- **MCP**: a self-hosted archlens serves MCP at `/mcp`:
+
+  ```bash
+  claude mcp add --transport http archlens http://localhost:8080/mcp
+  ```
+
+  Tools include `get_landscape_spec`, `sync_model` (declarative and idempotent, with dry runs),
+  `describe_landscape`, `search_model`, `get_delivery` and single-object edits. There are also
+  resources and prompts. A stdio server ships in the image (`node dist/mcp.js`).
+
+Details: [docs/ai-and-mcp.md](docs/ai-and-mcp.md).
+
+## White labeling
+
+```bash
+BRAND_NAME="Acme Architecture" BRAND_PRIMARY_COLOR="#0f766e" BRAND_LOGO_URL=brand/logo.svg \
+  docker compose up --build
+```
+
+One colour re-themes every accent in light and dark mode. Logos can be any URL or a file mounted
+into the web container. See [docs/white-labeling.md](docs/white-labeling.md).
+
+![White labeled](docs/screenshots/full-stack-white-label.png)
+
+## Architecture
+
+```
+apps/web        React + Vite + @xyflow/react + Zustand + Tailwind. Talks to a DataClient:
+                  HttpClient (REST) when self-hosted, LocalClient (core + IndexedDB) in the demo.
+apps/server     Fastify REST API, MCP endpoint (/mcp), config, startup migrations and backups.
+packages/mcp    MCP server (tools, resources, prompts) over core services or the REST API.
+packages/core   Application services: every mutation, cascade, import/export and sync.
+                  Returns change sets the UI applies (and undoes). Runs on the server AND in the browser.
+packages/storage Repository interface + adapters: SQL via Kysely (SQLite, PostgreSQL, MySQL,
+                  MariaDB), MongoDB, IndexedDB and memory. Shared contract tests.
+packages/model  Pure domain: Zod schemas, C4 rules, cascade plans, connection lifting, delivery
+                  view, sync planner, export format and upgraders, demo data.
+```
+
+```
+ browser ── DataClient ──┬── HttpClient ── REST /api ──┐
+                         │                             ├── core ── Repository ── SQLite | Postgres | MySQL | MariaDB | MongoDB
+ AI agent ── MCP /mcp ───┼─────────────────────────────┘
+                         └── LocalClient ── core ── IndexedDB   (static demo, GitHub Pages)
+```
+
+Design decisions and their reasons are logged in [DECISIONS.md](DECISIONS.md), and progress in
+[PROGRESS.md](PROGRESS.md).
+
+## Roadmap
+
+- Authentication and roles (today: put archlens behind your SSO proxy)
+- Real-time collaboration (presence, live updates between browsers)
+- Versions and drafts of a landscape, with diffs
+- Import from Structurizr DSL / export to Structurizr and Mermaid
+- Tags and filters as diagram overlays; custom edge routing and label positions
+- More AI tooling: CI job that runs the sync on every merge, drift reports in pull requests
+
+Ideas that are out of scope for now are collected in [IDEAS.md](IDEAS.md).
+
+## Support
+
+archlens is free, open source and built in spare time. If it saves you or your team time, you can
+[buy me a coffee](https://www.paypal.me/jeffstampe). Scan the code with your phone, or click the link.
+
+<a href="https://www.paypal.me/jeffstampe"><img src="docs/support-qr.svg" alt="PayPal QR code: buy me a coffee" width="200"></a>
+
+## License
+
+[MIT](LICENSE)

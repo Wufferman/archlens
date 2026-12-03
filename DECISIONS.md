@@ -89,3 +89,11 @@ Format: date — decision — why — alternative considered.
 - **2026-12-02 — New objects never overlap.** Toolbar-created objects take the free spot nearest
   the viewport centre, preferring the area not covered by panels (`freeSpotNear`). Sync places
   objects below the existing ones.
+- **2026-12-03: "Buy me a coffee" stays quiet.** There is a small link in the landscapes footer,
+  the demo banner and the shortcuts dialog. One dismissible card appears after the second "value
+  moment" (an export or an applied AI sync), never on first use and never in read-only views.
+  "Not now" snoozes it for 60 days, and "Don't ask again" or opening the QR ends it for good
+  (stored in localStorage). The QR is generated at runtime from the configured link
+  (`qrcode-generator`, error correction H, so the coffee cup in the middle is safe), so it can
+  never disagree with the link. A renamed (white-labelled) product hides the author's link unless
+  it sets its own, because rebranded deployments should not advertise someone else.
