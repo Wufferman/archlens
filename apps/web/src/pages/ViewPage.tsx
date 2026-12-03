@@ -3,7 +3,14 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { Canvas, useDiagramView } from '../canvas/Canvas';
 import { SidePanel } from '../components/SidePanel';
 import { FlowPanel } from '../components/FlowPanel';
-import { Breadcrumbs, HeaderBar, Logo, ThemeToggle } from '../components/Header';
+import {
+  Breadcrumbs,
+  HeaderBar,
+  Logo,
+  ThemeToggle,
+  HeaderActions,
+  HeaderDivider,
+} from '../components/Header';
 import { Button, Spinner } from '../components/ui';
 import { client, errorMessage, loadLandscape, useStore } from '../store';
 import { diagramPathFor, navigate } from '../lib/router';
@@ -48,12 +55,12 @@ function ViewInner({ diagramId }: { diagramId: string }) {
     <>
       <HeaderBar>
         <Logo />
-        <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
+        <HeaderDivider />
         <Breadcrumbs diagram={view.diagram} onOpen={open} />
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500 dark:bg-slate-800">
           Read-only
         </span>
-        <div className="ml-auto flex items-center gap-1">
+        <HeaderActions>
           {hasFlows && (
             <Button variant="ghost" onClick={() => setFlowsOpen((v) => !v)}>
               ▶ Flows
@@ -66,7 +73,7 @@ function ViewInner({ diagramId }: { diagramId: string }) {
             Open editor
           </Button>
           <ThemeToggle />
-        </div>
+        </HeaderActions>
       </HeaderBar>
       <main className="relative min-h-0 flex-1 bg-[var(--canvas-bg)]" data-testid="read-only-view">
         <div key={diagramId} className="h-full w-full animate-[zoomin_260ms_ease-out]">

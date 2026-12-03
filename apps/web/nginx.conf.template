@@ -28,6 +28,11 @@ server {
     proxy_set_header X-Forwarded-Host $archlens_host;
   }
 
+  location = /version.json {
+    add_header Cache-Control "no-store";
+    try_files $uri =404;
+  }
+
   location = /branding.json {
     add_header Cache-Control "no-cache";
     try_files $uri =404;

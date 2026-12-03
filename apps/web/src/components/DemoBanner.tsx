@@ -26,7 +26,10 @@ export function DemoBanner({
       data-testid="demo-banner"
     >
       <span className="font-medium">
-        Demo mode: everything is saved in your browser only
+        <span className="sm:hidden">Demo: saved in this browser only</span>
+        <span className="hidden sm:inline">
+          Demo mode: everything is saved in your browser only
+        </span>
         {persistent ? '' : ' (this browser blocks storage, so changes vanish on reload)'}.
       </span>
       <span className="flex gap-1.5">
@@ -52,7 +55,7 @@ export function DemoBanner({
           Import JSON
         </Button>
       </span>
-      <span className="ml-auto flex gap-3 text-xs">
+      <span className="ml-auto hidden gap-3 text-xs sm:flex">
         <a className="underline" href={REPO_URL} target="_blank" rel="noreferrer">
           GitHub
         </a>

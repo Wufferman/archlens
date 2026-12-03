@@ -2,7 +2,7 @@ import { branding } from '../lib/branding';
 import { REPO_URL } from '../components/DemoBanner';
 import { useEffect, useState } from 'react';
 import type { Landscape } from '@archlens/model';
-import { HeaderBar, Logo, ThemeToggle } from '../components/Header';
+import { HeaderBar, Logo, ThemeToggle, HeaderActions } from '../components/Header';
 import { Button, inputClass, Spinner } from '../components/ui';
 import { client, errorMessage, mutate, toast, useStore } from '../store';
 import { navigate } from '../lib/router';
@@ -35,14 +35,14 @@ export function LandscapesPage() {
     <>
       <HeaderBar>
         <Logo />
-        <div className="ml-auto flex items-center gap-1">
+        <HeaderActions>
           <Button variant="ghost" onClick={importLandscapeJson}>
             Import JSON
           </Button>
           <ThemeToggle />
-        </div>
+        </HeaderActions>
       </HeaderBar>
-      <main className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto p-6">
+      <main className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto p-4 sm:p-6">
         <h1 className="text-xl font-semibold">Landscapes</h1>
         <p className="mt-1 text-sm text-slate-500">
           A landscape is one model of your software: systems, apps, stores, components and how they

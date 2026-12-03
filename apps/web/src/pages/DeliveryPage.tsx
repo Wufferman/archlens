@@ -14,7 +14,15 @@ import {
   type Pipeline,
   type PipelineStageInput,
 } from '@archlens/model';
-import { HeaderBar, Logo, ThemeToggle, ViewTabs } from '../components/Header';
+import {
+  HeaderBar,
+  Logo,
+  ThemeToggle,
+  ViewTabs,
+  HeaderActions,
+  HeaderDivider,
+  HeaderTitle,
+} from '../components/Header';
 import { Button, Field, inputClass, Modal } from '../components/ui';
 import { client, mutate, useStore } from '../store';
 import { colorFor, TypeIcon } from '../lib/c4';
@@ -157,10 +165,10 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
     <>
       <HeaderBar>
         <Logo />
-        <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
+        <HeaderDivider />
         <ViewTabs active="delivery" />
-        <span className="truncate text-sm text-slate-500">{snapshot.landscape.name}</span>
-        <div className="ml-auto flex items-center gap-1">
+        <HeaderTitle>{snapshot.landscape.name}</HeaderTitle>
+        <HeaderActions>
           <Button
             variant="ghost"
             onClick={() => setAiOpen(true)}
@@ -178,11 +186,11 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
             + Pipeline
           </Button>
           <ThemeToggle />
-        </div>
+        </HeaderActions>
       </HeaderBar>
 
       <main className="min-h-0 flex-1 overflow-y-auto bg-[var(--canvas-bg)]">
-        <div className="mx-auto max-w-[1400px] space-y-10 p-6">
+        <div className="mx-auto max-w-[1400px] space-y-10 p-3 sm:p-6">
           <section aria-label="Environments">
             <SectionTitle>Environments · what runs where, and what it talks to</SectionTitle>
             {envs.length === 0 ? (

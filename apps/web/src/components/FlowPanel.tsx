@@ -50,7 +50,7 @@ export function FlowPanel({
 
   return (
     <aside
-      className="absolute top-16 left-3 bottom-3 z-20 flex w-80 animate-[slidein_180ms_ease-out] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-lg backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
+      className="absolute inset-x-2 top-[38%] bottom-2 z-20 flex sm:inset-x-auto sm:top-16 sm:left-3 sm:bottom-3 sm:w-80 animate-[slidein_180ms_ease-out] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-lg backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
       aria-label="Flows"
     >
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">

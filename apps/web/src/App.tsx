@@ -9,6 +9,7 @@ import { LandscapesPage } from './pages/LandscapesPage';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
+import { UpdateBanner } from './components/UpdateBanner';
 import { Button, Spinner } from './components/ui';
 import { exportLandscapeJson, importLandscapeJson } from './pages/landscapeIO';
 import type { LocalDataClient } from './data/client';
@@ -154,6 +155,7 @@ export function App() {
 
   return (
     <div className="flex h-full flex-col">
+      <UpdateBanner />
       {route.name !== 'view' && (
         <DemoBanner
           onReset={resetDemo}

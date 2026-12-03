@@ -14,7 +14,15 @@ import { Toolbar } from '../components/Toolbar';
 import { FlowPanel } from '../components/FlowPanel';
 import { AddExistingDialog } from '../components/AddExistingDialog';
 import { ShortcutsHelp } from '../components/ShortcutsHelp';
-import { Breadcrumbs, HeaderBar, Logo, ThemeToggle, ViewTabs } from '../components/Header';
+import {
+  Breadcrumbs,
+  HeaderBar,
+  Logo,
+  ThemeToggle,
+  ViewTabs,
+  HeaderActions,
+  HeaderDivider,
+} from '../components/Header';
 import { Button } from '../components/ui';
 import { AiAssistant } from '../components/AiAssistant';
 import { noteValueMoment } from '../components/Support';
@@ -191,7 +199,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
     <>
       <HeaderBar>
         <Logo />
-        <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
+        <HeaderDivider />
         <ViewTabs active="diagrams" />
         <button
           type="button"
@@ -203,7 +211,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
           ☰
         </button>
         <Breadcrumbs diagram={view.diagram} onOpen={openDiagram} />
-        <div className="ml-auto flex items-center gap-1">
+        <HeaderActions>
           <Button
             variant="ghost"
             onClick={() => setAiOpen(true)}
@@ -220,7 +228,6 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
           </Button>
           <Button
             variant="ghost"
-            className="hidden sm:inline-flex"
             onClick={importLandscapeJson}
             title="Import a landscape JSON file"
           >
@@ -228,7 +235,6 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
           </Button>
           <Button
             variant="ghost"
-            className="hidden sm:inline-flex"
             title="Copy a read-only link to this diagram"
             onClick={async () => {
               const url = new URL(href(`/view/${diagramId}`), window.location.href).toString();
@@ -248,15 +254,15 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
             aria-label="Keyboard shortcuts"
             onClick={() => setHelp(true)}
           >
-            ?
+            ?<span className="ml-2 lg:hidden">Keyboard shortcuts</span>
           </button>
           <ThemeToggle />
-        </div>
+        </HeaderActions>
       </HeaderBar>
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         {treeOpen && (
           <aside
-            className="w-64 shrink-0 border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+            className="absolute inset-y-0 left-0 z-30 w-[min(16rem,85vw)] shadow-xl md:static md:w-64 md:shrink-0 md:shadow-none border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
             aria-label="Model"
           >
             <ModelTree diagramId={diagramId} />
@@ -283,7 +289,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
             <button
               type="button"
               data-testid="play-flow-pill"
-              className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-brand-200 bg-white px-4 py-2 text-sm font-medium text-brand-700 shadow-md transition hover:shadow-lg dark:border-brand-900 dark:bg-slate-900 dark:text-brand-200"
+              className="absolute bottom-6 left-1/2 z-10 flex max-w-[calc(100%-7rem)] -translate-x-1/2 items-center gap-2 truncate rounded-full border border-brand-200 bg-white px-4 py-2 text-sm font-medium text-brand-700 shadow-md transition hover:shadow-lg dark:border-brand-900 dark:bg-slate-900 dark:text-brand-200"
               onClick={() => {
                 setFlowsOpen(true);
                 useStore.setState({

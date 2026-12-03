@@ -18,7 +18,15 @@ import {
   type ImpactTarget,
   type ModelObject,
 } from '@archlens/model';
-import { HeaderBar, Logo, ThemeToggle, ViewTabs } from '../components/Header';
+import {
+  HeaderBar,
+  Logo,
+  ThemeToggle,
+  ViewTabs,
+  HeaderActions,
+  HeaderDivider,
+  HeaderTitle,
+} from '../components/Header';
 import { Button, Field, inputClass, Modal } from '../components/ui';
 import { AiAssistant } from '../components/AiAssistant';
 import { client, mutate, useStore } from '../store';
@@ -238,10 +246,10 @@ export function InfrastructurePage({ landscapeId }: { landscapeId: string }) {
     <>
       <HeaderBar>
         <Logo />
-        <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
+        <HeaderDivider />
         <ViewTabs active="infrastructure" />
-        <span className="truncate text-sm text-slate-500">{snapshot.landscape.name}</span>
-        <div className="ml-auto flex items-center gap-1">
+        <HeaderTitle>{snapshot.landscape.name}</HeaderTitle>
+        <HeaderActions>
           <Button
             variant="ghost"
             onClick={() => setAiOpen(true)}
@@ -267,12 +275,12 @@ export function InfrastructurePage({ landscapeId }: { landscapeId: string }) {
             + Host
           </Button>
           <ThemeToggle />
-        </div>
+        </HeaderActions>
       </HeaderBar>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <main className="min-h-0 flex-1 overflow-y-auto bg-[var(--canvas-bg)]">
-          <div className="mx-auto max-w-[1400px] space-y-10 p-6">
+          <div className="mx-auto max-w-[1400px] space-y-10 p-3 sm:p-6">
             <section aria-label="Hosts">
               <SectionTitle>Infrastructure · where each app and store runs</SectionTitle>
               {snapshot.hosts.length === 0 ? (
@@ -289,7 +297,7 @@ export function InfrastructurePage({ landscapeId }: { landscapeId: string }) {
                   }
                 />
               ) : (
-                <div className="flex items-start gap-4 overflow-x-auto pb-2">
+                <div className="flex flex-col items-stretch gap-6 pb-2 md:flex-row md:items-start md:gap-4 md:overflow-x-auto">
                   {columns.map((col) => (
                     <EnvironmentLane
                       key={col.env?.id ?? 'shared'}
@@ -356,7 +364,7 @@ function EnvironmentLane({
   return (
     <section
       aria-label={env ? `Environment ${env.name}` : 'Shared infrastructure'}
-      className="flex w-[320px] shrink-0 flex-col gap-2"
+      className="flex w-full shrink-0 flex-col gap-2 md:w-[320px]"
     >
       <div className="flex items-center gap-2 px-1 text-sm font-semibold">
         <span className={`h-2.5 w-2.5 rounded-full ${tone?.dot ?? 'bg-slate-300'}`} />
@@ -682,7 +690,7 @@ function ImpactPanel({
   return (
     <aside
       aria-label="What if"
-      className="flex w-[400px] max-w-[90vw] shrink-0 flex-col border-l border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+      className="absolute inset-0 z-30 flex w-full flex-col md:static md:w-[400px] md:max-w-[90vw] md:shrink-0 border-l border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
     >
       <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
         <h2 className="text-sm font-semibold">⚡ What if…</h2>

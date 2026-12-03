@@ -143,3 +143,19 @@ Format: date — decision — why — alternative considered.
   `ARCHLENS_WEB_IMAGE` and `ARCHLENS_IMAGE_TAG`, so the same file builds locally or runs the
   published images. Alternative: Docker Hub. Rejected, because it needs an account and a token,
   while GHCR sits next to the code.
+- **2026-12-03: Stale tabs never spin forever.** Phones keep tabs for weeks and resume them
+  without reloading. Four guards: (1) opening the browser database gives up with a clear
+  `DatabaseBlockedError` when an old tab blocks the upgrade (4 s after "blocked", 20 s overall),
+  and the app then offers Reload or "continue without saving"; (2) a tab whose database is
+  upgraded by another tab is told it is out of date; (3) every build writes `version.json`
+  (served `no-store`), and the app compares it with its own build id at start, when the tab
+  becomes visible again and every 10 minutes, showing "A new version is available — Reload";
+  (4) API calls time out after 30 s, and a lazily loaded chunk that vanished reloads once.
+  Alternative: a service worker. Rejected: it adds its own caching layer, which is the usual
+  cause of stale apps.
+- **2026-12-03: Phone layout.** Nothing may make the document wider than the screen, because
+  mobile browsers then lay the whole page out wider and zoom it out (that is what broke
+  zooming). The header folds its actions into a "⋯" menu below 1024 px, the tabs shorten, the
+  side and flow panels become bottom sheets, the model tree and what-if panel overlay the page,
+  and infrastructure lanes stack. Inputs use 16 px text on phones, since iOS zooms in on smaller
+  inputs and does not zoom back out. Page zoom stays enabled (accessibility).

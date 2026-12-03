@@ -2,24 +2,50 @@ import { ModelError, type ModelErrorCode } from '@archlens/model';
 import type { DataClient } from './client';
 import { SIGNED_OUT_EVENT } from '../lib/auth';
 
+const REQUEST_TIMEOUT_MS = 30_000;
+
 /** Calls the archlens REST API. Errors become ModelErrors with the server's code and message. */
 export class HttpClient implements DataClient {
   readonly mode = 'http' as const;
+  /** Identifies this tab to the server, so live updates it caused are not echoed back. */
+  clientId = '';
   constructor(private readonly base = `${import.meta.env.BASE_URL}api`) {}
 
   private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
     let res: Response;
+    let text: string;
+    // Never wait forever (a phone on a flaky network otherwise shows a spinner indefinitely).
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
     try {
       res = await fetch(`${this.base}${path}`, {
         method,
-        headers: body === undefined ? {} : { 'content-type': 'application/json' },
+        headers: {
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(this.clientId ? { 'x-archlens-client': this.clientId } : {}),
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal: ctrl.signal,
       });
+      text = await res.text();
     } catch {
-      throw new ModelError('NOT_FOUND', 'The archlens server cannot be reached');
+      throw new ModelError(
+        'NOT_FOUND',
+        ctrl.signal.aborted
+          ? 'The archlens server did not answer in time'
+          : 'The archlens server cannot be reached',
+      );
+    } finally {
+      clearTimeout(timer);
     }
-    const text = await res.text();
-    const json = text ? JSON.parse(text) : undefined;
+    let json: { error?: string; message?: string; details?: unknown } | undefined;
+    try {
+      json = text ? JSON.parse(text) : undefined;
+    } catch {
+      // An HTML error page from a proxy, or a stale page talking to a different server version.
+      if (!res.ok) throw new ModelError('VALIDATION', `Request failed (${res.status})`);
+      throw new ModelError('VALIDATION', 'The server sent an unexpected response');
+    }
     if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     if (!res.ok) {
       const code = (json?.error ?? 'VALIDATION') as ModelErrorCode;

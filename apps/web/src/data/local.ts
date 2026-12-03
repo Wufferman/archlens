@@ -1,5 +1,11 @@
 import { createServices, type Services } from '@archlens/core';
-import { deleteIndexedDb, openBrowserRepository, type Repository } from '@archlens/storage/browser';
+import {
+  deleteIndexedDb,
+  MemoryRepository,
+  openBrowserRepository,
+  type Repository,
+} from '@archlens/storage/browser';
+import { OUTDATED_EVENT } from '../lib/events';
 import type { LocalDataClient } from './client';
 
 export const DEMO_DB_NAME = 'archlens-demo';
@@ -56,7 +62,18 @@ export class LocalClient implements LocalDataClient {
   }
 
   static async open(name = DEMO_DB_NAME): Promise<LocalClient> {
-    const { repo, persistent } = await openBrowserRepository(name);
+    const { repo, persistent } = await openBrowserRepository(name, {
+      onVersionChange: () => window.dispatchEvent(new Event(OUTDATED_EVENT)),
+    });
+    return LocalClient.start(repo, persistent);
+  }
+
+  /** A throw-away demo held in memory only (when the browser database cannot be opened). */
+  static async openInMemory(): Promise<LocalClient> {
+    return LocalClient.start(new MemoryRepository({ driver: 'memory' }), false);
+  }
+
+  private static async start(repo: Repository, persistent: boolean): Promise<LocalClient> {
     await repo.migrate();
     const svc = createServices(repo);
     await svc.landscapes.seedDemoIfEmpty();

@@ -436,3 +436,38 @@ test('demo: reset restores the seed', async ({ page }) => {
   await expect(node(page, 'Customer')).toBeVisible({ timeout: 20_000 });
   await expect(node(page, 'Changed')).toHaveCount(0);
 });
+
+test('phone: every page fits the screen, actions fold into a menu, panels become sheets', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openHome(page);
+  const fits = async () => {
+    const [scroll, inner] = await page.evaluate(() => [
+      document.documentElement.scrollWidth,
+      window.innerWidth,
+    ]);
+    expect(scroll).toBeLessThanOrEqual(inner);
+  };
+  await fits();
+  await node(page, 'Webshop').click();
+  await expect(page.getByRole('complementary').getByText('Name')).toBeVisible();
+  await shot(page, 'phone-diagram');
+  await page.getByTestId('more-actions').click();
+  await expect(page.getByRole('menu').getByText('Export JSON')).toBeVisible();
+  await shot(page, 'phone-menu');
+  await page.keyboard.press('Escape');
+  await page
+    .getByRole('navigation', { name: 'Views' })
+    .getByRole('link', { name: 'Infra' })
+    .click();
+  await expect(page.getByTestId('host-Production cluster')).toBeVisible();
+  await fits();
+  await shot(page, 'phone-infrastructure');
+  await page
+    .getByRole('navigation', { name: 'Views' })
+    .getByRole('link', { name: 'Delivery' })
+    .click();
+  await expect(page.getByRole('region', { name: 'Environments' })).toBeVisible();
+  await fits();
+});

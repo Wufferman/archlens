@@ -41,6 +41,8 @@ interface State {
   supportNudge: boolean;
   /** Signed-in user when the server requires sign-in (null otherwise, and in the demo). */
   user: AuthUser | null;
+  /** The server has a newer build than this page (see lib/version). */
+  updateAvailable: boolean;
 }
 
 export const useStore = create<State>(() => ({
@@ -59,6 +61,7 @@ export const useStore = create<State>(() => ({
   theme: initialTheme(),
   supportNudge: false,
   user: null,
+  updateAvailable: false,
 }));
 
 function initialTheme(): 'light' | 'dark' {

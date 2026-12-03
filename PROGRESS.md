@@ -65,3 +65,6 @@
 - **2026-12-03:** Separate CI and CD systems per pipeline (migration 0004, verified upgrading
   MySQL in Docker).
 - **2026-12-03:** Publish multi-arch Docker images to GHCR from CI.
+- **2026-12-03:** Phone layout (no page wider than the screen, "⋯" action menu, bottom-sheet
+  panels) and stale-tab fixes (blocked browser-database upgrade, new-version banner, request
+  timeouts).

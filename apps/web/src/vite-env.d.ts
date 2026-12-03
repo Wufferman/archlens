@@ -10,3 +10,6 @@ interface ImportMetaEnv {
   readonly VITE_BRAND_SUPPORT_URL?: string;
   readonly VITE_BRAND_SUPPORT_QR_URL?: string;
 }
+
+/** Unique id of this build (see vite.config.ts). */
+declare const __BUILD_ID__: string;

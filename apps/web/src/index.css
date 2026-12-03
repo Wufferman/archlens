@@ -40,6 +40,32 @@ body,
 #root {
   height: 100%;
 }
+/*
+ * The app is a fixed full-screen shell; pages scroll inside it. Nothing may make the document
+ * wider than the screen, or mobile browsers lay the page out wider and zoom it out.
+ */
+html,
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+#root {
+  height: 100dvh;
+  max-width: 100vw;
+}
+button,
+a,
+[role='button'] {
+  touch-action: manipulation; /* no double-tap zoom delay on buttons */
+}
+/* iOS zooms in on inputs with text smaller than 16px and never zooms back out. */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
 body {
   margin: 0;
   font-family:

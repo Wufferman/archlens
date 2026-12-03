@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { diagramPath, diagramTitle, indexById, type Diagram } from '@archlens/model';
 import { setTheme, useStore } from '../store';
 import {
@@ -46,7 +46,9 @@ export function Logo() {
       aria-label={`${b.name} home`}
     >
       <BrandMark />
-      <span data-testid="brand-name">{b.name}</span>
+      <span data-testid="brand-name" className="hidden sm:inline">
+        {b.name}
+      </span>
     </a>
   );
 }
@@ -68,7 +70,7 @@ export function Breadcrumbs({
       className="flex min-w-0 items-center gap-1 text-sm"
       data-testid="breadcrumbs"
     >
-      <span className="truncate text-slate-500">{snapshot.landscape.name}</span>
+      <span className="hidden truncate text-slate-500 sm:inline">{snapshot.landscape.name}</span>
       {trail.map((d, i) => {
         const last = i === trail.length - 1;
         const label = d.level === 'context' ? 'Context' : diagramTitle(d, index);
@@ -81,7 +83,7 @@ export function Breadcrumbs({
                 aria-current="page"
               >
                 {label}
-                <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-500 dark:bg-slate-800">
+                <span className="ml-1.5 hidden rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-500 sm:inline dark:bg-slate-800">
                   {d.level}
                 </span>
               </span>
@@ -112,16 +114,74 @@ export function ThemeToggle() {
       onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
     >
       {theme === 'dark' ? '☀︎' : '☾'}
+      {/* labelled when folded into the "⋯" menu on narrow screens */}
+      <span className="ml-2 lg:hidden">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
     </button>
   );
 }
 
 export function HeaderBar({ children }: { children: ReactNode }) {
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900">
+    <header className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-slate-900">
       {children}
       <UserMenu />
     </header>
+  );
+}
+
+/** The thin divider after the logo (hidden on phones, where every pixel counts). */
+export function HeaderDivider() {
+  return <span className="hidden h-5 w-px shrink-0 bg-slate-200 sm:block dark:bg-slate-700" />;
+}
+
+/** The landscape name next to the tabs (desktop only). */
+export function HeaderTitle({ children }: { children: ReactNode }) {
+  return (
+    <span className="hidden min-w-0 truncate text-sm text-slate-500 md:block">{children}</span>
+  );
+}
+
+/**
+ * The page's actions on the right of the header. On wide screens they are shown inline; on
+ * phones and narrow windows they fold into a "⋯" menu so the header never overflows the screen
+ * (an overflowing header makes mobile browsers lay out and zoom the whole page wider).
+ */
+export function HeaderActions({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  return (
+    <div className="ml-auto flex shrink-0 items-center">
+      <div className="hidden items-center gap-1 lg:flex">{children}</div>
+      <div className="relative lg:hidden">
+        <button
+          type="button"
+          aria-label="More actions"
+          aria-expanded={open}
+          data-testid="more-actions"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-lg leading-none text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          onClick={() => setOpen((v) => !v)}
+        >
+          ⋯
+        </button>
+        {open && (
+          <>
+            <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+            <div
+              role="menu"
+              className="absolute right-0 top-10 z-50 flex w-60 flex-col items-stretch gap-0.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900 [&>*]:!justify-start [&>*]:text-left"
+              onClick={() => setOpen(false)}
+            >
+              {children}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -193,13 +253,23 @@ export function ViewTabs({ active }: { active: 'diagrams' | 'delivery' | 'infras
   const diagramId =
     lastDiagram && snapshot.diagrams.some((d) => d.id === lastDiagram) ? lastDiagram : root?.id;
   const tabs = [
-    { key: 'diagrams', label: 'Diagrams', path: diagramId ? diagramPathFor(L, diagramId) : null },
-    { key: 'delivery', label: 'Delivery', path: deliveryPathFor(L) },
-    { key: 'infrastructure', label: 'Infrastructure', path: infrastructurePathFor(L) },
+    {
+      key: 'diagrams',
+      label: 'Diagrams',
+      short: 'Diagrams',
+      path: diagramId ? diagramPathFor(L, diagramId) : null,
+    },
+    { key: 'delivery', label: 'Delivery', short: 'Delivery', path: deliveryPathFor(L) },
+    {
+      key: 'infrastructure',
+      label: 'Infrastructure',
+      short: 'Infra',
+      path: infrastructurePathFor(L),
+    },
   ] as const;
   return (
     <nav
-      className="flex shrink-0 rounded-lg bg-slate-100 p-0.5 text-sm dark:bg-slate-800"
+      className="flex shrink-0 rounded-lg bg-slate-100 p-0.5 text-[13px] sm:text-sm dark:bg-slate-800"
       aria-label="Views"
     >
       {tabs.map((t) => (
@@ -211,13 +281,20 @@ export function ViewTabs({ active }: { active: 'diagrams' | 'delivery' | 'infras
             e.preventDefault();
             if (t.path) navigate(t.path);
           }}
-          className={`rounded-md px-2.5 py-0.5 font-medium transition ${
+          className={`rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition sm:px-2.5 ${
             active === t.key
               ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white'
               : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
-          {t.label}
+          {t.short === t.label ? (
+            t.label
+          ) : (
+            <>
+              <span className="hidden sm:inline">{t.label}</span>
+              <span className="sm:hidden">{t.short}</span>
+            </>
+          )}
         </a>
       ))}
     </nav>

@@ -9,7 +9,7 @@ import { buildDemoLandscape, integrityProblems, type LandscapeSnapshot } from '@
 import { connectWithRetry, prepareDatabase, SchemaTooNewError, type Repository } from '../src/node';
 import { SQL_MIGRATIONS } from '../src/sql-migrations';
 import { MONGO_MIGRATIONS } from '../src/mongo';
-import { IndexedDbRepository, openBrowserRepository } from '../src/indexeddb';
+import { DatabaseBlockedError, IndexedDbRepository, openBrowserRepository } from '../src/indexeddb';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'archlens-upgrade-'));
 const kysely = (repo: Repository) => (repo as unknown as { db: Kysely<never> }).db;
@@ -235,5 +235,30 @@ describe('upgrading installed databases', () => {
     db.close();
     await expect(IndexedDbRepository.open(name)).rejects.toBeInstanceOf(SchemaTooNewError);
     await expect(openBrowserRepository(name)).rejects.toBeInstanceOf(SchemaTooNewError);
+  });
+
+  it('an old tab that ignores the upgrade request gives a clear error instead of loading forever', async () => {
+    const name = `blocked-${Date.now()}`;
+    // An old version holds the database open and never closes it (a frozen background tab).
+    const old = await openDB(name, 1, {
+      upgrade: (d) => void d.createObjectStore('landscapes', { keyPath: 'id' }),
+    });
+    await expect(IndexedDbRepository.open(name, { blockedTimeoutMs: 50 })).rejects.toBeInstanceOf(
+      DatabaseBlockedError,
+    );
+    await expect(
+      openBrowserRepository(name, { blockedTimeoutMs: 50, openTimeoutMs: 100 }),
+    ).rejects.toBeInstanceOf(DatabaseBlockedError);
+    old.close();
+  });
+
+  it('a tab running the current version steps aside when a newer one upgrades', async () => {
+    const name = `versionchange-${Date.now()}`;
+    let told = 0;
+    const repo = await IndexedDbRepository.open(name, { onVersionChange: () => told++ });
+    const newer = await openDB(name, 999);
+    expect(told).toBe(1);
+    newer.close();
+    await repo.close();
   });
 });
