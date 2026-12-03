@@ -150,9 +150,11 @@ Other settings:
 Open **Delivery** next to **Diagrams**. You maintain three things:
 
 1. **Environments**, in promotion order (Development → Staging → Production).
-2. **Pipelines**, one per CI/CD workflow: the **repository** where the code is stored, the CI/CD
-   system, what it **ships** (apps and stores from the model), and ordered **stages**. A stage can
-   deploy to an environment and can require manual approval.
+2. **Pipelines**, one per CI/CD workflow: the **repository** where the code is stored, the **CI
+   system** that builds and tests, and optionally a separate **CD system** that deploys (GitHub
+   Actions builds, Argo CD or Octopus Deploy rolls out), what it **ships** (apps and stores from
+   the model), and ordered **stages**. A stage can deploy to an environment (with the CD system,
+   when there is one) and can require manual approval.
 3. Optionally, **deployment details**: an app's URL or version in an environment, or which instance
    of an external service an environment uses (sandbox in staging, live in production).
 

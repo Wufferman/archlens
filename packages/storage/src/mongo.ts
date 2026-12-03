@@ -136,6 +136,15 @@ export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Prom
       for (const field of MONGO_INDEXES.hosts) await col.createIndex({ [field]: 1 });
     },
   },
+  {
+    version: 4,
+    name: '0004_pipeline_deploy_provider',
+    async up(db) {
+      await db
+        .collection(ENTITY_SPECS.pipelines.table)
+        .updateMany({ deployProvider: { $exists: false } }, { $set: { deployProvider: '' } });
+    },
+  },
 ];
 export const MONGO_SCHEMA_VERSION = MONGO_MIGRATIONS[MONGO_MIGRATIONS.length - 1]!.version;
 type Meta = { _id: string; version: number };

@@ -244,15 +244,25 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
       await createTables(db, driver, V3_TABLES, V3_INDEXES);
     },
   },
-  // Append new migrations here. Example of a safe, data-preserving change:
-  // {
-  //   name: '0004_object_status',
-  //   async up(db) {
-  //     await db.schema.alterTable('model_objects')
-  //       .addColumn('status', sql.raw('varchar(32)') as any, (c) => c.notNull().defaultTo('live'))
-  //       .execute();
-  //   },
-  // },
+  {
+    // archlens 0.4: a pipeline can name a separate CD system. New column with a default, so
+    // existing rows keep working unchanged.
+    name: '0004_pipeline_deploy_provider',
+    async up(db) {
+      // Idempotent: MySQL/MariaDB cannot roll back DDL, so a re-run after an interrupted
+      // upgrade must not fail on the column it already added.
+      const tables = await db.introspection.getTables();
+      const pipelines = tables.find((t) => t.name === 'pipelines');
+      if (pipelines?.columns.some((c) => c.name === 'deploy_provider')) return;
+      await db.schema
+        .alterTable('pipelines')
+        .addColumn('deploy_provider', sql.raw(columnType('name')) as any, (c) =>
+          c.notNull().defaultTo(''),
+        )
+        .execute();
+    },
+  },
+  // Append new migrations here.
 ];
 
 /** Sanity check used by tests: the current entity specs match the tables the migrations create. */

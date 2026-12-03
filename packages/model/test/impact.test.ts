@@ -14,6 +14,7 @@ import {
   planObjectDeletion,
   SnapshotBuilder,
   upgradeExportDocument,
+  EXPORT_VERSION,
 } from '../src';
 
 /**
@@ -239,7 +240,7 @@ describe('infrastructure data', () => {
     const { s, nas } = setup();
     expect(integrityProblems(s)).toEqual([]);
     const doc = toExportDocument(s);
-    expect(doc.version).toBe(3);
+    expect(doc.version).toBe(EXPORT_VERSION);
     const back = remapSnapshot(parseExportDocument(JSON.parse(JSON.stringify(doc))));
     expect(back.hosts).toHaveLength(s.hosts.length);
     const docker = back.hosts.find((h) => h.name === 'Docker')!;
@@ -251,6 +252,14 @@ describe('infrastructure data', () => {
       (h) => h.name === 'Docker',
     )!.id;
     expect(integrityProblems(cyclic).some((p) => p.includes('cycle'))).toBe(true);
+  });
+
+  it('upgrades a v3 export by giving pipelines an empty CD system', () => {
+    const v3 = JSON.parse(JSON.stringify({ ...toExportDocument(setup().s), version: 3 }));
+    v3.pipelines = [{ name: 'CI', provider: 'GitHub Actions' }];
+    const up = upgradeExportDocument(v3) as { version: number; pipelines: unknown[] };
+    expect(up.version).toBe(EXPORT_VERSION);
+    expect(up.pipelines).toEqual([{ deployProvider: '', name: 'CI', provider: 'GitHub Actions' }]);
   });
 
   it('upgrades a v2 export by adding an empty infrastructure list', () => {

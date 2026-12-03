@@ -260,6 +260,11 @@ for (const target of contractTargets().filter((t) => !t.reopen)) {
       );
       expect(p.objectIds).toEqual([app.object.id]);
       expect(p.stages[1]!.environmentId).toBe(stg.id);
+      expect(p.deployProvider).toBe(''); // the CI system deploys unless a CD system is named
+      const split = await track(
+        svc.pipelines.update(p.id, { provider: 'Jenkins', deployProvider: 'Octopus Deploy' }),
+      );
+      expect([split.provider, split.deployProvider]).toEqual(['Jenkins', 'Octopus Deploy']);
       await expectCode(
         svc.pipelines.create(L, {
           name: 'Bad',

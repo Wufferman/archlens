@@ -48,6 +48,14 @@ export const EXPORT_UPGRADERS: Record<
   }),
   // v2 → v3 (archlens 0.3): adds infrastructure (hosts).
   2: (doc) => ({ ...doc, version: 3, hosts: doc.hosts ?? [] }),
+  // v3 → v4 (archlens 0.4): pipelines can name a separate CD system (deployProvider).
+  3: (doc) => ({
+    ...doc,
+    version: 4,
+    pipelines: Array.isArray(doc.pipelines)
+      ? doc.pipelines.map((p: Record<string, unknown>) => ({ deployProvider: '', ...p }))
+      : doc.pipelines,
+  }),
 };
 
 /** Bring an older export document up to the current format version. */

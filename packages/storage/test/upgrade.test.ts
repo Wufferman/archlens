@@ -187,6 +187,46 @@ describe('upgrading installed databases', () => {
     await repo.close();
   });
 
+  it('upgrades a version-3 browser database: pipelines get an empty CD system', async () => {
+    const name = `v3-${Date.now()}`;
+    const stores = [
+      'landscapes',
+      'objects',
+      'connections',
+      'diagrams',
+      'diagramObjects',
+      'diagramConnections',
+      'flows',
+      'environments',
+      'pipelines',
+      'deployments',
+      'hosts',
+    ];
+    const old = await openDB(name, 3, {
+      upgrade(d) {
+        for (const n of stores) {
+          const st = d.createObjectStore(n, { keyPath: 'id' });
+          if (n !== 'landscapes') st.createIndex('landscapeId', 'landscapeId');
+        }
+      },
+    });
+    const s = buildDemoLandscape();
+    const tx = old.transaction(['landscapes', 'pipelines'], 'readwrite');
+    await tx.objectStore('landscapes').put(s.landscape);
+    for (const p of s.pipelines) {
+      const legacy: Record<string, unknown> = { ...p };
+      delete legacy.deployProvider;
+      await tx.objectStore('pipelines').put(legacy);
+    }
+    await tx.done;
+    old.close();
+    const repo = await IndexedDbRepository.open(name);
+    const pipelines = await repo.pipelines.list(s.landscape.id);
+    expect(pipelines).toHaveLength(s.pipelines.length);
+    for (const p of pipelines) expect(p.deployProvider).toBe('');
+    await repo.close();
+  });
+
   it('browser storage refuses a database written by a newer version instead of wiping it', async () => {
     const name = `future-${Date.now()}`;
     const db = await openDB(name, 99, {

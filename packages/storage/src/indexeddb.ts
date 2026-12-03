@@ -1,4 +1,4 @@
-import { openDB, type IDBPDatabase } from 'idb';
+import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { emptyTables, MemoryRepository, type CommitSet, type Tables } from './memory';
 import { ENTITY_NAMES, SchemaTooNewError, type EntityName, type Repository } from './types';
 
@@ -17,7 +17,8 @@ function createStores(database: IDBPDatabase, names: readonly string[]) {
 }
 
 /** APPEND-ONLY browser schema upgrades, keyed by the version they create. */
-const IDB_UPGRADES: Record<number, (db: IDBPDatabase) => void> = {
+type UpgradeTx = IDBPTransaction<unknown, string[], 'versionchange'>;
+const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = {
   1: (database) =>
     createStores(database, [
       'landscapes',
@@ -30,6 +31,17 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase) => void> = {
     ]),
   2: (database) => createStores(database, ['environments', 'pipelines', 'deployments']),
   3: (database) => createStores(database, ['hosts']),
+  // Pipelines can name a separate CD system: give existing ones an empty value, in place.
+  4: (_database, tx) => {
+    void (async () => {
+      let cursor = await tx.objectStore('pipelines').openCursor();
+      while (cursor) {
+        if (cursor.value.deployProvider === undefined)
+          await cursor.update({ ...cursor.value, deployProvider: '' });
+        cursor = await cursor.continue();
+      }
+    })();
+  },
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 
@@ -50,8 +62,9 @@ export class IndexedDbRepository extends MemoryRepository {
     let db: IDBPDatabase;
     try {
       db = await openDB(name, IDB_VERSION, {
-        upgrade(database, oldVersion) {
-          for (let v = oldVersion + 1; v <= IDB_VERSION; v++) IDB_UPGRADES[v]?.(database);
+        upgrade(database, oldVersion, _newVersion, tx) {
+          for (let v = oldVersion + 1; v <= IDB_VERSION; v++)
+            IDB_UPGRADES[v]?.(database, tx as unknown as UpgradeTx);
         },
         // Another tab (or "Reset demo") wants to upgrade or delete the database: let it.
         blocking() {

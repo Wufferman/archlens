@@ -124,3 +124,12 @@ Format: date — decision — why — alternative considered.
   in promotion order must not outrank it). Alternative: per-connection "criticality" and
   "sync/async" fields. Rejected for now, because the heuristic works on existing models without
   extra data entry (see IDEAS.md).
+- **2026-12-03: CI and CD can be different systems, within one pipeline.** A pipeline has its CI
+  system (`provider`) and an optional CD system (`deployProvider`, e.g. GitHub Actions builds the
+  image and Argo CD or Octopus Deploy rolls it out). Stages that deploy to an environment are
+  attributed to the CD system, the others to CI; empty means the CI system deploys too, so every
+  existing pipeline keeps its meaning. Alternative: separate CI and CD pipelines linked to each
+  other, or a system per stage. Rejected for now: one shippable flow stays one row from commit
+  to production, and the delivery view does not need to join pipelines. Needed migration
+  `0004_pipeline_deploy_provider` (a column with a default; idempotent because MySQL cannot roll
+  back DDL), a Mongo/IndexedDB backfill, and export format v4.

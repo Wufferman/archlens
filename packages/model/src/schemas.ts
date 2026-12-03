@@ -157,8 +157,13 @@ export const PipelineSchema = z.object({
   /** Where the code is stored, e.g. https://github.com/acme/webshop or acme/webshop. */
   repository: Url.default(''),
   branch: ShortText.default(''),
-  /** CI/CD system, e.g. GitHub Actions, GitLab CI, Jenkins, Argo CD. */
+  /** CI system that builds and tests, e.g. GitHub Actions, GitLab CI, Jenkins, Azure Pipelines. */
   provider: ShortText.default(''),
+  /**
+   * CD system that deploys to environments when it is a different one, e.g. Argo CD, Flux,
+   * Octopus Deploy, Spinnaker. Empty: the CI system deploys too.
+   */
+  deployProvider: ShortText.default(''),
   /** Model objects (usually apps and stores) this pipeline builds and deploys. */
   objectIds: z.array(IdSchema).max(200).default([]),
   stages: z.array(PipelineStageSchema).max(50).default([]),
@@ -249,7 +254,7 @@ export const LandscapeSnapshotSchema = z.object({
 export type LandscapeSnapshot = z.infer<typeof LandscapeSnapshotSchema>;
 
 export const EXPORT_FORMAT = 'archlens.landscape';
-export const EXPORT_VERSION = 3;
+export const EXPORT_VERSION = 4;
 
 export const ExportDocumentSchema = LandscapeSnapshotSchema.extend({
   format: z.literal(EXPORT_FORMAT),
@@ -425,6 +430,7 @@ const pipelineFields = {
   repository: Url,
   branch: ShortText,
   provider: ShortText,
+  deployProvider: ShortText,
   objectIds: z.array(IdSchema).max(200),
   stages: z.array(PipelineStageInputSchema).max(50),
 };

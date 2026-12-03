@@ -51,6 +51,7 @@ for (const target of targets) {
         (d) => d.object.name === 'Payment Provider',
       )!;
       expect(pay.deployment!.url).toBe('https://sandbox.pay.example');
+      expect(s.pipelines[0]!.deployProvider).toBe('Argo CD');
       const docker = s.hosts.find((h) => h.name === 'NAS Docker')!;
       expect(s.hosts.find((h) => h.id === docker.parentId)?.name).toBe('Office NAS');
       expect(docker.objectIds.map((id) => s.objects.find((o) => o.id === id)!.name)).toEqual([

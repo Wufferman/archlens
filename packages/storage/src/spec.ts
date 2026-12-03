@@ -137,6 +137,7 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
       c('repository', 'text', 'repository_url'),
       c('branch', 'name'),
       c('provider', 'name'),
+      c('deployProvider', 'name'),
       c('objectIds', 'json'),
       c('stages', 'json'),
       ...times,
