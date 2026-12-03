@@ -470,6 +470,13 @@ test('phone: every page fits the screen, actions fold into a menu, panels become
     .click();
   await expect(page.getByRole('region', { name: 'Environments' })).toBeVisible();
   await fits();
+  await page.goto(test.info().project.name === 'demo' ? './#/map' : './map');
+  await expect(page.locator('[data-testid="map-node"][data-name="Back office"]')).toBeVisible({
+    timeout: 20_000,
+  });
+  await fits();
+  await page.waitForTimeout(400);
+  await shot(page, 'phone-landscape-map');
 });
 
 test('live collaboration: two people see each other, their edits and selections', async ({

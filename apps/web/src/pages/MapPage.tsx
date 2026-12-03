@@ -30,7 +30,10 @@ import type { MapData } from '../data/client';
 const NODE_W = 250;
 const nodeHeight = (n: MapNode) => 64 + Math.min(n.linked.length, 6) * 24;
 
-type LandscapeFlowNode = Node<{ node: MapNode }, 'landscape'>;
+type LandscapeFlowNode = Node<{ node: MapNode; vertical: boolean }, 'landscape'>;
+
+/** Narrow screens stack the map top to bottom, so the boxes stay readable. */
+const isNarrow = () => typeof window !== 'undefined' && window.innerWidth < 640;
 
 function LandscapeBox({ data, selected }: NodeProps<LandscapeFlowNode>) {
   const n = data.node;
@@ -50,8 +53,16 @@ function LandscapeBox({ data, selected }: NodeProps<LandscapeFlowNode>) {
       }`}
       style={{ width: NODE_W }}
     >
-      <Handle type="target" position={Position.Left} className="!opacity-0" />
-      <Handle type="source" position={Position.Right} className="!opacity-0" />
+      <Handle
+        type="target"
+        position={data.vertical ? Position.Top : Position.Left}
+        className="!opacity-0"
+      />
+      <Handle
+        type="source"
+        position={data.vertical ? Position.Bottom : Position.Right}
+        className="!opacity-0"
+      />
       <div className="flex items-center gap-1.5">
         <span className="truncate font-semibold text-slate-900 dark:text-white">{n.name}</span>
         {n.missing && <span title="Deleted, or its instance cannot be reached">⚠</span>}
@@ -81,13 +92,16 @@ function LandscapeBox({ data, selected }: NodeProps<LandscapeFlowNode>) {
 
 const nodeTypes = { landscape: LandscapeBox };
 
-async function layout(map: LandscapeMap): Promise<Map<string, { x: number; y: number }>> {
+async function layout(
+  map: LandscapeMap,
+  vertical: boolean,
+): Promise<Map<string, { x: number; y: number }>> {
   const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
   const res = await new ELK().layout({
     id: 'root',
     layoutOptions: {
       'elk.algorithm': 'layered',
-      'elk.direction': 'RIGHT',
+      'elk.direction': vertical ? 'DOWN' : 'RIGHT',
       'elk.spacing.nodeNode': '60',
       'elk.layered.spacing.nodeNodeBetweenLayers': '160',
       'elk.separateConnectedComponents': 'true',
@@ -138,6 +152,7 @@ function MapInner() {
   const theme = useStore((s) => s.theme);
   const rf = useReactFlow();
   const [data, setData] = useState<MapData | null>(null);
+  const [vertical] = useState(isNarrow);
   const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
   const [selected, setSelected] = useState<{ kind: 'node' | 'edge'; key: string } | null>(null);
   const [adding, setAdding] = useState<{ fromLandscapeId?: string } | null>(null);
@@ -161,7 +176,7 @@ function MapInner() {
   useEffect(() => {
     if (!map) return;
     let live = true;
-    void layout(map).then((p) => {
+    void layout(map, vertical).then((p) => {
       if (!live) return;
       setPositions(p);
       requestAnimationFrame(() => rf.fitView({ padding: 0.2, maxZoom: 1.1 }));
@@ -169,7 +184,7 @@ function MapInner() {
     return () => {
       live = false;
     };
-  }, [map, rf]);
+  }, [map, rf, vertical]);
 
   const nodes: LandscapeFlowNode[] = useMemo(
     () =>
@@ -177,10 +192,10 @@ function MapInner() {
         id: n.key,
         type: 'landscape',
         position: positions.get(n.key) ?? { x: 0, y: 0 },
-        data: { node: n },
+        data: { node: n, vertical },
         selected: selected?.kind === 'node' && selected.key === n.key,
       })),
-    [map, positions, selected],
+    [map, positions, selected, vertical],
   );
   const pairs = useMemo(() => pairsOf(map?.edges ?? []), [map]);
   const edges: Edge[] = useMemo(
