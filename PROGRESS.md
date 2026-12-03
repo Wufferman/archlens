@@ -68,3 +68,5 @@
 - **2026-12-03:** Phone layout (no page wider than the screen, "⋯" action menu, bottom-sheet
   panels) and stale-tab fixes (blocked browser-database upgrade, new-version banner, request
   timeouts).
+- **2026-12-03:** Real-time collaboration: live changes over SSE (server) and BroadcastChannel
+  (demo tabs), presence avatars, shared selections and pointers.

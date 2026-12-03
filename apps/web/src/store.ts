@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { applyChanges, removedRecords, type ChangeSet, type MutationResult } from '@archlens/core';
 import { isModelError, type LandscapeSnapshot } from '@archlens/model';
 import type { DataClient } from './data/client';
+import type { PresencePeer } from '@archlens/core';
 
 export type Selection =
   | { kind: 'object'; id: string }
@@ -43,6 +44,10 @@ interface State {
   user: AuthUser | null;
   /** The server has a newer build than this page (see lib/version). */
   updateAvailable: boolean;
+  /** Other people (tabs) looking at the same landscape right now, this tab excluded. */
+  peers: PresencePeer[];
+  /** This tab as the others see it (name and colour), once connected. */
+  me: PresencePeer | null;
 }
 
 export const useStore = create<State>(() => ({
@@ -62,6 +67,8 @@ export const useStore = create<State>(() => ({
   supportNudge: false,
   user: null,
   updateAvailable: false,
+  peers: [],
+  me: null,
 }));
 
 function initialTheme(): 'light' | 'dark' {

@@ -5,6 +5,7 @@ import type { Repository } from '@archlens/storage';
 import { registerMcpRoute } from './mcp';
 import { DISABLED_AUTH, type AuthConfig } from './auth/config';
 import { registerAuth } from './auth/routes';
+import { LiveHub } from './live';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -37,7 +38,7 @@ type Params = { id: string; connectionId?: string };
 export function buildApp(
   repo: Repository,
   options: AppOptions = {},
-): { app: FastifyInstance; services: Services } {
+): { app: FastifyInstance; services: Services; live: LiveHub } {
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: options.bodyLimit ?? 20 * 1024 * 1024,
@@ -46,7 +47,12 @@ export function buildApp(
   });
   const auth = options.auth ?? DISABLED_AUTH;
   registerAuth(app, auth, { fetch: options.fetch });
-  const svc = createServices(repo, { log: (m) => app.log.info(m) });
+  const live = new LiveHub();
+  live.register(app);
+  const svc = createServices(repo, {
+    log: (m) => app.log.info(m),
+    onChange: (e) => live.publish(e),
+  });
 
   app.setErrorHandler((err, req, reply) => {
     if (isModelError(err)) {
@@ -216,5 +222,5 @@ export function buildApp(
   if (options.mcp?.enabled !== false)
     registerMcpRoute(app, svc, { ...options.mcp, requireToken: auth.enabled });
 
-  return { app, services: svc };
+  return { app, services: svc, live };
 }

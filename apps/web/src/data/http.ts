@@ -1,5 +1,7 @@
 import { ModelError, type ModelErrorCode } from '@archlens/model';
-import type { DataClient } from './client';
+import type { LiveEvent, PresenceLocation } from '@archlens/core';
+import type { DataClient, LiveTransport } from './client';
+import { CLIENT_ID } from '../lib/client-id';
 import { SIGNED_OUT_EVENT } from '../lib/auth';
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -8,7 +10,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 export class HttpClient implements DataClient {
   readonly mode = 'http' as const;
   /** Identifies this tab to the server, so live updates it caused are not echoed back. */
-  clientId = '';
+  readonly clientId = CLIENT_ID;
   constructor(private readonly base = `${import.meta.env.BASE_URL}api`) {}
 
   private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -59,6 +61,10 @@ export class HttpClient implements DataClient {
   private patch = <T>(p: string, b: unknown) => this.req<T>('PATCH', p, b ?? {});
   private put = <T>(p: string, b: unknown) => this.req<T>('PUT', p, b ?? {});
   private del = <T>(p: string) => this.req<T>('DELETE', p);
+
+  live(): LiveTransport {
+    return new SseTransport(this.base, this.clientId);
+  }
 
   async info() {
     const h = await this.get<{ driver: string }>('/health');
@@ -154,5 +160,46 @@ export async function apiReachable(timeoutMs = 4000): Promise<boolean> {
     return false;
   } finally {
     clearTimeout(t);
+  }
+}
+
+/** Live updates from the server: one EventSource per open landscape, presence via POST. */
+class SseTransport implements LiveTransport {
+  private source: EventSource | null = null;
+  constructor(
+    private readonly base: string,
+    private readonly clientId: string,
+  ) {}
+
+  connect(landscapeId: string, name: string, onEvent: (e: LiveEvent) => void) {
+    this.disconnect();
+    const q = new URLSearchParams({ landscapeId, clientId: this.clientId, name });
+    const source = new EventSource(`${this.base}/live?${q}`);
+    for (const type of ['hello', 'changes', 'presence'] as const) {
+      source.addEventListener(type, (m) => {
+        try {
+          onEvent(JSON.parse((m as MessageEvent<string>).data) as LiveEvent);
+        } catch {
+          /* ignore a malformed event */
+        }
+      });
+    }
+    // The browser reconnects by itself after network errors; each reconnect says "hello" again.
+    this.source = source;
+  }
+
+  presence(location: PresenceLocation) {
+    if (!this.source) return;
+    void fetch(`${this.base}/live/presence`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientId: this.clientId, ...location }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  disconnect() {
+    this.source?.close();
+    this.source = null;
   }
 }

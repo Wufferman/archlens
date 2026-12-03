@@ -1,4 +1,4 @@
-import type { Services } from '@archlens/core';
+import type { LiveEvent, PresenceLocation, Services } from '@archlens/core';
 
 /**
  * Everything the UI needs from the backend. Two implementations:
@@ -21,6 +21,19 @@ export interface DataClient {
   hosts: Services['hosts'];
   /** Health info (driver for the server, storage kind for demo mode). */
   info(): Promise<{ driver: string; persistent: boolean }>;
+  /** Real-time updates and presence for one landscape at a time. */
+  live(): LiveTransport;
+}
+
+/**
+ * Live collaboration channel. The server streams events over Server-Sent Events; the browser demo
+ * shares them between tabs of the same browser over a BroadcastChannel.
+ */
+export interface LiveTransport {
+  connect(landscapeId: string, name: string, onEvent: (e: LiveEvent) => void): void;
+  /** Tell the others where this tab is (throttled by the caller). */
+  presence(location: PresenceLocation): void;
+  disconnect(): void;
 }
 
 export interface LocalDataClient extends DataClient {

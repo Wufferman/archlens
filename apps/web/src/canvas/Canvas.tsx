@@ -6,6 +6,7 @@ import {
   MarkerType,
   MiniMap,
   ReactFlow,
+  ViewportPortal,
   applyNodeChanges,
   useReactFlow,
   type Connection as FlowConnection,
@@ -22,6 +23,7 @@ import {
   type ObjectType,
 } from '@archlens/model';
 import { useStore } from '../store';
+import { reportPresence } from '../lib/live';
 import {
   createConnection,
   createObjectOnDiagram,
@@ -314,6 +316,11 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
       className="relative h-full w-full"
       onDragOver={onDragOver}
       onDrop={onDrop}
+      onPointerMove={(e) => {
+        if (e.pointerType !== 'mouse') return; // touch has no hovering pointer to share
+        reportPresence({ cursor: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }) });
+      }}
+      onPointerLeave={() => reportPresence({ cursor: null })}
       data-testid="canvas"
     >
       <ReactFlow
@@ -342,6 +349,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         proOptions={{ hideAttribution: true }}
         defaultEdgeOptions={{ type: 'connection' }}
       >
+        <RemoteCursors diagramId={diagramId} />
         <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="var(--dot-color)" />
         <Controls showInteractive={false} position="bottom-left" />
         <MiniMap
@@ -372,5 +380,34 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         </div>
       )}
     </div>
+  );
+}
+
+/** Other people's pointers on this diagram, in diagram coordinates (they pan and zoom along). */
+function RemoteCursors({ diagramId }: { diagramId: string }) {
+  const peers = useStore((s) => s.peers);
+  const here = peers.filter((p) => p.cursor && p.view === 'diagrams' && p.diagramId === diagramId);
+  if (!here.length) return null;
+  return (
+    <ViewportPortal>
+      {here.map((p) => (
+        <div
+          key={p.clientId}
+          className="pointer-events-none absolute left-0 top-0 z-[1000] transition-transform duration-100 ease-linear"
+          style={{ transform: `translate(${p.cursor!.x}px, ${p.cursor!.y}px)` }}
+          data-testid={`cursor-${p.name}`}
+        >
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
+            <path d="M1 1l6.5 15 2.2-6.3L16 7.5z" fill={p.color} stroke="white" strokeWidth="1.2" />
+          </svg>
+          <span
+            className="ml-3 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold text-white shadow"
+            style={{ background: p.color }}
+          >
+            {p.name}
+          </span>
+        </div>
+      ))}
+    </ViewportPortal>
   );
 }

@@ -109,6 +109,14 @@ export interface SchemaStatus {
  */
 export interface Repository extends RepositoryTx {
   readonly driver: DriverName;
+  /**
+   * Browser adapters only: take in rows another tab already committed to the shared database,
+   * updating in-memory state without writing them again.
+   */
+  applyExternal?(changes: {
+    upsert: Partial<Record<EntityName, { id: string }[]>>;
+    remove: Partial<Record<EntityName, string[]>>;
+  }): Promise<void>;
   /** False only for MongoDB without a replica set (cascades then run as ordered, idempotent steps). */
   readonly supportsTransactions: boolean;
   /**

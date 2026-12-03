@@ -118,10 +118,13 @@ const RestoreRecordsSchema = z
 /** Collects writes during a mutation so they can be returned as a ChangeSet. */
 class Ctx {
   readonly changes: ChangeSet = emptyChanges();
+  /** Landscapes this mutation touched (who must hear about it, see ServiceOptions.onChange). */
+  readonly landscapeIds = new Set<string>();
   private cached?: LandscapeSnapshot;
   constructor(readonly tx: RepositoryTx) {}
 
   async snapshot(landscapeId: string): Promise<LandscapeSnapshot> {
+    this.landscapeIds.add(landscapeId);
     if (!this.cached) this.cached = await loadSnapshot(this.tx, landscapeId);
     return this.cached;
   }
@@ -134,6 +137,9 @@ class Ctx {
   private record<K extends EntityName>(name: K, rows: EntityMap[K][]) {
     const list = (this.changes.upsert[name] ??= []) as EntityMap[K][];
     for (const r of rows) {
+      const owner =
+        (r as { landscapeId?: string }).landscapeId ?? (name === 'landscapes' ? r.id : '');
+      if (owner) this.landscapeIds.add(owner);
       const i = list.findIndex((x) => x.id === r.id);
       if (i >= 0) list[i] = r;
       else list.push(r);
@@ -158,6 +164,7 @@ class Ctx {
     if (!ids.length) return;
     await this.tx[name].delete(ids);
     (this.changes.remove[name] ??= []).push(...ids);
+    if (name === 'landscapes') for (const id of ids) this.landscapeIds.add(id);
   }
 
   /** Apply a deletion plan in reference order (safe to re-run if interrupted). */
@@ -526,8 +533,24 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
   }
 }
 
+/** A committed mutation, for live updates (other people looking at the same landscape). */
+export interface ChangeEvent {
+  /** Landscapes the change belongs to. Empty means "unknown": tell everyone. */
+  landscapeIds: string[];
+  changes: ChangeSet;
+}
+
 export interface ServiceOptions {
   log?: (msg: string) => void;
+  /** Called after every committed mutation that changed something. Must not throw. */
+  onChange?: (event: ChangeEvent) => void;
+}
+
+function isEmptyChangeSet(c: ChangeSet): boolean {
+  return (
+    !Object.values(c.upsert).some((r) => r?.length) &&
+    !Object.values(c.remove).some((r) => r?.length)
+  );
 }
 
 /**
@@ -536,11 +559,21 @@ export interface ServiceOptions {
  */
 export function createServices(repo: Repository, options: ServiceOptions = {}) {
   async function mutate<T>(fn: (ctx: Ctx) => Promise<T>): Promise<MutationResult<T>> {
-    return repo.transaction(async (tx) => {
-      const ctx = new Ctx(tx);
+    let ctx: Ctx | undefined;
+    const result = await repo.transaction(async (tx) => {
+      ctx = new Ctx(tx);
       const data = await fn(ctx);
       return { data, changes: ctx.changes };
     });
+    // After commit only: a rolled-back transaction must never reach other people's screens.
+    if (options.onChange && ctx && !isEmptyChangeSet(result.changes)) {
+      try {
+        options.onChange({ landscapeIds: [...ctx.landscapeIds], changes: result.changes });
+      } catch (e) {
+        options.log?.(`live update listener failed: ${(e as Error).message}`);
+      }
+    }
+    return result;
   }
 
   async function landscapeOf<K extends Exclude<EntityName, 'landscapes'>>(

@@ -42,8 +42,14 @@ function CommitInput({
   label: string;
 }) {
   const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const [focused, setFocused] = useState(false);
+  // Follow changes made elsewhere (another person, undo), but never while this field is being
+  // typed in: a collaborator's edit must not wipe what you are typing.
+  useEffect(() => {
+    if (!focused) setDraft(value);
+  }, [value, focused]);
   const commit = () => {
+    setFocused(false);
     if (draft !== value) onCommit(draft);
   };
   const props = {
@@ -52,6 +58,7 @@ function CommitInput({
     value: draft,
     placeholder,
     onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
+    onFocus: () => setFocused(true),
     onBlur: commit,
   };
   return multiline ? (

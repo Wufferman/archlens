@@ -10,6 +10,7 @@ import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
 import { UpdateBanner } from './components/UpdateBanner';
+import { reportPresence, useLiveCollaboration } from './lib/live';
 import { Button, Spinner } from './components/ui';
 import { exportLandscapeJson, importLandscapeJson } from './pages/landscapeIO';
 import type { LocalDataClient } from './data/client';
@@ -85,6 +86,19 @@ export function App() {
   const path = usePath();
   const route = parseRoute(path);
   const theme = useStore((s) => s.theme);
+  useLiveCollaboration();
+  useEffect(() => {
+    reportPresence({
+      view:
+        route.name === 'diagram'
+          ? 'diagrams'
+          : route.name === 'delivery' || route.name === 'infrastructure'
+            ? route.name
+            : 'other',
+      diagramId: route.name === 'diagram' ? route.diagramId : null,
+      cursor: null,
+    });
+  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);

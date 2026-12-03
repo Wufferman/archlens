@@ -471,3 +471,45 @@ test('phone: every page fits the screen, actions fold into a menu, panels become
   await expect(page.getByRole('region', { name: 'Environments' })).toBeVisible();
   await fits();
 });
+
+test('live collaboration: two people see each other, their edits and selections', async ({
+  browser,
+  page,
+}) => {
+  // Full-stack: two separate browsers (separate people). Demo: two tabs of one browser.
+  const demo = test.info().project.name === 'demo';
+  const otherContext = demo ? null : await browser.newContext();
+  const other = demo ? await page.context().newPage() : await otherContext!.newPage();
+  await openHome(page);
+  await other.goto(page.url());
+  await expect(node(other, 'Webshop')).toBeVisible({ timeout: 20_000 });
+
+  // Each sees the other's avatar next to their own.
+  await expect(page.getByTestId('presence').getByRole('button')).toHaveCount(2);
+  await expect(other.getByTestId('presence').getByRole('button')).toHaveCount(2);
+
+  // The other person selects Webshop: it is outlined with their name on this screen.
+  await node(other, 'Webshop').click();
+  await expect(page.getByTestId('peer-selection-Webshop')).toBeVisible();
+
+  // ... and renames it: this screen updates without a reload.
+  const name = other.getByRole('complementary').getByLabel('Name');
+  await name.fill('Webshop Live');
+  await name.press('Enter');
+  await expect(node(page, 'Webshop Live')).toBeVisible();
+  await shot(page, 'live-collaboration');
+
+  // Undo it on this screen (as a normal edit), and the other screen follows.
+  await node(page, 'Webshop Live').click();
+  const mine = page.getByRole('complementary').getByLabel('Name');
+  await mine.fill('Webshop');
+  await mine.press('Enter');
+  await expect(node(other, 'Webshop')).toBeVisible();
+
+  // When they leave, their avatar goes away.
+  await other.close();
+  await expect(page.getByTestId('presence').getByRole('button')).toHaveCount(1, {
+    timeout: 20_000,
+  });
+  await otherContext?.close();
+});

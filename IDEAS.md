@@ -14,3 +14,6 @@
 - Capacity numbers per host (replicas, CPU) so "reduced capacity" can say by how much.
 - A system per pipeline stage (more than CI + CD), and a separate GitOps config repository for
   the CD side.
+- Live updates across several server replicas (PostgreSQL LISTEN/NOTIFY, MongoDB change
+  streams or Redis pub/sub) so archlens can run behind a load balancer.
+- Field-level merge or "someone else changed this while you were editing" warnings.

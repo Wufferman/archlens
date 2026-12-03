@@ -235,6 +235,23 @@ export class MemoryRepository implements Repository {
   async ping(): Promise<void> {}
   async close(): Promise<void> {}
 
+  /**
+   * Take in rows another writer already committed (another browser tab sharing the same
+   * IndexedDB database): update the in-memory state only, without persisting them again.
+   */
+  applyExternal(changes: {
+    upsert: Partial<Record<EntityName, { id: string }[]>>;
+    remove: Partial<Record<EntityName, string[]>>;
+  }): Promise<void> {
+    return this.mutex.run(async () => {
+      for (const n of ENTITY_NAMES) {
+        const table = this.tables[n] as Map<string, Row>;
+        for (const id of changes.remove[n] ?? []) table.delete(id);
+        for (const row of changes.upsert[n] ?? []) table.set(row.id, clone(row as Row));
+      }
+    });
+  }
+
   transaction<T>(fn: (tx: RepositoryTx) => Promise<T>): Promise<T> {
     return this.mutex.run(async () => {
       const ov = new Overlay(this.tables);

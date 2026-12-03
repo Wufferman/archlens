@@ -12,6 +12,24 @@ let n = 0;
 const dbName = () => `test-demo-${process.pid}-${n++}`;
 
 describe('LocalClient (demo mode)', () => {
+  it('keeps two tabs on the same browser database in step', async () => {
+    const name = dbName();
+    const a = await LocalClient.open(name);
+    const b = await LocalClient.open(name);
+    const [l] = await a.landscapes.list();
+    const s = await a.landscapes.snapshot(l!.id);
+    const customer = s.objects.find((o) => o.name === 'Customer')!;
+    const heard: string[] = [];
+    b.live().connect(l!.id, 'Bob', (e) => heard.push(e.type));
+    await a.objects.update(customer.id, { name: 'Shopper' });
+    for (let i = 0; i < 50 && !heard.includes('changes'); i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(heard).toContain('changes');
+    // b's own copy of the data was updated, not only its screen.
+    const seen = await b.landscapes.snapshot(l!.id);
+    expect(seen.objects.find((o) => o.id === customer.id)!.name).toBe('Shopper');
+  });
+
   it('seeds the webshop demo on first open', async () => {
     const c = await LocalClient.open(dbName());
     const list = await c.landscapes.list();

@@ -159,3 +159,18 @@ Format: date — decision — why — alternative considered.
   side and flow panels become bottom sheets, the model tree and what-if panel overlay the page,
   and infrastructure lanes stack. Inputs use 16 px text on phones, since iOS zooms in on smaller
   inputs and does not zoom back out. Page zoom stays enabled (accessibility).
+- **2026-12-03: Real-time collaboration over Server-Sent Events.** Every mutation already
+  returns a ChangeSet; core now also hands it to an `onChange` listener after commit (never for
+  a rolled-back transaction), with the landscapes it touched. The server pushes it to everyone
+  with that landscape open over `GET /api/live` (SSE), marked with the tab that caused it so it
+  is not echoed back; AI agents writing over MCP or REST show up live too. Presence (name,
+  colour, view, diagram, selection, pointer) is sent with `POST /api/live/presence`, throttled to
+  ~8/s. Conflicts are last-write-wins per record, which is what the per-record PATCH API already
+  does; a field you are typing in is never overwritten by someone else's edit until you leave
+  it. A reconnect reloads the landscape to catch up. Signed-in people appear under their
+  account name; guests pick a name (random by default). In demo mode, tabs of one browser share
+  the database: a BroadcastChannel keeps each tab's in-memory copy and screen in step.
+  Alternatives: WebSockets (two-way, but needs upgrade handling in every proxy, and SSE
+  reconnects by itself), CRDTs (Yjs) for character-level merging, rejected as heavy for
+  structured records edited field by field. Limitation: live updates reach the clients of one
+  server process (see IDEAS.md for multi-replica fan-out).
