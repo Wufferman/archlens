@@ -122,11 +122,11 @@ test('infrastructure: where things run, what-if failures and single points of fa
 }) => {
   await openHome(page);
   await page.getByRole('navigation', { name: 'Views' }).getByText('Infrastructure').click();
-  const nas = page.getByTestId('host-Office Synology DS920+');
+  const nas = page.getByTestId('host-Office NAS');
   await expect(nas).toBeVisible();
-  // nested: Docker (Container Manager) runs inside the Synology
-  await expect(nas.getByTestId('host-Container Manager')).toContainText('Docker Compose');
-  await expect(page.getByTestId('host-simply.com web hotel')).toContainText('IIS');
+  // nested: Docker runs inside the NAS
+  await expect(nas.getByTestId('host-NAS Docker')).toContainText('Docker Compose');
+  await expect(page.getByTestId('host-Hosting provider')).toContainText('IIS');
   await expect(
     page.getByRole('region', { name: 'Environment Production' }).getByText('Message broker VM'),
   ).toBeVisible();

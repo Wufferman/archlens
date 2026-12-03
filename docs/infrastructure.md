@@ -9,23 +9,23 @@ runs**, and uses it to answer "what breaks if this goes down?".
 
 A host is anything software runs on:
 
-| Kind              | Examples                                                    |
-| ----------------- | ----------------------------------------------------------- |
-| Server, VM        | A physical box in the office rack, a Hetzner VM, Hyper-V    |
-| NAS               | Synology, QNAP                                              |
-| Cluster           | Kubernetes (AKS, EKS, k3s), Docker Swarm, Nomad             |
-| Container runtime | Docker / Docker Compose, Podman, Synology Container Manager |
-| Web hosting       | simply.com web hotel (IIS), shared hosting, Netlify, Vercel |
-| Cloud service     | Azure App Service, AWS ECS, Google Cloud Run                |
-| Serverless        | AWS Lambda, Azure Functions, Cloudflare Workers             |
-| Managed database  | Azure Database for PostgreSQL, Amazon RDS, Atlas            |
-| Network / CDN     | Load balancer, reverse proxy, Cloudflare                    |
+| Kind              | Examples                                                  |
+| ----------------- | --------------------------------------------------------- |
+| Server, VM        | A physical box in the office rack, a Hetzner VM, Hyper-V  |
+| NAS               | A NAS in the office running apps or containers            |
+| Cluster           | Kubernetes (AKS, EKS, k3s), Docker Swarm, Nomad           |
+| Container runtime | Docker / Docker Compose, Podman, Docker on a NAS          |
+| Web hosting       | A hosting provider (IIS), shared hosting, Netlify, Vercel |
+| Cloud service     | Azure App Service, AWS ECS, Google Cloud Run              |
+| Serverless        | AWS Lambda, Azure Functions, Cloudflare Workers           |
+| Managed database  | Azure Database for PostgreSQL, Amazon RDS, Atlas          |
+| Network / CDN     | Load balancer, reverse proxy, Cloudflare                  |
 
 For each host you record its **technology** (how things run there: Docker Compose, Kubernetes,
 IIS, systemd…), **provider**, **location**, a URL (console or endpoint), the **environment** it
 serves, and what it **runs** (apps and stores from the model).
 
-Hosts nest: Docker Compose runs **inside** the Synology, a namespace runs inside a cluster. A
+Hosts nest: Docker Compose runs **inside** the NAS, a namespace runs inside a cluster. A
 nested host inherits its parent's environment unless it sets its own. When the parent goes down,
 everything nested in it goes down too.
 
@@ -98,7 +98,7 @@ docker-compose files, Kubernetes manifests, Terraform, IIS publish profiles or d
 ```json
 {
   "hosts": [
-    { "name": "Office NAS", "kind": "nas", "provider": "Synology", "environment": "Staging" },
+    { "name": "Office NAS", "kind": "nas", "provider": "On-premises", "environment": "Staging" },
     {
       "name": "NAS Docker",
       "kind": "container-runtime",

@@ -49,7 +49,7 @@ function sampleLandscape(name = 'Contract') {
     ],
   });
   b.deployment(prod, api, { url: 'https://api.example.com', version: '1.2.3', notes: 'ünïcode' });
-  const nas = b.host('Synology "NAS"', { kind: 'nas', provider: 'Synology', environment: prod });
+  const nas = b.host('Office "NAS"', { kind: 'nas', provider: 'On-premises', environment: prod });
   b.host('Docker', {
     kind: 'container-runtime',
     technology: 'Docker Compose',

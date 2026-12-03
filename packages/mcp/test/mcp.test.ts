@@ -159,7 +159,7 @@ describe('archlens MCP server', () => {
     const { call, svc } = ctx;
     await svc.landscapes.seedDemo();
     const infra = (await call('get_infrastructure')).text;
-    expect(infra).toContain('**Container Manager** (container-runtime, Docker Compose, Synology)');
+    expect(infra).toContain('**NAS Docker** (container-runtime, Docker Compose)');
     const vm = await call('analyze_impact', { target: 'message broker vm' });
     expect(vm.isError).toBe(false);
     expect(vm.text).toMatch(/^## If Message broker VM goes down/);

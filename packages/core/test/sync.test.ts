@@ -142,8 +142,8 @@ for (const target of targets) {
       const { svc } = await setup();
       const demo = (await svc.landscapes.seedDemo()).data.id;
       const spec = await svc.landscapes.spec(demo);
-      expect(spec.hosts!.find((h) => h.name === 'Container Manager')).toMatchObject({
-        parent: 'Office Synology DS920+',
+      expect(spec.hosts!.find((h) => h.name === 'NAS Docker')).toMatchObject({
+        parent: 'Office NAS',
         kind: 'container-runtime',
       });
       const same = await svc.landscapes.sync(demo, spec);

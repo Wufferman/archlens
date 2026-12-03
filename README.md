@@ -34,8 +34,8 @@ code over MCP.
   they deploy to, what runs in each environment and which services it talks to (derived from the
   model, so it stays correct as the model changes).
 - **Infrastructure and failure analysis.** Record where each app and store runs: servers, VMs,
-  NAS boxes, clusters, Docker hosts, web hotels and managed services, nested (Docker on a
-  Synology) and per environment. Simulate a host or service going down or slowing down and see
+  NAS boxes, clusters, Docker hosts, hosting providers and managed services, nested (Docker on a
+  NAS) and per environment. Simulate a host or service going down or slowing down and see
   the affected services, broken flows and people. A resilience report ranks single points of
   failure and lists apps without failover. See [docs/infrastructure.md](docs/infrastructure.md).
 - **AI agents.** A declarative, idempotent `sync` format, an **MCP server** (HTTP at `/mcp` and
@@ -162,8 +162,8 @@ delivery view. Apps that no pipeline deploys are listed, so gaps are easy to spo
 
 ## Infrastructure and what-if analysis
 
-Open **Infrastructure** next to **Delivery**. Add hosts (a Kubernetes cluster on Azure, an IIS web
-hotel at simply.com, a Synology NAS with Docker Compose nested inside it) and tick the apps and
+Open **Infrastructure** next to **Delivery**. Add hosts (a Kubernetes cluster on Azure, an IIS site at a
+hosting provider, a NAS with Docker Compose nested inside it) and tick the apps and
 stores that run on each. Then:
 
 - **⚡ What if…**: pick a host or a service, choose "goes down" or "slows down", and see every

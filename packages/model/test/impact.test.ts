@@ -206,7 +206,7 @@ describe('resilience report', () => {
   it('works on the demo: production storefront has failover, the broker VM does not', () => {
     const s = buildDemoLandscape();
     const host = (n: string) => s.hosts.find((h) => h.name === n)!;
-    const hotel = computeImpact(s, { kind: 'host', id: host('simply.com web hotel').id });
+    const hotel = computeImpact(s, { kind: 'host', id: host('Hosting provider').id });
     expect(statusOf(hotel, 'Web App')).toBe('reduced-capacity');
     expect(hotel.flows).toEqual([]);
     const broker = computeImpact(s, { kind: 'host', id: host('Message broker VM').id });

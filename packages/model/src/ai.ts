@@ -33,8 +33,8 @@ Delivery:
 
 Infrastructure:
 - **hosts**: where things actually run. \`kind\` is one of ${HOST_KINDS.join(', ')}.
-  Give the \`technology\` (Docker Compose, Kubernetes, IIS, systemd…), the \`provider\` (Synology,
-  simply.com, Azure, Hetzner, on-premises…), \`location\`, the \`environment\` it serves and what it
+  Give the \`technology\` (Docker Compose, Kubernetes, IIS, systemd…), the \`provider\` (a hosting
+  provider, Azure, Hetzner, on-premises…), \`location\`, the \`environment\` it serves and what it
   \`runs\` (paths of apps and stores). Nest hosts with \`parent\` (Docker on a NAS, a namespace in a
   cluster). An app on two hosts of the same environment is redundant; archlens uses this for
   single-point-of-failure analysis.
@@ -246,7 +246,7 @@ const TASK_STEPS: Record<AgentTask, string> = {
 2. For each machine, cluster, NAS, hosting account or managed service, add a **host** with its
    \`kind\`, \`technology\` (Docker Compose, Kubernetes, IIS…), \`provider\` and \`location\`, and
    the \`environment\` it serves.
-3. Nest runtimes in what they run on with \`parent\` (Docker on a Synology NAS, a namespace in a
+3. Nest runtimes in what they run on with \`parent\` (Docker on a NAS, a namespace in a
    cluster), and list in \`runs\` the apps and stores deployed there (paths of existing objects).
 4. When an app runs on several hosts (replicas, failover), list it on each; that is how
    redundancy is recognised.
