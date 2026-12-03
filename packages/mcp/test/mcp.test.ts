@@ -36,6 +36,9 @@ describe('archlens MCP server', () => {
       'describe_landscape',
       'get_landscape_spec',
       'get_delivery',
+      'get_infrastructure',
+      'analyze_impact',
+      'resilience_report',
       'search_model',
       'get_object',
       'sync_model',
@@ -51,6 +54,7 @@ describe('archlens MCP server', () => {
     expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual([
       'document_codebase',
       'update_delivery',
+      'map_infrastructure',
       'review_architecture',
     ]);
     const guide = await client.readResource({ uri: 'archlens://docs/sync-format' });
@@ -149,6 +153,23 @@ describe('archlens MCP server', () => {
       arguments: { landscape: 'Two' },
     });
     expect((prompt.messages[0]!.content as { text: string }).text).toContain('sync_model');
+  });
+
+  it('answers what-if questions about infrastructure', async () => {
+    const { call, svc } = ctx;
+    await svc.landscapes.seedDemo();
+    const infra = (await call('get_infrastructure')).text;
+    expect(infra).toContain('**Container Manager** (container-runtime, Docker Compose, Synology)');
+    const vm = await call('analyze_impact', { target: 'message broker vm' });
+    expect(vm.isError).toBe(false);
+    expect(vm.text).toMatch(/^## If Message broker VM goes down/);
+    expect(vm.text).toContain('**Order Queue**: down');
+    const slow = await call('analyze_impact', { target: 'Webshop/Order DB', mode: 'slow' });
+    expect(slow.text).toContain('**API**: slowed down');
+    expect((await call('analyze_impact', { target: 'nothing' })).isError).toBe(true);
+    const rep = (await call('resilience_report')).text;
+    expect(rep).toContain('## Single points of failure (worst first)');
+    expect(rep).toContain('Message broker VM');
   });
 
   it('works against the REST API through the HTTP backend', async () => {

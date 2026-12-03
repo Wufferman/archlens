@@ -12,6 +12,7 @@ const result = await build({
   entryPoints: [
     'src/main.ts',
     'src/seed-cli.ts',
+    'src/hash-password.ts',
     // stdio MCP server, usable with `docker compose exec -T server node dist/mcp.js`
     { in: '../../packages/mcp/src/cli.ts', out: 'mcp' },
   ],

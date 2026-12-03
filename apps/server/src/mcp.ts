@@ -17,7 +17,7 @@ function tokenMatches(header: string | undefined, token: string): boolean {
 export function registerMcpRoute(
   app: FastifyInstance,
   services: Services,
-  options: { token?: string; name?: string },
+  options: { token?: string; name?: string; requireToken?: boolean },
 ) {
   const deny = (reply: FastifyReply) =>
     reply
@@ -26,6 +26,12 @@ export function registerMcpRoute(
       .send({ error: 'UNAUTHORIZED', message: 'MCP endpoint requires a bearer token' });
 
   app.post('/mcp', async (req, reply) => {
+    // With sign-in enabled the endpoint is never open: it needs MCP_TOKEN.
+    if (options.requireToken && !options.token)
+      return reply.status(401).send({
+        error: 'UNAUTHORIZED',
+        message: 'Sign-in is enabled: set MCP_TOKEN on the server to use the MCP endpoint',
+      });
     if (options.token && !tokenMatches(req.headers.authorization, options.token))
       return deny(reply);
     const server = createArchlensMcpServer(services, { name: options.name });

@@ -28,6 +28,7 @@ async function snapshotOf(repo: Repository): Promise<LandscapeSnapshot> {
     environments: await repo.environments.list(id),
     pipelines: await repo.pipelines.list(id),
     deployments: await repo.deployments.list(id),
+    hosts: await repo.hosts.list(id),
   };
 }
 
@@ -82,7 +83,8 @@ describe('upgrading installed databases', () => {
   it('backs up all data before applying pending migrations', async () => {
     const dir = tmp();
     const path = join(dir, 'archlens.db');
-    copyFileSync(new URL(`./fixtures/${goldens[0]}`, import.meta.url), path);
+    // The golden file of the latest schema, so exactly one migration is pending below.
+    copyFileSync(new URL(`./fixtures/${goldens[goldens.length - 1]}`, import.meta.url), path);
     let repo = await openSqlite(path);
     // Simulate an installation that has not applied the latest migration yet.
     const latest = SQL_MIGRATIONS[SQL_MIGRATIONS.length - 1]!.name;

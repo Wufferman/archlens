@@ -26,6 +26,7 @@ const SNAPSHOT_KEYS: Record<ScopedEntityName, keyof Omit<LandscapeSnapshot, 'lan
   environments: 'environments',
   pipelines: 'pipelines',
   deployments: 'deployments',
+  hosts: 'hosts',
 };
 
 /** Apply a change set to a snapshot (pure; returns a new snapshot). */

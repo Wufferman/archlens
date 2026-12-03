@@ -32,6 +32,7 @@ await repo.transaction(async (tx) => {
   await tx.environments.insert(s.environments);
   await tx.pipelines.insert(s.pipelines);
   await tx.deployments.insert(s.deployments);
+  await tx.hosts.insert(s.hosts);
 });
 const { sql } = await import('kysely');
 await sql`PRAGMA wal_checkpoint(TRUNCATE)`.execute((repo as never as { db: Kysely<unknown> }).db);

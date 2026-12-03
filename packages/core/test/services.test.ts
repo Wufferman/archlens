@@ -29,6 +29,7 @@ function normalise(s: LandscapeSnapshot) {
     environments: sortById(s.environments),
     pipelines: sortById(s.pipelines),
     deployments: sortById(s.deployments),
+    hosts: sortById(s.hosts),
   };
 }
 
@@ -220,11 +221,17 @@ for (const target of contractTargets().filter((t) => !t.reopen)) {
 
       const flowsBefore = before.flows.filter((f) => !r.changes.remove.flows?.includes(f.id));
       const updatedPipelines = new Set((r.changes.upsert.pipelines ?? []).map((p) => p.id));
+      // infrastructure follows too: hosts no longer list the deleted apps
+      const updatedHosts = new Set((r.changes.upsert.hosts ?? []).map((h) => h.id));
+      expect(updatedHosts.size).toBeGreaterThan(0);
+      for (const h of after.hosts)
+        for (const id of h.objectIds) expect(after.objects.some((o) => o.id === id)).toBe(true);
       await track(
         svc.landscapes.restore(seeded.id, {
           ...removed,
           flows: [...(removed.flows ?? []), ...flowsBefore],
           pipelines: before.pipelines.filter((p) => updatedPipelines.has(p.id)),
+          hosts: before.hosts.filter((h) => updatedHosts.has(h.id)),
         }),
       );
       expect(normalise(await svc.landscapes.snapshot(seeded.id))).toEqual(
@@ -303,6 +310,75 @@ for (const target of contractTargets().filter((t) => !t.reopen)) {
       expect(view.environments).toHaveLength(1);
       await track(svc.pipelines.delete(p.id));
       expect(mirror.pipelines).toEqual([]);
+    });
+
+    it('manages infrastructure hosts and analyses impact', async () => {
+      const { landscape } = await fresh();
+      const L = landscape.id;
+      const sys = await track(svc.objects.create(L, { type: 'system', name: 'Shop' }));
+      const api = await track(
+        svc.objects.create(L, { type: 'app', name: 'API', parentId: sys.object.id }),
+      );
+      const db = await track(
+        svc.objects.create(L, { type: 'store', name: 'DB', parentId: sys.object.id }),
+      );
+      await track(svc.connections.create(L, { originId: api.object.id, targetId: db.object.id }));
+      const prod = await track(svc.environments.create(L, { name: 'Production' }));
+      const nas = await track(
+        svc.hosts.create(L, { name: 'NAS', kind: 'nas', environmentId: prod.id }),
+      );
+      const docker = await track(
+        svc.hosts.create(L, {
+          name: 'Docker',
+          kind: 'container-runtime',
+          parentId: nas.id,
+          objectIds: [api.object.id, db.object.id, api.object.id],
+        }),
+      );
+      expect(docker.objectIds).toEqual([api.object.id, db.object.id]);
+      expect(docker.position).toBe(1);
+      await expectCode(svc.hosts.update(nas.id, { parentId: docker.id }), 'VALIDATION');
+      await expectCode(svc.hosts.update(nas.id, { parentId: nas.id }), 'VALIDATION');
+      await expectCode(
+        svc.hosts.create(L, { name: 'X', objectIds: ['00000000-0000-7000-8000-000000000000'] }),
+        'NOT_FOUND',
+      );
+      await expectCode(
+        svc.hosts.create(L, {
+          name: 'X',
+          environmentId: '00000000-0000-7000-8000-000000000000',
+        }),
+        'NOT_FOUND',
+      );
+
+      const impact = await svc.analysis.impact(L, { target: { kind: 'host', id: nas.id } });
+      expect(
+        impact.services
+          .filter((s) => s.status === 'down')
+          .map((s) => s.object.name)
+          .sort(),
+      ).toEqual(['API', 'DB']);
+      const slow = await svc.analysis.impact(L, {
+        target: { kind: 'object', id: db.object.id },
+        mode: 'slow',
+      });
+      expect(slow.services.find((s) => s.object.name === 'API')!.status).toBe('slowed');
+      await expectCode(
+        svc.analysis.impact(L, { target: { kind: 'host', id: api.object.id } }),
+        'NOT_FOUND',
+      );
+      const rep = await svc.analysis.resilience(L);
+      expect(rep.risks[0]!.target.name).toBe('NAS');
+
+      // deleting an object or environment unlinks it from hosts; deleting a host takes nested ones
+      await track(svc.objects.delete(db.object.id));
+      expect(mirror.hosts.find((h) => h.id === docker.id)!.objectIds).toEqual([api.object.id]);
+      await track(svc.environments.delete(prod.id));
+      expect(mirror.hosts.find((h) => h.id === nas.id)!.environmentId).toBeNull();
+      await track(svc.hosts.delete(nas.id));
+      expect(mirror.hosts).toEqual([]);
+      expect(normalise(mirror)).toEqual(normalise(await svc.landscapes.snapshot(L)));
+      expect(mirror.objects.some((o) => o.id === api.object.id)).toBe(true);
     });
 
     it('moves, hides and removes placements without touching the model', async () => {

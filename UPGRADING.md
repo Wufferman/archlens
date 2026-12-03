@@ -47,6 +47,17 @@ from every past version stay importable: older format versions are upgraded on i
 golden file for each version is kept in `packages/model/test/fixtures/` and imported by the test
 suite.
 
+## Schema history
+
+| Migration             | Export format | Adds                                                 |
+| --------------------- | ------------- | ---------------------------------------------------- |
+| `0001_initial_schema` | 1             | Landscapes, objects, connections, diagrams, flows    |
+| `0002_delivery`       | 2             | Environments, pipelines, deployment details          |
+| `0003_infrastructure` | 3             | Hosts: where apps run (see `docs/infrastructure.md`) |
+
+Each one only adds tables (or collections and indexes in MongoDB, object stores in the browser),
+so existing data is never rewritten.
+
 ## Rules for contributors (enforced by tests)
 
 - Migrations are **append-only**: `packages/storage/src/sql-migrations.ts`,

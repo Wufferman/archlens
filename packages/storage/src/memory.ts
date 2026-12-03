@@ -140,6 +140,7 @@ function makeTx(ov: Overlay): RepositoryTx {
     environments: store('environments') as ScopedStore<EntityMap['environments']>,
     pipelines: store('pipelines') as ScopedStore<EntityMap['pipelines']>,
     deployments: store('deployments') as ScopedStore<EntityMap['deployments']>,
+    hosts: store('hosts') as ScopedStore<EntityMap['hosts']>,
   };
 }
 
@@ -173,6 +174,7 @@ export class MemoryRepository implements Repository {
   environments: RepositoryTx['environments'];
   pipelines: RepositoryTx['pipelines'];
   deployments: RepositoryTx['deployments'];
+  hosts: RepositoryTx['hosts'];
 
   constructor(options: MemoryRepositoryOptions = {}) {
     this.driver = options.driver ?? 'memory';
@@ -206,6 +208,7 @@ export class MemoryRepository implements Repository {
       environments: wrap('environments'),
       pipelines: wrap('pipelines'),
       deployments: wrap('deployments'),
+      hosts: wrap('hosts'),
     };
     this.landscapes = this.direct.landscapes;
     this.objects = this.direct.objects;
@@ -217,6 +220,7 @@ export class MemoryRepository implements Repository {
     this.environments = this.direct.environments;
     this.pipelines = this.direct.pipelines;
     this.deployments = this.direct.deployments;
+    this.hosts = this.direct.hosts;
   }
 
   async migrate(): Promise<void> {}

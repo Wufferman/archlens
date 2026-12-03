@@ -3,6 +3,8 @@ import { childDiagramLevel, DEFAULT_NODE_SIZE } from './rules';
 import type {
   Deployment,
   Environment,
+  Host,
+  HostKind,
   Pipeline,
   Connection,
   ConnectionDirection,
@@ -45,6 +47,7 @@ export class SnapshotBuilder {
       environments: [],
       pipelines: [],
       deployments: [],
+      hosts: [],
     };
     this.rootDiagram = this.diagram('context', null, 'Context');
   }
@@ -222,6 +225,41 @@ export class SnapshotBuilder {
     };
     this.snapshot.deployments.push(d);
     return d;
+  }
+
+  host(
+    name: string,
+    details: {
+      kind?: HostKind;
+      technology?: string;
+      provider?: string;
+      location?: string;
+      url?: string;
+      description?: string;
+      parent?: Host | null;
+      environment?: Environment | null;
+      runs?: ModelObject[];
+    } = {},
+  ): Host {
+    const h: Host = {
+      id: uuidv7(),
+      landscapeId: this.landscapeId,
+      name,
+      description: details.description ?? '',
+      kind: details.kind ?? 'server',
+      technology: details.technology ?? '',
+      provider: details.provider ?? '',
+      location: details.location ?? '',
+      url: details.url ?? '',
+      parentId: details.parent?.id ?? null,
+      environmentId: details.environment?.id ?? null,
+      objectIds: (details.runs ?? []).map((o) => o.id),
+      position: this.snapshot.hosts.length,
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.snapshot.hosts.push(h);
+    return h;
   }
 
   build(): LandscapeSnapshot {

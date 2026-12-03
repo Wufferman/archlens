@@ -4,7 +4,7 @@
  */
 import { computeDeliveryView, repositoryLabel, type DeliveryView } from './delivery';
 import { ancestorsOf, indexById } from './rules';
-import type { LandscapeSnapshot, ModelObject } from './schemas';
+import { HOST_KINDS, type LandscapeSnapshot, type ModelObject } from './schemas';
 import { SYNC_SPEC_EXAMPLE } from './sync';
 
 export const SYNC_FORMAT_GUIDE = `# archlens sync format
@@ -30,6 +30,14 @@ Delivery:
   with \`environment\` deploys there, and \`manual: true\` marks an approval gate.
 - **deployments** (optional): per environment, the \`url\`/\`version\` of an app, or which instance
   of an external system that environment uses (a sandbox in staging, the live API in production)
+
+Infrastructure:
+- **hosts**: where things actually run. \`kind\` is one of ${HOST_KINDS.join(', ')}.
+  Give the \`technology\` (Docker Compose, Kubernetes, IIS, systemd…), the \`provider\` (Synology,
+  simply.com, Azure, Hetzner, on-premises…), \`location\`, the \`environment\` it serves and what it
+  \`runs\` (paths of apps and stores). Nest hosts with \`parent\` (Docker on a NAS, a namespace in a
+  cluster). An app on two hosts of the same environment is redundant; archlens uses this for
+  single-point-of-failure analysis.
 
 Rules:
 - Matching is case-insensitive by name within the parent. Omitted fields are left unchanged.
@@ -92,6 +100,35 @@ export function landscapeOverviewMarkdown(
   if (s.environments.length || s.pipelines.length) {
     lines.push('', deliveryMarkdown(computeDeliveryView(s), 3));
   }
+  if (s.hosts.length) lines.push('', infrastructureMarkdown(s, 3));
+  return lines.join('\n');
+}
+
+/** Markdown for the infrastructure tree: hosts, nesting and what runs on each. */
+export function infrastructureMarkdown(s: LandscapeSnapshot, level = 2): string {
+  const h = '#'.repeat(level);
+  const lines: string[] = [`${h} Infrastructure`];
+  const index = indexById(s.objects);
+  const envName = new Map(s.environments.map((e) => [e.id, e.name]));
+  const walk = (parentId: string | null, depth: number) => {
+    const hosts = s.hosts
+      .filter((x) => (x.parentId ?? null) === parentId)
+      .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+    for (const host of hosts) {
+      const meta = [host.kind, host.technology, host.provider, host.location]
+        .filter(Boolean)
+        .join(', ');
+      const env = host.environmentId ? ` {${envName.get(host.environmentId) ?? '?'}}` : '';
+      const runs = host.objectIds
+        .map((id) => index.get(id)?.name)
+        .filter(Boolean)
+        .join(', ');
+      lines.push(`${bullet(depth)}**${host.name}** (${meta})${env}${runs ? ` runs: ${runs}` : ''}`);
+      if (depth < 20) walk(host.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  if (!s.hosts.length) lines.push('_none_');
   return lines.join('\n');
 }
 
@@ -167,6 +204,10 @@ export const AGENT_TASKS = {
     description:
       'Read CI workflows and deploy config; record pipelines, environments and endpoints.',
   },
+  map_infrastructure: {
+    title: 'Map infrastructure',
+    description: 'Record where each app and store runs: servers, NAS, clusters, hosting.',
+  },
   review_architecture: {
     title: 'Review the architecture',
     description: 'Look for gaps, inconsistencies and risks in the current model.',
@@ -198,12 +239,25 @@ const TASK_STEPS: Record<AgentTask, string> = {
 4. Where config reveals them, add **deployments**: app URLs per environment, and which
    instance of each external service an environment uses (sandbox vs live endpoints).
 5. Only describe delivery for apps that already exist in the model; add missing apps first.`,
+  map_infrastructure: `Map where everything runs (the infrastructure):
+1. Read deploy and infrastructure config: docker-compose files, Kubernetes/Helm manifests,
+   Terraform/Bicep/Pulumi, IIS or web.config publish profiles, systemd units, Ansible inventories,
+   hosting provider config and README deployment notes.
+2. For each machine, cluster, NAS, hosting account or managed service, add a **host** with its
+   \`kind\`, \`technology\` (Docker Compose, Kubernetes, IIS…), \`provider\` and \`location\`, and
+   the \`environment\` it serves.
+3. Nest runtimes in what they run on with \`parent\` (Docker on a Synology NAS, a namespace in a
+   cluster), and list in \`runs\` the apps and stores deployed there (paths of existing objects).
+4. When an app runs on several hosts (replicas, failover), list it on each; that is how
+   redundancy is recognised.
+5. Do not guess: leave out hosts you cannot find evidence for.`,
   review_architecture: `Review the architecture model and report findings (do not change the model unless asked):
 - apps with no connections, or connections without a description or technology
 - external services used by an environment without a recorded endpoint
 - apps that are not deployed anywhere, or deployed by no pipeline
 - inconsistent naming or misplaced objects (e.g. a database modelled as an app)
-- single points of failure and risky dependencies
+- single points of failure and risky dependencies (hosts whose outage breaks flows, apps that
+  run on a single host in production, apps not placed on any infrastructure)
 Suggest concrete fixes as a sync spec the user can apply.`,
 };
 
@@ -235,7 +289,8 @@ export function buildAgentPrompt(o: PromptOptions): string {
       `Use the ${product} MCP tools:`,
       `- \`get_landscape_spec\` with landscape "${o.landscapeId ?? o.landscapeName}" to read the current model in sync format`,
       '- `sync_model` with `dry_run: true` first, check the summary and warnings, then run it again without `dry_run`',
-      '- `describe_landscape` and `get_delivery` for a readable overview; `search_model` to find objects',
+      '- `describe_landscape`, `get_delivery` and `get_infrastructure` for a readable overview; `search_model` to find objects',
+      '- `analyze_impact` and `resilience_report` to see what breaks when a service or host fails',
       'The tool descriptions and the `archlens://docs/sync-format` resource explain the format.',
     );
     if (o.task === 'review_architecture') {

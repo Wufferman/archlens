@@ -1,5 +1,5 @@
 import { descendantsOf } from './rules';
-import type { Flow, LandscapeSnapshot, Pipeline } from './schemas';
+import type { Flow, Host, LandscapeSnapshot, Pipeline } from './schemas';
 
 /** The set of records a delete operation removes or rewrites. Computed purely from a snapshot. */
 export interface DeletionPlan {
@@ -17,6 +17,10 @@ export interface DeletionPlan {
   deploymentIds: string[];
   /** Pipelines that survive but lose references to deleted objects or environments. */
   pipelineUpdates: Pipeline[];
+  /** Hosts removed (host deletion: the host and every host nested in it). */
+  hostIds: string[];
+  /** Hosts that survive but lose references to deleted objects or environments. */
+  hostUpdates: Host[];
 }
 
 export function emptyPlan(): DeletionPlan {
@@ -31,6 +35,8 @@ export function emptyPlan(): DeletionPlan {
     environmentIds: [],
     deploymentIds: [],
     pipelineUpdates: [],
+    hostIds: [],
+    hostUpdates: [],
   };
 }
 
@@ -68,6 +74,11 @@ function finishPlan(
     const kept = p.objectIds.filter((id) => !objectIds.has(id));
     if (kept.length !== p.objectIds.length) pipelineUpdates.push({ ...p, objectIds: kept });
   }
+  const hostUpdates: Host[] = [];
+  for (const h of snapshot.hosts) {
+    const kept = h.objectIds.filter((id) => !objectIds.has(id));
+    if (kept.length !== h.objectIds.length) hostUpdates.push({ ...h, objectIds: kept });
+  }
   return {
     objectIds: [...objectIds],
     connectionIds: [...connectionIds],
@@ -79,6 +90,8 @@ function finishPlan(
     environmentIds: [],
     deploymentIds,
     pipelineUpdates,
+    hostIds: [],
+    hostUpdates,
   };
 }
 
@@ -135,12 +148,44 @@ export function planEnvironmentDeletion(
           st.environmentId === environmentId ? { ...st, environmentId: null } : st,
         ),
       })),
+    hostUpdates: snapshot.hosts
+      .filter((h) => h.environmentId === environmentId)
+      .map((h) => ({ ...h, environmentId: null })),
   };
+}
+
+/** The host and every host nested inside it (depth-first, the host itself first). */
+export function hostSubtree(hostId: string, hosts: Host[]): Host[] {
+  const byParent = new Map<string, Host[]>();
+  for (const h of hosts) {
+    if (!h.parentId) continue;
+    const list = byParent.get(h.parentId) ?? [];
+    list.push(h);
+    byParent.set(h.parentId, list);
+  }
+  const root = hosts.find((h) => h.id === hostId);
+  if (!root) return [];
+  const out: Host[] = [];
+  const seen = new Set<string>();
+  const walk = (h: Host) => {
+    if (seen.has(h.id)) return;
+    seen.add(h.id);
+    out.push(h);
+    for (const c of byParent.get(h.id) ?? []) walk(c);
+  };
+  walk(root);
+  return out;
+}
+
+/** Deleting a host deletes the hosts nested in it. What ran there stays in the model. */
+export function planHostDeletion(snapshot: LandscapeSnapshot, hostId: string): DeletionPlan {
+  return { ...emptyPlan(), hostIds: hostSubtree(hostId, snapshot.hosts).map((h) => h.id) };
 }
 
 /** Order in which a plan's deletes are applied: references first, referenced records last. */
 export const DELETION_ORDER = [
   'deployments',
+  'hosts',
   'flows',
   'diagramConnections',
   'diagramObjects',
@@ -161,7 +206,9 @@ export function planIsEmpty(plan: DeletionPlan): boolean {
       plan.flowUpdates.length +
       plan.environmentIds.length +
       plan.deploymentIds.length +
-      plan.pipelineUpdates.length ===
+      plan.pipelineUpdates.length +
+      plan.hostIds.length +
+      plan.hostUpdates.length ===
     0
   );
 }

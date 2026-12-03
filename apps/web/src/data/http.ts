@@ -1,5 +1,6 @@
 import { ModelError, type ModelErrorCode } from '@archlens/model';
 import type { DataClient } from './client';
+import { SIGNED_OUT_EVENT } from '../lib/auth';
 
 /** Calls the archlens REST API. Errors become ModelErrors with the server's code and message. */
 export class HttpClient implements DataClient {
@@ -19,6 +20,7 @@ export class HttpClient implements DataClient {
     }
     const text = await res.text();
     const json = text ? JSON.parse(text) : undefined;
+    if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     if (!res.ok) {
       const code = (json?.error ?? 'VALIDATION') as ModelErrorCode;
       throw new ModelError(code, json?.message ?? `Request failed (${res.status})`, json?.details);
@@ -91,7 +93,9 @@ export class HttpClient implements DataClient {
     delete: (id) => this.del(`/flows/${id}`),
   };
 
-  private crud<K extends 'environments' | 'pipelines' | 'deployments'>(kind: K): DataClient[K] {
+  private crud<K extends 'environments' | 'pipelines' | 'deployments' | 'hosts'>(
+    kind: K,
+  ): DataClient[K] {
     return {
       list: (landscapeId: string) => this.get(`/landscapes/${landscapeId}/${kind}`),
       create: (landscapeId: string, input: unknown) =>
@@ -104,6 +108,7 @@ export class HttpClient implements DataClient {
   environments = this.crud('environments');
   pipelines = this.crud('pipelines');
   deployments = this.crud('deployments');
+  hosts = this.crud('hosts');
 
   delivery: DataClient['delivery'] = {
     view: (landscapeId) => this.get(`/landscapes/${landscapeId}/delivery`),

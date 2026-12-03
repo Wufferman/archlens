@@ -11,10 +11,13 @@
  */
 import { z } from 'zod';
 import { ModelError } from './errors';
+import { hostSubtree } from './cascade';
 import { ancestorsOf, indexById, isValidParent } from './rules';
 import {
   ConnectionDirectionSchema,
+  HostKindSchema,
   LinkSchema,
+  type HostKind,
   type Connection,
   type ConnectionDirection,
   type LandscapeSnapshot,
@@ -104,6 +107,27 @@ export const SyncDeploymentSchema = z
   })
   .strict();
 
+export const SyncHostSchema = z
+  .object({
+    name: SName,
+    description: SDescription.optional(),
+    /** server, vm, nas, cluster, container-runtime, cloud-service, web-hosting, serverless, … */
+    kind: HostKindSchema.optional(),
+    /** How things run there: Docker Compose, Kubernetes, IIS, systemd, … */
+    technology: z.string().trim().max(200).optional(),
+    /** Synology, simply.com, Azure, Hetzner, on-premises, … */
+    provider: z.string().trim().max(200).optional(),
+    location: z.string().trim().max(200).optional(),
+    url: z.string().trim().max(2000).optional(),
+    /** Name of the environment this host serves. */
+    environment: SName.optional(),
+    /** Name of the enclosing host (Docker on a NAS, a namespace in a cluster). */
+    parent: SName.optional(),
+    /** Objects running directly on this host, as paths. */
+    runs: z.array(SPath).max(500).optional(),
+  })
+  .strict();
+
 export const SyncSpecSchema = z
   .object({
     actors: z.array(SyncActorSchema).max(500).optional(),
@@ -112,6 +136,7 @@ export const SyncSpecSchema = z
     environments: z.array(SyncEnvironmentSchema).max(50).optional(),
     pipelines: z.array(SyncPipelineSchema).max(200).optional(),
     deployments: z.array(SyncDeploymentSchema).max(2000).optional(),
+    hosts: z.array(SyncHostSchema).max(500).optional(),
   })
   .strict();
 export type SyncSpec = z.infer<typeof SyncSpecSchema>;
@@ -175,6 +200,24 @@ export type SyncOperation =
       environment: SyncRef;
       object: SyncRef;
       fields: { url?: string; version?: string; notes?: string };
+    }
+  | {
+      op: 'upsertHost';
+      id: string | null;
+      /** Lets later operations (nested hosts) refer to a host created in this plan. */
+      key: string;
+      name: string;
+      fields: {
+        description?: string;
+        kind?: HostKind;
+        technology?: string;
+        provider?: string;
+        location?: string;
+        url?: string;
+        environment?: SyncRef | null;
+        parent?: SyncRef | null;
+        runs?: SyncRef[];
+      };
     };
 
 export interface SyncPlan {
@@ -572,6 +615,84 @@ export function planSync(
     );
   }
 
+  // --- hosts (infrastructure) -------------------------------------------------
+  const hostRefs = new Map<string, SyncRef>();
+  for (const h of snapshot.hosts) hostRefs.set(norm(h.name), { id: h.id });
+  // Parents before children, so a nested host can refer to one created in this plan.
+  const specHosts = [...(spec.hosts ?? [])];
+  const ordered: typeof specHosts = [];
+  const pending = new Set(specHosts.map((h) => norm(h.name)));
+  for (let guard = 0; specHosts.length && guard < 1000; guard++) {
+    const i = specHosts.findIndex(
+      (h) => !h.parent || !pending.has(norm(h.parent)) || norm(h.parent) === norm(h.name),
+    );
+    const next = specHosts.splice(i < 0 ? 0 : i, 1)[0]!;
+    pending.delete(norm(next.name));
+    ordered.push(next);
+  }
+  for (const h of ordered) {
+    const existing = snapshot.hosts.find((x) => norm(x.name) === norm(h.name));
+    const fields: Extract<SyncOperation, { op: 'upsertHost' }>['fields'] = {};
+    const changed: string[] = [];
+    for (const k of ['description', 'kind', 'technology', 'provider', 'location', 'url'] as const) {
+      if (h[k] !== undefined && (!existing || h[k] !== existing[k])) {
+        (fields as Record<string, unknown>)[k] = h[k];
+        changed.push(k);
+      }
+    }
+    if (h.environment !== undefined) {
+      const env = resolveEnv(h.environment, `host ${h.name}`);
+      if (env && !(existing && 'id' in env && existing.environmentId === env.id)) {
+        fields.environment = env;
+        changed.push('environment');
+      }
+    }
+    if (h.parent !== undefined) {
+      const parent = hostRefs.get(norm(h.parent));
+      if (!parent || norm(h.parent) === norm(h.name))
+        warnings.push(
+          `host ${h.name}: parent host "${h.parent}" not found (list it under "hosts")`,
+        );
+      else if (!(existing && 'id' in parent && existing.parentId === parent.id)) {
+        if (
+          'id' in parent &&
+          existing &&
+          hostSubtree(existing.id, snapshot.hosts).some((x) => x.id === parent.id)
+        )
+          warnings.push(
+            `host ${h.name}: cannot be placed inside its own nested host "${h.parent}"`,
+          );
+        else {
+          fields.parent = parent;
+          changed.push('parent');
+        }
+      }
+    }
+    if (h.runs) {
+      const refs = h.runs
+        .map((p) => resolve(p, `host ${h.name}`))
+        .filter((n): n is Node => !!n)
+        .map((n) => n.ref);
+      const same =
+        existing &&
+        refs.every((r) => 'id' in r) &&
+        sameList([...existing.objectIds].sort(), refs.map((r) => (r as { id: string }).id).sort());
+      if (!same) {
+        fields.runs = refs;
+        changed.push('runs');
+      }
+    }
+    const key = `host:${norm(h.name)}`;
+    if (!existing) {
+      ops.push({ op: 'upsertHost', id: null, key, name: h.name, fields });
+      summary.push(`+ host ${h.name}`);
+      hostRefs.set(norm(h.name), { key });
+    } else if (changed.length) {
+      ops.push({ op: 'upsertHost', id: existing.id, key, name: existing.name, fields });
+      summary.push(`~ host ${existing.name}: ${changed.join(', ')}`);
+    }
+  }
+
   // Validate parent rules for new objects (cannot fail for well-formed specs, but be explicit).
   for (const op of ops) {
     if (op.op !== 'createObject' || !op.parent || !('id' in op.parent)) continue;
@@ -630,6 +751,25 @@ export const SYNC_SPEC_EXAMPLE: SyncSpec = {
   deployments: [
     { environment: 'Production', object: 'Webshop/API', url: 'https://api.example.com' },
     { environment: 'Staging', object: 'Payment Provider', url: 'https://sandbox.pay.example' },
+  ],
+  hosts: [
+    {
+      name: 'Production cluster',
+      kind: 'cluster',
+      technology: 'Kubernetes',
+      provider: 'Azure',
+      location: 'West Europe',
+      environment: 'Production',
+      runs: ['Webshop/API'],
+    },
+    { name: 'Office NAS', kind: 'nas', provider: 'Synology', environment: 'Staging' },
+    {
+      name: 'NAS Docker',
+      kind: 'container-runtime',
+      technology: 'Docker Compose',
+      parent: 'Office NAS',
+      runs: ['Webshop/API', 'Webshop/Order DB'],
+    },
   ],
 };
 
@@ -707,6 +847,33 @@ export function toSyncSpec(s: LandscapeSnapshot): SyncSpec {
         ...(d.version ? { version: d.version } : {}),
         ...(d.notes ? { notes: d.notes } : {}),
       })),
+    hosts: (() => {
+      const hostName = new Map(s.hosts.map((h) => [h.id, h.name]));
+      const depth = (h: (typeof s.hosts)[number]) => {
+        let d = 0;
+        for (let p = h.parentId; p && d < 50; p = s.hosts.find((x) => x.id === p)?.parentId ?? null)
+          d++;
+        return d;
+      };
+      return [...s.hosts]
+        .sort(
+          (a, b) => depth(a) - depth(b) || a.position - b.position || a.name.localeCompare(b.name),
+        )
+        .map((h) => ({
+          name: h.name,
+          ...(h.description ? { description: h.description } : {}),
+          kind: h.kind,
+          ...(h.technology ? { technology: h.technology } : {}),
+          ...(h.provider ? { provider: h.provider } : {}),
+          ...(h.location ? { location: h.location } : {}),
+          ...(h.url ? { url: h.url } : {}),
+          ...(h.environmentId && envName.has(h.environmentId)
+            ? { environment: envName.get(h.environmentId)! }
+            : {}),
+          ...(h.parentId && hostName.has(h.parentId) ? { parent: hostName.get(h.parentId)! } : {}),
+          runs: h.objectIds.filter((id) => index.has(id)).map((id) => pathOf(index.get(id)!)),
+        }));
+    })(),
   };
   return spec;
 }

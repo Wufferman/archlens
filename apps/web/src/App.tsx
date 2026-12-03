@@ -4,6 +4,7 @@ import { client, errorMessage, loadLandscape, toast, useStore } from './store';
 import { Editor } from './pages/Editor';
 import { ViewPage } from './pages/ViewPage';
 import { DeliveryPage } from './pages/DeliveryPage';
+import { InfrastructurePage } from './pages/InfrastructurePage';
 import { LandscapesPage } from './pages/LandscapesPage';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
@@ -125,6 +126,13 @@ export function App() {
       page = (
         <LandscapeGate landscapeId={route.landscapeId}>
           <DeliveryPage landscapeId={route.landscapeId} />
+        </LandscapeGate>
+      );
+      break;
+    case 'infrastructure':
+      page = (
+        <LandscapeGate landscapeId={route.landscapeId}>
+          <InfrastructurePage landscapeId={route.landscapeId} />
         </LandscapeGate>
       );
       break;

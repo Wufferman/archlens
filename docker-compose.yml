@@ -45,6 +45,11 @@ services:
       context: .
       dockerfile: apps/server/Dockerfile
     restart: unless-stopped
+    # Optional sign-in (password users, OAuth2/OpenID Connect providers): copy auth.env.example
+    # to auth.env and fill it in. Without the file, sign-in is off.
+    env_file:
+      - path: ./auth.env
+        required: false
     environment:
       PORT: '3000'
       LOG_LEVEL: ${LOG_LEVEL:-info}

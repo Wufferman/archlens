@@ -51,6 +51,15 @@ for (const target of targets) {
         (d) => d.object.name === 'Payment Provider',
       )!;
       expect(pay.deployment!.url).toBe('https://sandbox.pay.example');
+      const docker = s.hosts.find((h) => h.name === 'NAS Docker')!;
+      expect(s.hosts.find((h) => h.id === docker.parentId)?.name).toBe('Office NAS');
+      expect(docker.objectIds.map((id) => s.objects.find((o) => o.id === id)!.name)).toEqual([
+        'API',
+        'Order DB',
+      ]);
+      expect(s.hosts.find((h) => h.name === 'Office NAS')!.environmentId).toBe(
+        s.environments.find((e) => e.name === 'Staging')!.id,
+      );
       const again = await svc.landscapes.sync(L, SYNC_SPEC_EXAMPLE);
       expect(again.data.plan.summary).toEqual([]);
       expect(again.data.applied).toBe(false);
@@ -127,6 +136,39 @@ for (const target of targets) {
         '+ deployment Webshop/API in Staging',
       ]);
       expect(integrityProblems(await svc.landscapes.snapshot(demo))).toEqual([]);
+    });
+
+    it('round-trips infrastructure through the spec and moves hosts', async () => {
+      const { svc } = await setup();
+      const demo = (await svc.landscapes.seedDemo()).data.id;
+      const spec = await svc.landscapes.spec(demo);
+      expect(spec.hosts!.find((h) => h.name === 'Container Manager')).toMatchObject({
+        parent: 'Office Synology DS920+',
+        kind: 'container-runtime',
+      });
+      const same = await svc.landscapes.sync(demo, spec);
+      expect(same.data.plan.summary).toEqual([]);
+      const r = await svc.landscapes.sync(demo, {
+        hosts: [
+          { name: 'Backup NAS', kind: 'nas', environment: 'Production' },
+          { name: 'Broker container', parent: 'Backup NAS', runs: ['Webshop/Order Queue'] },
+          { name: 'Dev cluster', parent: 'Nowhere' },
+        ],
+      });
+      expect(r.data.plan.summary).toEqual(['+ host Backup NAS', '+ host Broker container']);
+      expect(r.data.plan.warnings).toEqual([
+        'host Dev cluster: parent host "Nowhere" not found (list it under "hosts")',
+      ]);
+      const s = await svc.landscapes.snapshot(demo);
+      expect(integrityProblems(s)).toEqual([]);
+      const broker = s.hosts.find((h) => h.name === 'Broker container')!;
+      expect(s.hosts.find((h) => h.id === broker.parentId)!.name).toBe('Backup NAS');
+      // the queue now has a second production host, so the broker VM is no longer a SPOF for it
+      const vm = s.hosts.find((h) => h.name === 'Message broker VM')!;
+      const impact = await svc.analysis.impact(demo, { target: { kind: 'host', id: vm.id } });
+      expect(impact.services.find((x) => x.object.name === 'Order Queue')!.status).toBe(
+        'reduced-capacity',
+      );
     });
   });
 }

@@ -7,6 +7,7 @@ import {
   type DatabaseConfig,
   type ServerDriver,
 } from '@archlens/storage/node';
+import { loadAuthConfig, type AuthConfig } from './auth/config';
 
 const bool = z
   .enum(['true', 'false', '1', '0', 'yes', 'no'])
@@ -34,6 +35,7 @@ export interface ServerConfig {
   /** MCP endpoint at /mcp (Streamable HTTP); token optional (Bearer). */
   mcp: { enabled: boolean; token?: string; name?: string };
   db: DatabaseConfig & { auto?: { driver: ServerDriver; url: string }[] };
+  auth: AuthConfig;
 }
 
 /** Load and validate all configuration (env vars, optionally from .env). Throws ConfigError. */
@@ -45,7 +47,9 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
       `Invalid configuration: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
     );
   }
-  const db = loadDatabaseConfig(env, { readFile: (p) => readFileSync(p, 'utf8') });
+  const readFile = (p: string) => readFileSync(p, 'utf8');
+  const db = loadDatabaseConfig(env, { readFile });
+  const auth = loadAuthConfig(cleaned, readFile);
   const backupDir =
     parsed.data.DB_BACKUP_DIR ??
     (db.driver === 'sqlite' && db.sqlitePath && db.sqlitePath !== ':memory:'
@@ -64,5 +68,6 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
       name: parsed.data.BRAND_NAME,
     },
     db,
+    auth,
   };
 }

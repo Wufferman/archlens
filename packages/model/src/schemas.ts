@@ -185,6 +185,53 @@ export const DeploymentSchema = z.object({
 });
 export type Deployment = z.infer<typeof DeploymentSchema>;
 
+// ---------------------------------------------------------------------------
+// Infrastructure: where things physically/virtually run. A host is anything that runs software:
+// a server, VM, NAS, Kubernetes cluster, container runtime, PaaS service or web hotel. Hosts nest
+// (Synology NAS → Docker; cluster → namespace) and may belong to one environment.
+// ---------------------------------------------------------------------------
+
+export const HOST_KINDS = [
+  'server',
+  'vm',
+  'nas',
+  'cluster',
+  'container-runtime',
+  'cloud-service',
+  'web-hosting',
+  'serverless',
+  'database-service',
+  'network',
+  'other',
+] as const;
+export const HostKindSchema = z.enum(HOST_KINDS);
+export type HostKind = z.infer<typeof HostKindSchema>;
+
+export const HostSchema = z.object({
+  id: IdSchema,
+  landscapeId: IdSchema,
+  name: Name,
+  description: Description.default(''),
+  kind: HostKindSchema.default('server'),
+  /** How things run there, e.g. Docker Compose, Kubernetes, IIS, systemd, Windows Service. */
+  technology: ShortText.default(''),
+  /** Who provides it, e.g. Synology, simply.com, Azure, Hetzner, on-premises. */
+  provider: ShortText.default(''),
+  /** Where it is, e.g. "Office rack", "West Europe", "Copenhagen DC". */
+  location: ShortText.default(''),
+  url: Url.default(''),
+  /** Enclosing host (Docker on a NAS, a namespace in a cluster); null at the top level. */
+  parentId: IdSchema.nullable().default(null),
+  /** The environment this host serves; null when shared or not applicable. */
+  environmentId: IdSchema.nullable().default(null),
+  /** Model objects (usually apps and stores) running directly on this host. */
+  objectIds: z.array(IdSchema).max(500).default([]),
+  position: z.number().int().min(0).max(10_000).default(0),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type Host = z.infer<typeof HostSchema>;
+
 /** Everything that belongs to one landscape. Also the body of the JSON export format. */
 export const LandscapeSnapshotSchema = z.object({
   landscape: LandscapeSchema,
@@ -197,11 +244,12 @@ export const LandscapeSnapshotSchema = z.object({
   environments: z.array(EnvironmentSchema).default([]),
   pipelines: z.array(PipelineSchema).default([]),
   deployments: z.array(DeploymentSchema).default([]),
+  hosts: z.array(HostSchema).default([]),
 });
 export type LandscapeSnapshot = z.infer<typeof LandscapeSnapshotSchema>;
 
 export const EXPORT_FORMAT = 'archlens.landscape';
-export const EXPORT_VERSION = 2;
+export const EXPORT_VERSION = 3;
 
 export const ExportDocumentSchema = LandscapeSnapshotSchema.extend({
   format: z.literal(EXPORT_FORMAT),
@@ -405,3 +453,29 @@ export type CreateDeploymentInput = z.infer<typeof CreateDeploymentInputSchema>;
 
 export const UpdateDeploymentInputSchema = z.object(deploymentFields).partial().strict();
 export type UpdateDeploymentInput = z.infer<typeof UpdateDeploymentInputSchema>;
+
+// --- infrastructure inputs ---
+
+const hostFields = {
+  name: Name,
+  description: Description,
+  kind: HostKindSchema,
+  technology: ShortText,
+  provider: ShortText,
+  location: ShortText,
+  url: Url,
+  parentId: IdSchema.nullable(),
+  environmentId: IdSchema.nullable(),
+  objectIds: z.array(IdSchema).max(500),
+  position: z.number().int().min(0).max(10_000),
+};
+
+export const CreateHostInputSchema = z
+  .object(hostFields)
+  .partial()
+  .required({ name: true })
+  .extend({ id: IdSchema.optional() });
+export type CreateHostInput = z.infer<typeof CreateHostInputSchema>;
+
+export const UpdateHostInputSchema = z.object(hostFields).partial().strict();
+export type UpdateHostInput = z.infer<typeof UpdateHostInputSchema>;

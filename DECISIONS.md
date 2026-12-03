@@ -97,3 +97,30 @@ Format: date — decision — why — alternative considered.
   (`qrcode-generator`, error correction H, so the coffee cup in the middle is safe), so it can
   never disagree with the link. A renamed (white-labelled) product hides the author's link unless
   it sets its own, because rebranded deployments should not advertise someone else.
+- **2026-12-03: Sign-in is configured, not stored.** OAuth2/OpenID Connect providers and
+  password users come from environment variables (`auth.env`). Sessions are stateless HMAC-signed
+  cookies, so there are no user or session tables, nothing to migrate across the five drivers,
+  and nothing changes for existing installs (sign-in stays off until configured). The cost is
+  that logout is per browser, and ending all sessions means rotating `AUTH_SESSION_SECRET`.
+  Identity comes from the userinfo endpoint over the back channel, with no ID-token parsing or
+  JWKS. OAuth requires an email/domain allowlist unless `AUTH_ALLOW_ANY_ACCOUNT=true`, and only
+  verified emails count (Microsoft needs explicit `TRUST_EMAIL`, because of the multi-tenant email
+  claim issue). With sign-in on, `/mcp` and `/api` take `MCP_TOKEN` as a bearer token, so agents
+  keep working. Roles are left for later.
+- **2026-12-03: Infrastructure is a separate entity, and the failure analysis is pure.** Hosts
+  (server, VM, NAS, cluster, container runtime, web hosting, cloud service, …) are their own
+  entity, not C4 deployment nodes on diagrams: they nest (`parentId`, Docker on a NAS), belong to
+  an environment (inherited by nested hosts) and list the apps and stores running on them. That
+  keeps the C4 diagrams clean and makes "what runs where" one list to maintain, like the delivery
+  view. It needed migration `0003_infrastructure` (a new table or collection only, append-only)
+  and export format v3 (v2 files upgrade with an empty host list). The what-if and resilience
+  analysis (`computeImpact`, `computeResilience` in `packages/model`) is a pure function of the
+  snapshot, so the browser computes it instantly in both modes, and the server and MCP reuse it.
+  The rules are deliberately simple and explained in the UI: a connection A→B means A depends on
+  B; components count as their app; impact never passes through actors; connections that look
+  asynchronous (queue, events, AMQP, Kafka, email, webhook…) stop slowness but not outages; a
+  service on another host of the same environment only loses capacity. Risks are weighted by
+  environment, with production recognised by name first (an environment added after production
+  in promotion order must not outrank it). Alternative: per-connection "criticality" and
+  "sync/async" fields. Rejected for now, because the heuristic works on existing models without
+  extra data entry (see IDEAS.md).

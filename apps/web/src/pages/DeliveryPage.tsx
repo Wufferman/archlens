@@ -65,7 +65,7 @@ export function envTone(name: string): { dot: string; strip: string; soft: strin
   };
 }
 
-function ExternalLink({ url, children }: { url: string; children?: ReactNode }) {
+export function ExternalLink({ url, children }: { url: string; children?: ReactNode }) {
   const safe = /^https?:\/\//i.test(url);
   if (!safe) return <span className="truncate font-mono text-[11px]">{children ?? url}</span>;
   return (
@@ -81,7 +81,7 @@ function ExternalLink({ url, children }: { url: string; children?: ReactNode }) 
   );
 }
 
-function ObjectChip({ object, external }: { object: ModelObject; external?: boolean }) {
+export function ObjectChip({ object, external }: { object: ModelObject; external?: boolean }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <TypeIcon type={object.type} color={colorFor(object.type, external)} />
@@ -90,7 +90,7 @@ function ObjectChip({ object, external }: { object: ModelObject; external?: bool
   );
 }
 
-function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center gap-3">
       <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">{children}</h2>
@@ -277,7 +277,7 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
         </div>
       </main>
 
-      {aiOpen && <AiAssistant onClose={() => setAiOpen(false)} />}
+      {aiOpen && <AiAssistant onClose={() => setAiOpen(false)} initialTask="update_delivery" />}
       {dialog?.kind === 'environment' && (
         <EnvironmentDialog
           landscapeId={L}
@@ -306,7 +306,15 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
   );
 }
 
-function EmptyState({ title, text, action }: { title: string; text: string; action: ReactNode }) {
+export function EmptyState({
+  title,
+  text,
+  action,
+}: {
+  title: string;
+  text: string;
+  action: ReactNode;
+}) {
   return (
     <div className="rounded-xl border border-dashed border-slate-300 bg-white/60 p-8 text-center dark:border-slate-700 dark:bg-slate-900/40">
       <div className="font-semibold">{title}</div>
@@ -474,7 +482,15 @@ function DependencyRow({ dep, onClick }: { dep: DeliveryDependency; onClick: () 
   );
 }
 
-function Block({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+export function Block({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
   return (
     <div>
       <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
@@ -488,7 +504,7 @@ function Block({ title, count, children }: { title: string; count: number; child
   );
 }
 
-function Row({
+export function Row({
   children,
   onClick,
   testId,
@@ -511,11 +527,11 @@ function Row({
   );
 }
 
-function Empty({ children }: { children: ReactNode }) {
+export function Empty({ children }: { children: ReactNode }) {
   return <p className="text-xs text-slate-400">{children}</p>;
 }
 
-function IconButton({
+export function IconButton({
   label,
   children,
   onClick,
@@ -673,7 +689,7 @@ function RepoIcon() {
 // dialogs
 // ---------------------------------------------------------------------------
 
-function DialogActions({
+export function DialogActions({
   onDelete,
   deleteLabel = 'Delete',
   onClose,

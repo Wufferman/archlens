@@ -45,7 +45,13 @@ function CopyBlock({ label, text, testId }: { label: string; text: string; testI
 }
 
 /** Prompt helper + MCP connection guide: lets an AI agent document a codebase into the model. */
-export function AiAssistant({ onClose }: { onClose: () => void }) {
+export function AiAssistant({
+  onClose,
+  initialTask = 'document_codebase',
+}: {
+  onClose: () => void;
+  initialTask?: AgentTask;
+}) {
   const snapshot = useStore((s) => s.snapshot)!;
   const mode = useStore((s) => s.client?.mode);
   const [tab, setTab] = useState<Tab>('prompt');
@@ -73,7 +79,11 @@ export function AiAssistant({ onClose }: { onClose: () => void }) {
         ))}
       </div>
       {tab === 'prompt' && (
-        <PromptTab landscapeName={snapshot.landscape.name} onNext={() => setTab('apply')} />
+        <PromptTab
+          landscapeName={snapshot.landscape.name}
+          initialTask={initialTask}
+          onNext={() => setTab('apply')}
+        />
       )}
       {tab === 'apply' && <ApplyTab landscapeId={snapshot.landscape.id} />}
       {tab === 'connect' && <ConnectTab local={mode === 'local'} />}
@@ -81,9 +91,17 @@ export function AiAssistant({ onClose }: { onClose: () => void }) {
   );
 }
 
-function PromptTab({ landscapeName, onNext }: { landscapeName: string; onNext: () => void }) {
+function PromptTab({
+  landscapeName,
+  initialTask,
+  onNext,
+}: {
+  landscapeName: string;
+  initialTask: AgentTask;
+  onNext: () => void;
+}) {
   const snapshot = useStore((s) => s.snapshot)!;
-  const [task, setTask] = useState<AgentTask>('document_codebase');
+  const [task, setTask] = useState<AgentTask>(initialTask);
   const [withMcp, setWithMcp] = useState(false);
   const [focus, setFocus] = useState('');
   const prompt = useMemo(
@@ -291,8 +309,10 @@ function ConnectTab({ local }: { local: boolean }) {
       <p className="text-sm text-slate-500">
         MCP lets an AI agent read and update this model while it works in your codebase. Tools
         include <code>get_landscape_spec</code>, <code>sync_model</code> (declarative and
-        idempotent), <code>search_model</code>, <code>get_delivery</code> and single-object edits.
-        Prompts include <code>document_codebase</code>, <code>update_delivery</code> and{' '}
+        idempotent), <code>search_model</code>, <code>get_delivery</code>,{' '}
+        <code>get_infrastructure</code>, <code>analyze_impact</code>, <code>resilience_report</code>{' '}
+        and single-object edits. Prompts include <code>document_codebase</code>,{' '}
+        <code>update_delivery</code>, <code>map_infrastructure</code> and{' '}
         <code>review_architecture</code>.
       </p>
       <CopyBlock label="MCP endpoint (Streamable HTTP)" text={url} testId="mcp-url" />

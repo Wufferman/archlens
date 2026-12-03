@@ -6,6 +6,7 @@ import type {
   DiagramObject,
   Environment,
   Flow,
+  Host,
   Pipeline,
   Landscape,
   ModelObject,
@@ -33,6 +34,7 @@ export interface EntityMap {
   environments: Environment;
   pipelines: Pipeline;
   deployments: Deployment;
+  hosts: Host;
 }
 export type EntityName = keyof EntityMap;
 export type ScopedEntityName = Exclude<EntityName, 'landscapes'>;
@@ -48,6 +50,7 @@ export const ENTITY_NAMES: EntityName[] = [
   'environments',
   'pipelines',
   'deployments',
+  'hosts',
 ];
 export const SCOPED_ENTITY_NAMES: ScopedEntityName[] = ENTITY_NAMES.filter(
   (n): n is ScopedEntityName => n !== 'landscapes',
@@ -85,6 +88,7 @@ export interface RepositoryTx {
   environments: ScopedStore<Environment>;
   pipelines: ScopedStore<Pipeline>;
   deployments: ScopedStore<Deployment>;
+  hosts: ScopedStore<Host>;
 }
 
 /** Where the database schema stands relative to this version of archlens. */

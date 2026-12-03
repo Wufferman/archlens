@@ -8,15 +8,17 @@ architecture models, an alternative to IcePanel. The **model is the source of tr
 are views of it. Rename a service once and every diagram updates. Zoom from the system context into
 apps and into components. Connections drawn deep inside a system are lifted to the right level
 automatically. Add the delivery side (repositories, CI/CD pipelines, environments and what each
-environment talks to), and let AI agents keep it all in sync with your code over MCP.
+environment talks to), where every app actually runs (servers, NAS, clusters, Docker, IIS web
+hotels), and what breaks when one of them goes down. Let AI agents keep it all in sync with your
+code over MCP.
 
 ![Context diagram](docs/screenshots/full-stack-context.png)
 
-| Drill down into a system                                      | Delivery: what runs where and what it talks to        |
-| ------------------------------------------------------------- | ----------------------------------------------------- |
-| ![App diagram](docs/screenshots/full-stack-app-diagram.png)   | ![Delivery](docs/screenshots/full-stack-delivery.png) |
-| **AI assistant: paste an agent's answer, preview, apply**     | **Dark mode, read-only sharing, white labeling**      |
-| ![AI assistant](docs/screenshots/full-stack-ai-assistant.png) | ![Dark mode](docs/screenshots/full-stack-dark.png)    |
+| Drill down into a system                                          | Delivery: what runs where and what it talks to                |
+| ----------------------------------------------------------------- | ------------------------------------------------------------- |
+| ![App diagram](docs/screenshots/full-stack-app-diagram.png)       | ![Delivery](docs/screenshots/full-stack-delivery.png)         |
+| **Infrastructure: what runs where, and what if it fails**         | **AI assistant: paste an agent's answer, preview, apply**     |
+| ![Infrastructure](docs/screenshots/full-stack-infrastructure.png) | ![AI assistant](docs/screenshots/full-stack-ai-assistant.png) |
 
 ## Features
 
@@ -31,6 +33,11 @@ environment talks to), and let AI agents keep it all in sync with your code over
 - **Delivery view.** Where the code is stored, the pipelines and their stages, the environments
   they deploy to, what runs in each environment and which services it talks to (derived from the
   model, so it stays correct as the model changes).
+- **Infrastructure and failure analysis.** Record where each app and store runs: servers, VMs,
+  NAS boxes, clusters, Docker hosts, web hotels and managed services, nested (Docker on a
+  Synology) and per environment. Simulate a host or service going down or slowing down and see
+  the affected services, broken flows and people. A resilience report ranks single points of
+  failure and lists apps without failover. See [docs/infrastructure.md](docs/infrastructure.md).
 - **AI agents.** A declarative, idempotent `sync` format, an **MCP server** (HTTP at `/mcp` and
   stdio), and an in-app **AI assistant** that writes prompts for your coding agent and applies its
   answer with a preview.
@@ -40,6 +47,9 @@ environment talks to), and let AI agents keep it all in sync with your code over
   repository interface, all running the same contract tests.
 - **Safe upgrades.** Versioned, append-only migrations, an automatic backup before every schema
   upgrade, and a refusal to start against a newer schema. See [UPGRADING.md](UPGRADING.md).
+- **Sign-in (optional).** OAuth2 / OpenID Connect (GitHub, Google, GitLab, Microsoft, Keycloak,
+  Okta, …) and email + password as an alternative. See
+  [docs/authentication.md](docs/authentication.md).
 - **White labeling.** Name, logo, favicon and colour scheme at runtime. See
   [docs/white-labeling.md](docs/white-labeling.md).
 - **Demo mode.** The same app and business logic, running in the browser on IndexedDB (this is
@@ -132,6 +142,7 @@ Other settings:
 | `DB_CONNECT_TIMEOUT_MS`                | `60000`        | Keep retrying the database this long at startup        |
 | `SEED_DEMO`                            | `true`         | Seed the demo landscape into an empty database         |
 | `MCP_ENABLED` / `MCP_TOKEN`            | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth |
+| `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`      | sign-in off    | Sign-in, see [Authentication](#authentication)         |
 | `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, … | archlens       | White labeling (web container), see the docs           |
 
 ## Delivery view
@@ -149,6 +160,21 @@ Everything else is derived. An app appears in every environment its pipeline dep
 "Talks to" follows the model's connections, so adding a connection on a diagram updates the
 delivery view. Apps that no pipeline deploys are listed, so gaps are easy to spot.
 
+## Infrastructure and what-if analysis
+
+Open **Infrastructure** next to **Delivery**. Add hosts (a Kubernetes cluster on Azure, an IIS web
+hotel at simply.com, a Synology NAS with Docker Compose nested inside it) and tick the apps and
+stores that run on each. Then:
+
+- **⚡ What if…**: pick a host or a service, choose "goes down" or "slows down", and see every
+  affected service with its dependency path, the flows that break, and the people affected.
+  Asynchronous links (queues, events, email) absorb slowness, and an app that also runs on a second
+  host in the same environment only loses capacity.
+- **Resilience**: single points of failure ranked worst first (production first), apps that run on
+  a single host, apps not placed anywhere, and services nothing uses.
+
+Details and the exact rules: [docs/infrastructure.md](docs/infrastructure.md).
+
 ## AI agents and MCP
 
 archlens never calls an AI service itself. It gives your agent what it needs:
@@ -163,10 +189,29 @@ archlens never calls an AI service itself. It gives your agent what it needs:
   ```
 
   Tools include `get_landscape_spec`, `sync_model` (declarative and idempotent, with dry runs),
-  `describe_landscape`, `search_model`, `get_delivery` and single-object edits. There are also
+  `describe_landscape`, `search_model`, `get_delivery`, `get_infrastructure`, `analyze_impact`,
+  `resilience_report` and single-object edits. There are also
   resources and prompts. A stdio server ships in the image (`node dist/mcp.js`).
 
 Details: [docs/ai-and-mcp.md](docs/ai-and-mcp.md).
+
+## Authentication
+
+Sign-in is off by default. To turn it on, copy `auth.env.example` to `auth.env` and add an OAuth2
+/ OpenID Connect provider, password users, or both:
+
+```bash
+PUBLIC_URL=https://arch.example.com
+AUTH_SESSION_SECRET=<openssl rand -hex 32>
+OAUTH_GITHUB_CLIENT_ID=...
+OAUTH_GITHUB_CLIENT_SECRET=...
+AUTH_ALLOWED_DOMAINS=example.com
+```
+
+Any OpenID Connect issuer works (`OAUTH_SSO_ISSUER=https://sso.example.com/realms/main`). The flow
+uses PKCE and state, only verified emails on your allowlist get in, and sessions are signed
+HttpOnly cookies. Agents keep working through `MCP_TOKEN`. Details:
+[docs/authentication.md](docs/authentication.md).
 
 ## White labeling
 
@@ -192,7 +237,8 @@ packages/core   Application services: every mutation, cascade, import/export and
 packages/storage Repository interface + adapters: SQL via Kysely (SQLite, PostgreSQL, MySQL,
                   MariaDB), MongoDB, IndexedDB and memory. Shared contract tests.
 packages/model  Pure domain: Zod schemas, C4 rules, cascade plans, connection lifting, delivery
-                  view, sync planner, export format and upgraders, demo data.
+                  view, impact and resilience analysis, sync planner, export format and
+                  upgraders, demo data.
 ```
 
 ```
@@ -207,7 +253,7 @@ Design decisions and their reasons are logged in [DECISIONS.md](DECISIONS.md), a
 
 ## Roadmap
 
-- Authentication and roles (today: put archlens behind your SSO proxy)
+- Roles and per-landscape permissions (sign-in exists; everyone signed in can edit)
 - Real-time collaboration (presence, live updates between browsers)
 - Versions and drafts of a landscape, with diffs
 - Import from Structurizr DSL / export to Structurizr and Mermaid
