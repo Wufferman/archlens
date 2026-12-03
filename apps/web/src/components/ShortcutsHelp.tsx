@@ -1,3 +1,5 @@
+import { SupportLink, supportEnabled } from './Support';
+import { branding } from '../lib/branding';
 import { Kbd, Modal } from './ui';
 
 const SHORTCUTS: [string[], string][] = [
@@ -35,6 +37,11 @@ export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
       <p className="mt-4 text-xs text-slate-400">
         Tip: drag from the dot on a node's edge to another node to connect them.
       </p>
+      {supportEnabled() && (
+        <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-400 dark:border-slate-800">
+          Finding {branding().name} useful? <SupportLink />
+        </p>
+      )}
     </Modal>
   );
 }

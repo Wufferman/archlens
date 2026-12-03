@@ -36,6 +36,8 @@ interface State {
   /** Last diagram opened, so the Diagrams tab returns to it from the delivery view. */
   lastDiagramId: string | null;
   theme: 'light' | 'dark';
+  /** The one-time "buy me a coffee" card (see components/Support). */
+  supportNudge: boolean;
 }
 
 export const useStore = create<State>(() => ({
@@ -52,6 +54,7 @@ export const useStore = create<State>(() => ({
   editingObjectId: null,
   lastDiagramId: null,
   theme: initialTheme(),
+  supportNudge: false,
 }));
 
 function initialTheme(): 'light' | 'dark' {

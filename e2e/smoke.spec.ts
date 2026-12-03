@@ -59,6 +59,11 @@ test('white labeling: name, logo, favicon and colour come from branding.json', a
   expect(brand).toBe('#0f766e');
   const favicon = await page.locator('link[rel="icon"]').getAttribute('href');
   expect(favicon).toContain('data:image/svg+xml');
+  // A renamed product does not show the archlens author's coffee link.
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await expect(page.getByTestId('support-open')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
   await shot(page, 'white-label');
 });
@@ -288,6 +293,49 @@ test('exports SVG, PNG and JSON', async ({ page }) => {
   const path = await file.path();
   const doc = JSON.parse(await (await import('node:fs/promises')).readFile(path!, 'utf8'));
   expect(doc.format).toBe('archlens.landscape');
+});
+
+test('buy me a coffee: quiet link, one gentle card after real use, QR that loads', async ({
+  page,
+}) => {
+  await openHome(page);
+  await page.getByRole('link', { name: /home$/ }).click();
+  await expect(page.getByRole('heading', { name: /landscapes/i })).toBeVisible();
+  await page.locator('footer').getByTestId('support-open').click();
+  const qr = page.getByTestId('support-qr');
+  await expect(qr).toBeVisible();
+  expect(await qr.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
+  await expect(page.getByTestId('support-link')).toHaveAttribute(
+    'href',
+    /^https:\/\/www\.paypal\.me\/jeffstampe$/,
+  );
+  await page.keyboard.press('Escape');
+
+  await openHome(page);
+  const exportJson = async () => {
+    const dl = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export JSON' }).first().click();
+    await dl;
+  };
+  await exportJson();
+  await expect(page.getByTestId('support-nudge')).toHaveCount(0); // not after the first use
+  await exportJson();
+  await expect(page.getByTestId('support-nudge')).toBeVisible();
+  await page.waitForTimeout(250);
+  await shot(page, 'support-nudge');
+  await page.getByTestId('support-nudge').getByRole('button', { name: 'Show the QR code' }).click();
+  await expect(page.getByTestId('support-qr')).toBeVisible();
+  await page.waitForTimeout(400);
+  await shot(page, 'support-dialog');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('support-nudge')).toHaveCount(0);
+  // Answered once: never again.
+  await page.reload();
+  await expect(node(page, 'Webshop')).toBeVisible();
+  await exportJson();
+  await exportJson();
+  await page.waitForTimeout(200);
+  await expect(page.getByTestId('support-nudge')).toHaveCount(0);
 });
 
 test('read-only share view has no editing UI and survives reload', async ({ page }) => {

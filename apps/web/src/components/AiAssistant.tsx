@@ -10,6 +10,7 @@ import {
 import { branding } from '../lib/branding';
 import { client, errorMessage, mutate, toast, useStore } from '../store';
 import { Button, Field, inputClass, Modal } from './ui';
+import { noteValueMoment } from './Support';
 
 type Tab = 'prompt' | 'apply' | 'connect';
 
@@ -176,6 +177,7 @@ function ApplyTab({ landscapeId }: { landscapeId: string }) {
     setBusy(false);
     if (r) {
       toast(`Applied ${r.data.plan.summary.length} change(s)`);
+      noteValueMoment();
       setPreview(null);
       setAnswer('');
     }

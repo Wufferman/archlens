@@ -17,6 +17,7 @@ import { ShortcutsHelp } from '../components/ShortcutsHelp';
 import { Breadcrumbs, HeaderBar, Logo, ThemeToggle, ViewTabs } from '../components/Header';
 import { Button } from '../components/ui';
 import { AiAssistant } from '../components/AiAssistant';
+import { noteValueMoment } from '../components/Support';
 import {
   createObjectOnDiagram,
   deleteConnectionFromModel,
@@ -107,6 +108,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
       const nodes = rf.getNodes().filter((n) => n.type === 'object' || n.type === 'boundary');
       const title = view?.scope?.name ?? `${snapshot.landscape.name}-context`;
       await exportDiagramImage(nodes, format, safeFileName(title), theme === 'dark');
+      noteValueMoment();
     } catch (e) {
       toast(errorMessage(e), 'error');
     }

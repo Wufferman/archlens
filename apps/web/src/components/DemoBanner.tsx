@@ -1,3 +1,4 @@
+import { SupportLink } from './Support';
 import { useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { Button } from './ui';
@@ -58,6 +59,7 @@ export function DemoBanner({
         <a className="underline" href={`${REPO_URL}#quick-start`} target="_blank" rel="noreferrer">
           Self-host it
         </a>
+        <SupportLink />
       </span>
     </div>
   );

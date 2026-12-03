@@ -17,7 +17,17 @@ export interface Branding {
   primaryColor: string;
   /** Optional: show "Powered by archlens" in the landscapes footer. */
   poweredBy: boolean;
+  /**
+   * "Buy me a coffee" link (https only). Empty: every support prompt is hidden. Hidden by default
+   * when the product is renamed, unless a white-labeled deployment sets its own.
+   */
+  supportUrl: string;
+  /** Optional QR image to use instead of the one generated from `supportUrl`. */
+  supportQrUrl: string;
 }
+
+/** The archlens author's PayPal "buy me a coffee" link. */
+export const ARCHLENS_SUPPORT_URL = 'https://www.paypal.me/jeffstampe';
 
 export const DEFAULT_BRANDING: Branding = {
   name: 'archlens',
@@ -25,6 +35,8 @@ export const DEFAULT_BRANDING: Branding = {
   faviconUrl: '',
   primaryColor: '#4f46e5',
   poweredBy: true,
+  supportUrl: ARCHLENS_SUPPORT_URL,
+  supportQrUrl: '',
 };
 
 let current: Branding = { ...DEFAULT_BRANDING };
@@ -65,11 +77,33 @@ export function sanitizeBranding(input: unknown): Partial<Branding> {
   const color = str(raw.primaryColor, 64);
   if (color && validColor(color)) out.primaryColor = color;
   if (typeof raw.poweredBy === 'boolean') out.poweredBy = raw.poweredBy;
+  // An explicit "" (or false) turns the support prompts off.
+  if (raw.supportUrl === '' || raw.supportUrl === false) {
+    out.supportUrl = '';
+    out.supportQrUrl = '';
+  } else {
+    const u = str(raw.supportUrl, 2048);
+    if (u && /^https:\/\//i.test(u)) out.supportUrl = u;
+  }
+  if (raw.supportQrUrl === '') out.supportQrUrl = '';
+  else {
+    const q = str(raw.supportQrUrl, 2048);
+    if (q && URL_RE.test(q) && !/^javascript:/i.test(q)) out.supportQrUrl = q;
+  }
   return out;
 }
 
 export function resolveBranding(...layers: unknown[]): Branding {
-  return Object.assign({ ...DEFAULT_BRANDING }, ...layers.map(sanitizeBranding)) as Branding;
+  const parts = layers.map(sanitizeBranding);
+  const b = Object.assign({ ...DEFAULT_BRANDING }, ...parts) as Branding;
+  // A renamed product does not show the archlens author's coffee link unless it opts in
+  // (by setting its own supportUrl, or explicitly re-setting the archlens one).
+  const configured = parts.some((p) => p.supportUrl !== undefined);
+  if (b.name !== DEFAULT_BRANDING.name && !configured) {
+    b.supportUrl = '';
+    b.supportQrUrl = '';
+  }
+  return b;
 }
 
 function buildTimeBranding(): Record<string, unknown> {
@@ -81,6 +115,8 @@ function buildTimeBranding(): Record<string, unknown> {
     primaryColor: env.VITE_BRAND_PRIMARY_COLOR,
     poweredBy:
       env.VITE_BRAND_POWERED_BY === undefined ? undefined : env.VITE_BRAND_POWERED_BY !== 'false',
+    supportUrl: env.VITE_BRAND_SUPPORT_URL,
+    supportQrUrl: env.VITE_BRAND_SUPPORT_QR_URL,
   };
 }
 
@@ -124,8 +160,25 @@ export function applyBranding(b: Branding) {
     );
 }
 
+/**
+ * Relative asset paths ("brand/logo.svg") are relative to the app root, not to the current route
+ * (which can be /l/…/d/…): anchor them at the base path.
+ */
+export function anchorAssetUrls(b: Branding, base: string): Branding {
+  const fix = (u: string) => (!u || /^([a-z][a-z0-9+.-]*:|\/)/i.test(u) ? u : `${base}${u}`);
+  return {
+    ...b,
+    logoUrl: fix(b.logoUrl),
+    faviconUrl: fix(b.faviconUrl),
+    supportQrUrl: fix(b.supportQrUrl),
+  };
+}
+
 export async function loadBranding(): Promise<Branding> {
-  const b = resolveBranding(buildTimeBranding(), await runtimeBranding());
+  const b = anchorAssetUrls(
+    resolveBranding(buildTimeBranding(), await runtimeBranding()),
+    import.meta.env.BASE_URL,
+  );
   applyBranding(b);
   return b;
 }

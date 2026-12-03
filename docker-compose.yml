@@ -29,6 +29,8 @@ services:
       BRAND_FAVICON_URL: ${BRAND_FAVICON_URL:-}
       BRAND_PRIMARY_COLOR: ${BRAND_PRIMARY_COLOR:-}
       BRAND_POWERED_BY: ${BRAND_POWERED_BY:-}
+      BRAND_SUPPORT_URL: ${BRAND_SUPPORT_URL:-}
+      BRAND_SUPPORT_QR_URL: ${BRAND_SUPPORT_QR_URL:-}
     depends_on:
       server:
         condition: service_healthy
@@ -50,6 +52,10 @@ services:
       DB_DRIVER: ${DB_DRIVER:-auto}
       DATABASE_URL: ${DATABASE_URL:-}
       DB_SQLITE_PATH: /data/archlens.db
+      # MCP endpoint for AI agents at /mcp (set MCP_TOKEN to require a bearer token)
+      MCP_ENABLED: ${MCP_ENABLED:-true}
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      BRAND_NAME: ${BRAND_NAME:-}
       # Candidates for DB_DRIVER=auto. LOCAL DEVELOPMENT DEFAULT CREDENTIALS ONLY.
       DB_AUTO_CANDIDATES: >-
         postgres=postgres://archlens:archlens@postgres:5432/archlens,

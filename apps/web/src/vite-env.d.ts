@@ -7,4 +7,6 @@ interface ImportMetaEnv {
   readonly VITE_BRAND_FAVICON_URL?: string;
   readonly VITE_BRAND_PRIMARY_COLOR?: string;
   readonly VITE_BRAND_POWERED_BY?: string;
+  readonly VITE_BRAND_SUPPORT_URL?: string;
+  readonly VITE_BRAND_SUPPORT_QR_URL?: string;
 }

@@ -6,6 +6,7 @@ import { ViewPage } from './pages/ViewPage';
 import { DeliveryPage } from './pages/DeliveryPage';
 import { LandscapesPage } from './pages/LandscapesPage';
 import { Toasts } from './components/Toasts';
+import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
 import { Button, Spinner } from './components/ui';
 import { exportLandscapeJson, importLandscapeJson } from './pages/landscapeIO';
@@ -157,6 +158,7 @@ export function App() {
         />
       )}
       {page}
+      {route.name !== 'view' && <SupportNudge />}
       <Toasts />
     </div>
   );

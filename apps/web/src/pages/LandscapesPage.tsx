@@ -6,6 +6,7 @@ import { HeaderBar, Logo, ThemeToggle } from '../components/Header';
 import { Button, inputClass, Spinner } from '../components/ui';
 import { client, errorMessage, mutate, toast, useStore } from '../store';
 import { navigate } from '../lib/router';
+import { SupportLink } from '../components/Support';
 import { exportLandscapeJson, importLandscapeJson } from './landscapeIO';
 
 export function LandscapesPage() {
@@ -112,14 +113,25 @@ export function LandscapesPage() {
             </li>
           ))}
         </ul>
-        {branding().poweredBy && branding().name !== 'archlens' && (
-          <p className="mt-10 text-center text-xs text-slate-400" data-testid="powered-by">
-            Powered by{' '}
-            <a className="underline" href={REPO_URL} target="_blank" rel="noreferrer">
-              archlens
-            </a>
-          </p>
-        )}
+        <footer className="mt-10 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs text-slate-400">
+          {branding().poweredBy && branding().name !== 'archlens' && (
+            <span data-testid="powered-by">
+              Powered by{' '}
+              <a className="underline" href={REPO_URL} target="_blank" rel="noreferrer">
+                archlens
+              </a>
+            </span>
+          )}
+          {branding().name === 'archlens' && (
+            <span>
+              Free and open source ·{' '}
+              <a className="underline" href={REPO_URL} target="_blank" rel="noreferrer">
+                GitHub
+              </a>
+            </span>
+          )}
+          <SupportLink />
+        </footer>
       </main>
     </>
   );

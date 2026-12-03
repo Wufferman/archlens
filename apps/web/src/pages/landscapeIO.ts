@@ -1,11 +1,13 @@
 import { client, errorMessage, toast, useStore } from '../store';
 import { downloadJson, pickJsonFile, safeFileName } from '../lib/download';
 import { navigate } from '../lib/router';
+import { noteValueMoment } from '../components/Support';
 
 export async function exportLandscapeJson(landscapeId: string) {
   try {
     const doc = await client().landscapes.export(landscapeId);
     downloadJson(doc, `${safeFileName(doc.landscape.name)}.archlens.json`);
+    noteValueMoment();
   } catch (e) {
     toast(errorMessage(e), 'error');
   }

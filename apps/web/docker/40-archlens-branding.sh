@@ -5,7 +5,7 @@
 set -eu
 OUT=/usr/share/nginx/html/branding.json
 
-if [ -z "${BRAND_NAME:-}${BRAND_LOGO_URL:-}${BRAND_FAVICON_URL:-}${BRAND_PRIMARY_COLOR:-}${BRAND_POWERED_BY:-}" ]; then
+if [ -z "${BRAND_NAME:-}${BRAND_LOGO_URL:-}${BRAND_FAVICON_URL:-}${BRAND_PRIMARY_COLOR:-}${BRAND_POWERED_BY:-}${BRAND_SUPPORT_URL:-}${BRAND_SUPPORT_QR_URL:-}" ]; then
   exit 0
 fi
 
@@ -16,7 +16,8 @@ esc() { printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/
   printf '{'
   sep=''
   for pair in "name:${BRAND_NAME:-}" "logoUrl:${BRAND_LOGO_URL:-}" \
-      "faviconUrl:${BRAND_FAVICON_URL:-}" "primaryColor:${BRAND_PRIMARY_COLOR:-}"; do
+      "faviconUrl:${BRAND_FAVICON_URL:-}" "primaryColor:${BRAND_PRIMARY_COLOR:-}" \
+      "supportQrUrl:${BRAND_SUPPORT_QR_URL:-}"; do
     key=${pair%%:*}
     val=${pair#*:}
     [ -n "$val" ] || continue
@@ -24,8 +25,13 @@ esc() { printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/
     sep=','
   done
   case "${BRAND_POWERED_BY:-}" in
-    false|0|no) printf '%s"poweredBy":false' "$sep" ;;
-    true|1|yes) printf '%s"poweredBy":true' "$sep" ;;
+    false|0|no) printf '%s"poweredBy":false' "$sep"; sep=',' ;;
+    true|1|yes) printf '%s"poweredBy":true' "$sep"; sep=',' ;;
+  esac
+  case "${BRAND_SUPPORT_URL:-}" in
+    '') ;;
+    off|false|none) printf '%s"supportUrl":""' "$sep" ;;
+    *) printf '%s"supportUrl":"%s"' "$sep" "$(esc "$BRAND_SUPPORT_URL")" ;;
   esac
   printf '}\n'
 } > "$OUT.tmp"
