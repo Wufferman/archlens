@@ -22,7 +22,10 @@ RUN --mount=type=secret,id=ca,required=false \
     pnpm install --frozen-lockfile --filter @archlens/server...
 COPY apps/server apps/server
 COPY packages packages
-RUN pnpm --filter @archlens/server build \
+# deploy downloads packages too, so it gets the same optional CA bundle
+RUN --mount=type=secret,id=ca,required=false \
+    [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
+    pnpm --filter @archlens/server build \
  && pnpm --filter @archlens/server deploy --prod --legacy /out
 
 FROM ${NODE_IMAGE} AS runtime
