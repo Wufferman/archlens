@@ -32,6 +32,8 @@
 - [x] Quiet "Buy me a coffee" link with a generated PayPal-styled QR; off for rebranded products
 - [x] E2E (Playwright) in both modes, screenshots in `docs/screenshots`
 - [x] README, DECISIONS, UPGRADING, docs for AI/MCP and white labeling, MIT licence
+- [x] Docker images for amd64 and arm64 published to GitHub Container Registry from `main`
+      and release tags
 - [x] Pushed to GitHub (`claude/fervent-gauss-rs1fml`)
 
 ## Status (2026-12-03)
@@ -62,3 +64,4 @@
   and resilience report; migration 0003, export format v3, MCP tools, docs.
 - **2026-12-03:** Separate CI and CD systems per pipeline (migration 0004, verified upgrading
   MySQL in Docker).
+- **2026-12-03:** Publish multi-arch Docker images to GHCR from CI.
