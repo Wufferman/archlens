@@ -78,6 +78,7 @@ function makeTx(db: Db, session?: ClientSession): RepositoryTx {
       EntityMap['landscapeLinks']
     >,
     peers: store(db, 'peers', session) as unknown as GlobalStore<EntityMap['peers']>,
+    settings: store(db, 'settings', session) as unknown as GlobalStore<EntityMap['settings']>,
   };
 }
 
@@ -96,6 +97,7 @@ const MONGO_INDEXES: Record<EntityName, string[]> = {
   hosts: ['landscapeId', 'parentId'],
   landscapeLinks: ['landscapeId', 'targetLandscapeId'],
   peers: [],
+  settings: [],
 };
 
 /** Collections that existed in schema version 1 (frozen). */
@@ -160,6 +162,12 @@ export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Prom
       for (const field of MONGO_INDEXES.landscapeLinks) await col.createIndex({ [field]: 1 });
     },
   },
+  {
+    // Instance settings (roles, sharing): a new collection, created on first write.
+    version: 6,
+    name: '0006_instance_settings',
+    async up() {},
+  },
 ];
 export const MONGO_SCHEMA_VERSION = MONGO_MIGRATIONS[MONGO_MIGRATIONS.length - 1]!.version;
 type Meta = { _id: string; version: number };
@@ -185,6 +193,7 @@ export class MongoRepository implements Repository {
   readonly hosts: RepositoryTx['hosts'];
   readonly landscapeLinks: RepositoryTx['landscapeLinks'];
   readonly peers: RepositoryTx['peers'];
+  readonly settings: RepositoryTx['settings'];
   private readonly db: Db;
 
   constructor(
@@ -206,6 +215,7 @@ export class MongoRepository implements Repository {
     this.hosts = tx.hosts;
     this.landscapeLinks = tx.landscapeLinks;
     this.peers = tx.peers;
+    this.settings = tx.settings;
   }
 
   /** Detect transaction support (replica set or mongos). Call after connecting. */

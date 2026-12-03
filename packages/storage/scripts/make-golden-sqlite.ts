@@ -50,6 +50,13 @@ await repo.peers.insert([
     updatedAt: now,
   },
 ]);
+await repo.settings.insert([
+  {
+    id: 'user:golden@example.com',
+    value: { key: 'golden@example.com', name: 'Golden', role: 'architect', lastSeenAt: now },
+    updatedAt: now,
+  },
+]);
 const { sql } = await import('kysely');
 await sql`PRAGMA wal_checkpoint(TRUNCATE)`.execute((repo as never as { db: Kysely<unknown> }).db);
 await sql`PRAGMA journal_mode = DELETE`.execute((repo as never as { db: Kysely<unknown> }).db);

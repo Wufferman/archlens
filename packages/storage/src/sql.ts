@@ -109,6 +109,7 @@ function makeTx(db: Db): RepositoryTx {
     hosts: store(db, 'hosts') as ScopedStore<EntityMap['hosts']>,
     landscapeLinks: store(db, 'landscapeLinks') as ScopedStore<EntityMap['landscapeLinks']>,
     peers: store(db, 'peers') as unknown as GlobalStore<EntityMap['peers']>,
+    settings: store(db, 'settings') as unknown as GlobalStore<EntityMap['settings']>,
   };
 }
 
@@ -128,6 +129,7 @@ export class SqlRepository implements Repository {
   readonly hosts: RepositoryTx['hosts'];
   readonly landscapeLinks: RepositoryTx['landscapeLinks'];
   readonly peers: RepositoryTx['peers'];
+  readonly settings: RepositoryTx['settings'];
   readonly db: Kysely<any>;
 
   constructor(
@@ -149,6 +151,7 @@ export class SqlRepository implements Repository {
     this.hosts = tx.hosts;
     this.landscapeLinks = tx.landscapeLinks;
     this.peers = tx.peers;
+    this.settings = tx.settings;
   }
 
   private migrator(): Migrator {

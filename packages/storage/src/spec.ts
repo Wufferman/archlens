@@ -2,7 +2,18 @@ import type { EntityName } from './types';
 
 /** How a field is stored in SQL. Mongo/IndexedDB/memory store entities as-is. */
 export type ColumnKind =
-  'id' | 'ref' | 'nullableRef' | 'name' | 'text' | 'short' | 'time' | 'number' | 'bool' | 'json';
+  | 'id'
+  /** A primary key that is not a generated id (settings keyed by email address). */
+  | 'longId'
+  | 'ref'
+  | 'nullableRef'
+  | 'name'
+  | 'text'
+  | 'short'
+  | 'time'
+  | 'number'
+  | 'bool'
+  | 'json';
 
 export interface ColumnSpec {
   field: string;
@@ -209,6 +220,12 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
       c('lastSeenAt', 'time'),
       ...times,
     ],
+    indexes: [],
+  },
+  settings: {
+    entity: 'settings',
+    table: 'instance_settings',
+    columns: [c('id', 'longId'), c('value', 'json', 'setting_value'), c('updatedAt', 'time')],
     indexes: [],
   },
 };

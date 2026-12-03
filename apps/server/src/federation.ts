@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Services } from '@archlens/core';
 import {
+  catalogFor,
   ModelError,
   nowIso,
   uuidv7,
@@ -9,6 +10,7 @@ import {
   type IncomingLink,
   type Peer,
   type RemoteInstance,
+  type SharingRule,
 } from '@archlens/model';
 import type { Repository } from '@archlens/storage';
 
@@ -35,6 +37,8 @@ export interface FederationOptions {
   instanceName: string;
   /** fetch used to call other instances (tests inject one). */
   fetch?: typeof fetch;
+  /** What each landscape shares with which instance (absent: not shared). */
+  sharingRules: () => Promise<Map<string, SharingRule>>;
 }
 
 interface KeyContent {
@@ -306,10 +310,17 @@ export function registerFederation(
       return reply.status(401).send({ error: 'NOT_CONNECTED', message: 'Not connected' });
     await save(p, { lastSeenAt: nowIso() });
     const ws = await svc.workspace();
-    const names = new Map(ws.landscapes.map((l) => [l.id, l]));
-    // Our links to them: they show up on their map as links coming in.
+    // Only what the admins chose to share with this instance, without hidden objects.
+    const shared = catalogFor(p.id, ws.landscapes, await options.sharingRules());
+    const names = new Map(shared.map((l) => [l.id, l]));
+    // Our links to them: they show up on their map as links coming in (only from what they
+    // may see: a shared landscape, and an object in it that is not hidden).
     const incoming: IncomingLink[] = ws.links
-      .filter((l) => l.peerId === p.id)
+      .filter((l) => l.peerId === p.id && names.has(l.landscapeId))
+      .filter(
+        (l) =>
+          !l.fromObjectId || names.get(l.landscapeId)!.objects.some((o) => o.id === l.fromObjectId),
+      )
       .map((l) => {
         const from = names.get(l.landscapeId);
         return {
@@ -325,7 +336,7 @@ export function registerFederation(
           technology: l.technology,
         };
       });
-    return { name: options.instanceName, landscapes: ws.landscapes, incoming };
+    return { name: options.instanceName, landscapes: shared, incoming };
   });
 
   app.post('/api/federation/peer/bye', async (req, reply) => {

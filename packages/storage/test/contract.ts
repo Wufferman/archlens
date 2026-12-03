@@ -162,6 +162,26 @@ export function repositoryContract(target: ContractTarget): void {
       expect(await repo.peers.get(peer.id)).toBeUndefined();
     });
 
+    it('stores instance settings with long keys and JSON values', async () => {
+      const now = new Date().toISOString();
+      const key = `user:${'a'.repeat(300)}@example.com`;
+      const setting = { id: key, value: { role: 'architect', name: 'Ä "quoted"' }, updatedAt: now };
+      const sharing = {
+        id: 'sharing:x',
+        value: { peers: ['p1'], hiddenObjectIds: ['o1', 'o2'] },
+        updatedAt: now,
+      };
+      await repo.settings.insert([setting, sharing]);
+      expect(await repo.settings.get(key)).toEqual(setting);
+      expect((await repo.settings.list()).map((r) => r.id)).toEqual(
+        expect.arrayContaining([key, 'sharing:x']),
+      );
+      expect(await repo.settings.update({ ...setting, value: { role: 'viewer' } })).toBe(true);
+      expect((await repo.settings.get(key))!.value).toEqual({ role: 'viewer' });
+      await repo.settings.delete([key, 'sharing:x']);
+      expect(await repo.settings.get(key)).toBeUndefined();
+    });
+
     it('lists landscapes', async () => {
       const s = sampleLandscape('Listed');
       await insertSnapshot(repo, s);

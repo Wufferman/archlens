@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Services } from '@archlens/core';
 import { createArchlensMcpServer, type McpBackend } from '@archlens/mcp';
+import { can } from '@archlens/model';
 
 function tokenMatches(header: string | undefined, token: string): boolean {
   const given = Buffer.from(header?.replace(/^Bearer\s+/i, '') ?? '');
@@ -44,7 +45,12 @@ export function registerMcpRoute(
       ...services,
       map: options.map ?? (async () => ({ local: await services.workspace() })),
     };
-    const server = createArchlensMcpServer(backend, { name: options.name });
+    // Only the tools the caller's role allows (the API token has MCP_TOKEN_ROLE).
+    const role = req.role ?? 'admin';
+    const server = createArchlensMcpServer(backend, {
+      name: options.name,
+      can: (permission) => can(role, permission),
+    });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

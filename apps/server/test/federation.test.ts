@@ -75,8 +75,31 @@ describe('connecting two archlens instances', () => {
     // Secrets never leave the server.
     expect(JSON.stringify(bSide.body)).not.toMatch(/secret/i);
 
-    // Alpha discovers Beta's landscapes and links one of its own to it.
+    // Nothing is shared until Beta's admin chooses.
+    const empty = await a.call('GET', `/api/federation/peers/${aPeerId}/catalog`);
+    expect(empty.body.landscapes).toEqual([]);
+    const betaId = (await b.call('GET', '/api/landscapes')).body[0].id;
+    const obj = async (type: string, name: string, parentId?: string) => {
+      const r = await b.call('POST', `/api/landscapes/${betaId}/objects`, { type, name, parentId });
+      if (r.status !== 201) throw new Error(JSON.stringify(r.body));
+      return r.body.data.object.id as string;
+    };
+    await obj('system', 'Visible');
+    const secret = await obj('system', 'Secret system');
+    await obj('app', 'Secret app', secret);
+    await b.call('POST', '/api/landscapes', { name: 'Beta private' });
+    const shared = await b.call('PUT', `/api/admin/sharing/${betaId}`, {
+      peers: [bPeerId],
+      hiddenObjectIds: [secret],
+    });
+    expect(shared.status).toBe(200);
+
+    // Alpha discovers what Beta shares (not the private landscape, nor the hidden system and
+    // what is inside it), and links one of its own landscapes to it.
     const catalog = await a.call('GET', `/api/federation/peers/${aPeerId}/catalog`);
+    expect(catalog.body.landscapes[0].objects.map((o: { name: string }) => o.name).sort()).toEqual([
+      'Visible',
+    ]);
     expect(catalog.body.landscapes.map((l: { name: string }) => l.name)).toEqual([
       'Beta landscape',
     ]);
@@ -96,6 +119,14 @@ describe('connecting two archlens instances', () => {
       name: 'Beta landscape',
       instanceName: 'Beta',
       missing: false,
+    });
+    // Beta does not see the link while Alpha's landscape is not shared with Beta...
+    const hiddenMap = await b.call('GET', '/api/map');
+    expect(buildLandscapeMap(hiddenMap.body.local, hiddenMap.body.remotes).edges).toHaveLength(0);
+    // ...and does once it is.
+    await a.call('PUT', `/api/admin/sharing/${alphaLandscape.id}`, {
+      peers: 'all',
+      hiddenObjectIds: [],
     });
     const mapB = await b.call('GET', '/api/map');
     const builtB = buildLandscapeMap(mapB.body.local, mapB.body.remotes);

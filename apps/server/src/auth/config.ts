@@ -1,3 +1,4 @@
+import { ROLES, RoleSchema, type Role } from '@archlens/model';
 import { randomBytes } from 'node:crypto';
 import { ConfigError } from '@archlens/storage/node';
 
@@ -45,6 +46,12 @@ export interface AuthConfig {
   allowAnyAccount: boolean;
   /** Bearer token accepted on /api and /mcp for agents and scripts (MCP_TOKEN). */
   apiToken?: string;
+  /** People who are always admins (AUTH_ADMINS: emails, or provider:subject ids). */
+  admins: Set<string>;
+  /** Role of people with no role assigned, once an admin exists (AUTH_DEFAULT_ROLE). */
+  defaultRole: Role;
+  /** Role of the MCP_TOKEN bearer (MCP_TOKEN_ROLE). */
+  tokenRole: Role;
   /** Things worth logging at startup (never secrets). */
   warnings: string[];
 }
@@ -58,6 +65,9 @@ export const DISABLED_AUTH: AuthConfig = {
   allowedEmails: new Set(),
   allowedDomains: new Set(),
   allowAnyAccount: false,
+  admins: new Set(),
+  defaultRole: 'viewer',
+  tokenRole: 'admin',
   warnings: [],
 };
 
@@ -234,6 +244,18 @@ export function loadAuthConfig(
     );
 
   const apiToken = get('MCP_TOKEN');
+  const role = (name: string, fallback: Role): Role => {
+    const v = get(name)?.toLowerCase();
+    if (!v) return fallback;
+    const parsed = RoleSchema.safeParse(v);
+    if (!parsed.success) throw new ConfigError(`${name} must be one of: ${ROLES.join(', ')}`);
+    return parsed.data;
+  };
+  const admins = new Set(list(env.AUTH_ADMINS).map((a) => a.toLowerCase()));
+  if (!admins.size)
+    warnings.push(
+      'AUTH_ADMINS is not set: until someone is made an admin on the Users page, everyone who signs in is an admin',
+    );
   return {
     enabled: true,
     sessionSecret,
@@ -245,6 +267,9 @@ export function loadAuthConfig(
     allowedDomains,
     allowAnyAccount,
     apiToken,
+    admins,
+    defaultRole: role('AUTH_DEFAULT_ROLE', 'viewer'),
+    tokenRole: role('MCP_TOKEN_ROLE', 'architect'),
     warnings,
   };
 }

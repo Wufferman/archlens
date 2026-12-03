@@ -23,6 +23,7 @@ import {
   type ModelObject,
   buildLandscapeMap,
   landscapeMapMarkdown,
+  type Permission,
 } from '@archlens/model';
 import type { McpBackend } from './backend';
 
@@ -32,7 +33,15 @@ export interface ArchlensMcpOptions {
   /** Shown to clients as the server name (white labeling). */
   name?: string;
   version?: string;
+  /**
+   * What the caller may do (from its role). Tools it may not use are not offered at all.
+   * Omitted: everything (stdio, or a server without sign-in).
+   */
+  can?: (permission: Permission) => boolean;
 }
+
+/** Tools that change landscapes themselves rather than what is inside them. */
+const LANDSCAPE_TOOLS = new Set(['create_landscape']);
 
 type ToolResult = {
   content: { type: 'text'; text: string }[];
@@ -101,6 +110,25 @@ export function createArchlensMcpServer(
       instructions: `${product} holds the C4 architecture model (actors, systems, apps, stores, components, connections) and its delivery (repositories, pipelines, environments) and infrastructure (hosts: where each app runs). Use analyze_impact / resilience_report for what-if failure analysis. Read with describe_landscape / get_landscape_spec / search_model, change with sync_model (declarative, idempotent; dry_run first) or the single-object tools. The archlens://docs/sync-format resource documents the format.`,
     },
   );
+
+  // Offer only the tools this caller's role allows.
+  if (options.can) {
+    const can = options.can;
+    const register = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
+    (server as unknown as { registerTool: (...a: unknown[]) => unknown }).registerTool = (
+      ...args: unknown[]
+    ) => {
+      const name = args[0] as string;
+      const readOnly = (args[1] as { annotations?: { readOnlyHint?: boolean } }).annotations
+        ?.readOnlyHint;
+      const needed: Permission = readOnly
+        ? 'read'
+        : LANDSCAPE_TOOLS.has(name)
+          ? 'manageLandscapes'
+          : 'edit';
+      return can(needed) ? register(...args) : undefined;
+    };
+  }
 
   async function landscape(ref?: string): Promise<Landscape> {
     const all = await backend.landscapes.list();

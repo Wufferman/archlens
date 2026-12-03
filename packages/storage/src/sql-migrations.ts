@@ -25,6 +25,8 @@ export interface SqlMigration {
 /** Portable column types: identical schema on SQLite, PostgreSQL, MySQL and MariaDB. */
 export function columnType(kind: ColumnKind): string {
   switch (kind) {
+    case 'longId':
+      return 'varchar(400)';
     case 'id':
     case 'ref':
     case 'nullableRef':
@@ -229,6 +231,16 @@ const V5_INDEXES: Record<string, string[]> = {
   instance_peers: [],
 };
 
+/** Schema version 6 additions (frozen): instance settings (roles, sharing). */
+const V6_TABLES: Record<string, [string, ColumnKind][]> = {
+  instance_settings: [
+    ['id', 'longId'],
+    ['setting_value', 'json'],
+    ['updated_at', 'time'],
+  ],
+};
+const V6_INDEXES: Record<string, string[]> = { instance_settings: [] };
+
 async function createTables(
   db: Kysely<any>,
   driver: SqlDriver,
@@ -240,7 +252,7 @@ async function createTables(
     for (const [column, kind] of columns) {
       t = t.addColumn(column, sql.raw(columnType(kind)) as any, (c) => {
         let b = c;
-        if (kind === 'id') b = b.primaryKey();
+        if (kind === 'id' || kind === 'longId') b = b.primaryKey();
         if (kind !== 'nullableRef') b = b.notNull();
         return b;
       });
@@ -302,6 +314,13 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
     name: '0005_landscape_links',
     async up(db, driver) {
       await createTables(db, driver, V5_TABLES, V5_INDEXES);
+    },
+  },
+  {
+    // archlens 0.6: roles and sharing settings. New table only.
+    name: '0006_instance_settings',
+    async up(db, driver) {
+      await createTables(db, driver, V6_TABLES, V6_INDEXES);
     },
   },
   // Append new migrations here.

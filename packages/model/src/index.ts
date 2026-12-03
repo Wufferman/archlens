@@ -12,3 +12,4 @@ export * from './sync';
 export * from './ai';
 export * from './impact';
 export * from './map';
+export * from './access';

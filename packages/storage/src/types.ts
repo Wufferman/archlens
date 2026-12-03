@@ -7,6 +7,7 @@ import type {
   Environment,
   Flow,
   Host,
+  InstanceSetting,
   LandscapeLink,
   Peer,
   Pipeline,
@@ -40,10 +41,12 @@ export interface EntityMap {
   landscapeLinks: LandscapeLink;
   /** Connected archlens instances (server only, not part of any landscape). */
   peers: Peer;
+  /** Instance-wide settings: roles, sharing (server only, not part of any landscape). */
+  settings: InstanceSetting;
 }
 export type EntityName = keyof EntityMap;
 /** Entities that do not belong to a landscape. */
-export type GlobalEntityName = 'landscapes' | 'peers';
+export type GlobalEntityName = 'landscapes' | 'peers' | 'settings';
 export type ScopedEntityName = Exclude<EntityName, GlobalEntityName>;
 
 export const ENTITY_NAMES: EntityName[] = [
@@ -60,9 +63,10 @@ export const ENTITY_NAMES: EntityName[] = [
   'hosts',
   'landscapeLinks',
   'peers',
+  'settings',
 ];
 export const SCOPED_ENTITY_NAMES: ScopedEntityName[] = ENTITY_NAMES.filter(
-  (n): n is ScopedEntityName => n !== 'landscapes' && n !== 'peers',
+  (n): n is ScopedEntityName => n !== 'landscapes' && n !== 'peers' && n !== 'settings',
 );
 
 /** CRUD over one entity type. Rows are always complete entities (no partial updates). */
@@ -102,6 +106,7 @@ export interface RepositoryTx {
   hosts: ScopedStore<Host>;
   landscapeLinks: ScopedStore<LandscapeLink>;
   peers: GlobalStore<Peer>;
+  settings: GlobalStore<InstanceSetting>;
 }
 
 /** Where the database schema stands relative to this version of archlens. */

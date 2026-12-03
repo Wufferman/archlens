@@ -7,6 +7,7 @@ import { DISABLED_AUTH, type AuthConfig } from './auth/config';
 import { registerAuth } from './auth/routes';
 import { LiveHub } from './live';
 import { registerFederation } from './federation';
+import { registerAccess } from './access';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -56,6 +57,8 @@ export function buildApp(
     log: (m) => app.log.info(m),
     onChange: (e) => live.publish(e),
   });
+  // Roles: who may do what (after sign-in has identified the caller), and sharing settings.
+  const access = registerAccess(app, repo, svc, auth);
 
   app.setErrorHandler((err, req, reply) => {
     if (isModelError(err)) {
@@ -227,6 +230,7 @@ export function buildApp(
     instanceName: options.federation?.instanceName ?? options.mcp?.name ?? 'archlens',
     publicUrl: options.federation?.publicUrl ?? auth.publicUrl,
     fetch: options.federation?.fetch,
+    sharingRules: () => access.sharingRules(),
   });
   app.get('/api/map', async () => ({
     local: await svc.workspace(),
