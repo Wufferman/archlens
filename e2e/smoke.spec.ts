@@ -571,43 +571,41 @@ test('landscape map: linked landscapes, a new link from a system, edit and delet
   await expect(details).not.toContainText('Email Service');
 });
 
-test('connections: keys exchanged in the UI open a connection that either side can close', async ({
+test('connections: one invitation connects two instances, which either side can close', async ({
   page,
+  request,
 }) => {
   test.skip(test.info().project.name === 'demo', 'needs a server');
-  // One server connected to itself is enough to drive the whole UI: side A creates a key,
-  // side B is created with A's key, then A adds B's key and both report connected.
+  // A second archlens server ("Beta", see playwright.config.ts) uses the invitation made here.
+  const BETA = 'http://localhost:3103/api';
   await page.goto('./connections');
   await expect(page.getByText('No connections yet')).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: '+ New connection' }).click();
-  await page.getByRole('dialog').getByRole('textbox').last().fill('Side A');
+  await page.getByLabel('Who is it for').fill('Beta team');
   await page
     .getByRole('dialog')
-    .getByRole('button', { name: 'Create my key', exact: true })
+    .getByRole('button', { name: 'Create invitation', exact: true })
     .click();
-  const keyA = await page.getByTestId('our-key').inputValue();
-  expect(keyA).toMatch(/^archlens-key-1\./);
+  const invite = await page.getByTestId('our-invite').inputValue();
+  expect(invite).toMatch(/^archlens-invite-2\./);
   await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.getByTestId('peer')).toHaveCount(1);
   await expect(page.getByTestId('peer-status')).toHaveText('Waiting');
+  await expect(page.getByTestId('peer')).toContainText('Invitation valid until');
 
-  await page.getByRole('button', { name: '+ New connection' }).click();
-  await page.getByLabel('Their key', { exact: true }).fill(keyA);
-  await page.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click();
-  const keyB = await page.getByTestId('our-key').inputValue();
-  await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.getByTestId('peer')).toHaveCount(2);
-
-  await page
-    .getByTestId('peer')
-    .filter({ hasText: 'Side A' })
-    .getByRole('button', { name: 'Add their key' })
-    .click();
-  await page.getByLabel('Their key', { exact: true }).fill(keyB);
-  await page.getByRole('dialog').getByRole('button', { name: 'Add key', exact: true }).click();
-  await expect(page.getByTestId('peer-status').first()).toHaveText('Connected');
+  // Beta's admin pastes it; the servers do the signed handshake on their own.
+  const accepted = await request.post(`${BETA}/federation/accept`, { data: { invite } });
+  expect(accepted.status()).toBe(201);
+  const betaPeer = await accepted.json();
+  await page.reload();
+  await expect(page.getByTestId('peer-status')).toHaveText('Connected');
+  await expect(page.getByTestId('peer')).toContainText('Beta');
+  // The fingerprints match on both sides.
+  const beta = await (await request.get(`${BETA}/federation`)).json();
+  await expect(page.getByTestId('peer-fingerprint')).toHaveText(beta.fingerprint);
+  expect(betaPeer.fingerprint).toBe(await page.getByTestId('our-fingerprint').textContent());
   await page.getByTestId('peer').first().getByRole('button', { name: 'Check now' }).click();
-  await expect(page.getByTestId('peer-status')).toHaveText(['Connected', 'Connected']);
+  await expect(page.getByTestId('peer-status')).toHaveText('Connected');
+
   // Nothing is shared until an admin chooses: share Back office, but keep one system hidden.
   await page.getByTestId('peer').first().getByRole('button', { name: 'Browse landscapes' }).click();
   await expect(page.getByText('They have no landscapes yet.')).toBeVisible();
@@ -626,9 +624,18 @@ test('connections: keys exchanged in the UI open a connection that either side c
   await expect(row.getByTestId('sharing-summary')).toHaveText(
     'Shared with all connected instances · 1 hidden',
   );
+  // Beta sees Back office, without the hidden system.
+  const seen = await (await request.get(`${BETA}/federation/peers/${betaPeer.id}/catalog`)).json();
+  expect(seen.landscapes.map((l: { name: string }) => l.name)).toEqual(['Back office']);
+  expect(JSON.stringify(seen)).not.toContain(hiddenName);
+  // And when Beta shares its landscapes, they show up here.
+  const betaLandscapes = await (await request.get(`${BETA}/landscapes`)).json();
+  for (const l of betaLandscapes)
+    await request.put(`${BETA}/admin/sharing/${l.id}`, {
+      data: { peers: 'all', hiddenObjectIds: [] },
+    });
   await page.getByTestId('peer').first().getByRole('button', { name: 'Browse landscapes' }).click();
-  await expect(page.getByTestId('remote-landscapes')).toContainText('Back office');
-  await expect(page.getByTestId('remote-landscapes')).not.toContainText(hiddenName);
+  await expect(page.getByTestId('remote-landscapes')).toContainText(betaLandscapes[0].name);
   await page.waitForTimeout(400);
   await shot(page, 'connections-browse');
   await page.keyboard.press('Escape');
@@ -644,12 +651,12 @@ test('connections: keys exchanged in the UI open a connection that either side c
   await page.goto('./connections');
   page.once('dialog', (d) => d.accept());
   await page.getByTestId('peer').first().getByRole('button', { name: 'Close connection' }).click();
-  await page.reload();
-  await expect(page.getByTestId('peer-status')).toHaveText(['Closed', 'Closed']);
-  await expect(page.getByTestId('peer').nth(1)).toContainText('Closed by');
-  for (let i = 0; i < 2; i++) {
-    page.once('dialog', (d) => d.accept());
-    await page.getByTestId('peer').first().getByRole('button', { name: 'Remove' }).click();
-  }
+  await expect(page.getByTestId('peer-status')).toHaveText('Closed');
+  const betaAfter = await (await request.get(`${BETA}/federation`)).json();
+  expect(betaAfter.peers[0]).toMatchObject({ status: 'closed' });
+  expect(betaAfter.peers[0].note).toMatch(/^Closed by /);
+  await request.delete(`${BETA}/federation/peers/${betaPeer.id}`);
+  page.once('dialog', (d) => d.accept());
+  await page.getByTestId('peer').first().getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText('No connections yet')).toBeVisible();
 });

@@ -219,3 +219,16 @@ Format: date — decision — why — alternative considered.
   landscape; now they see nothing until an admin shares it, with everyone or chosen instances,
   and may hide systems, apps and stores (with everything inside them). Safer default for an
   architecture model, which often reveals sensitive systems.
+- **2026-12-03: Instance connections use Ed25519 key pairs and a one-paste invitation.** Each
+  instance has a signing key pair (Node's built-in crypto, no new dependency). An invitation
+  carries the inviter's public key and a one-time token; the invited server completes a signed
+  handshake on its own and pins the inviter's key from the invitation, so admins paste once
+  instead of exchanging two keys. Every later call is signed over method, path (from
+  `/api/federation/peer/` on, so path prefixes on reverse proxies don't break it), time, nonce
+  and body hash; replays are refused with an in-memory nonce cache over the 5-minute window.
+  Alternatives: mutual TLS (needs certificate management on both sides and proxy configuration),
+  HTTP Message Signatures (RFC 9421, more general than needed here), keeping shared secrets
+  (a leaked database could be used to impersonate us). The peer's public key and the invitation
+  hash reuse the existing `instance_peers` columns (prefixed `ed25519:` / `invite:`), so no
+  schema migration was needed and v1 connections keep working. The private key is stored in the
+  instance settings table; a key file or KMS is noted in IDEAS.md.

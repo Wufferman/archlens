@@ -3,10 +3,12 @@ import type { FastifyInstance } from 'fastify';
 import { MemoryRepository } from '@archlens/storage/browser';
 import { buildLandscapeMap } from '@archlens/model';
 import { buildApp } from '../src/app';
-import { decodeKey } from '../src/federation';
+import { createHash } from 'node:crypto';
+import { decodeInvite, fingerprint } from '../src/federation-crypto';
 
 interface Instance {
   app: FastifyInstance;
+  repo: MemoryRepository;
   url: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   call: <T = any>(
@@ -25,6 +27,7 @@ async function start(name: string): Promise<Instance> {
   const url = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
   return {
     app,
+    repo,
     url,
     call: async (method, path, body) => {
       const r = await fetch(`${url}${path}`, {
@@ -36,6 +39,13 @@ async function start(name: string): Promise<Instance> {
       return { status: r.status, body: text ? JSON.parse(text) : undefined };
     },
   };
+}
+
+/** An instance's public key, as it shows in its invitations. */
+async function keyOf(i: Instance): Promise<string> {
+  const inv = await i.call('POST', '/api/federation/invites', { label: 'probe' });
+  await i.call('DELETE', `/api/federation/peers/${inv.body.peer.id}`);
+  return decodeInvite(inv.body.invite).publicKey;
 }
 
 let a: Instance;
@@ -50,30 +60,39 @@ afterAll(async () => {
 });
 
 describe('connecting two archlens instances', () => {
-  it('connects only when both added the other key, shares landscapes, and either side can close', async () => {
-    // Alpha creates a key and sends it to Beta's admin.
-    const fromA = await a.call('POST', '/api/federation/peers', { label: 'Beta' });
-    expect(fromA.status).toBe(201);
-    expect(fromA.body.key).toMatch(/^archlens-key-1\./);
-    expect(decodeKey(fromA.body.key).url).toBe(a.url);
-    const aPeerId = fromA.body.peer.id;
+  it('connects with one invitation, shares what admins choose, and either side can close', async () => {
+    // Alpha's admin invites Beta: the invitation carries Alpha's public key and a one-time token.
+    const inv = await a.call('POST', '/api/federation/invites', { label: 'Beta team' });
+    expect(inv.status).toBe(201);
+    expect(inv.body.invite).toMatch(/^archlens-invite-2\./);
+    const decoded = decodeInvite(inv.body.invite);
+    expect(decoded.url).toBe(a.url);
+    const aPeerId = inv.body.peer.id;
+    expect(inv.body.peer).toMatchObject({ status: 'pending', hasTheirKey: false });
+    expect(inv.body.peer.inviteExpiresAt).not.toBe('');
 
-    // Beta adds it and creates its own key: not connected yet (Alpha does not have Beta's key).
-    const fromB = await b.call('POST', '/api/federation/peers', { theirKey: fromA.body.key });
-    expect(fromB.body.peer).toMatchObject({ name: 'Alpha', status: 'pending', hasTheirKey: true });
-    const bPeerId = fromB.body.peer.id;
-    // Not connected: Beta cannot read Alpha's landscapes yet.
-    expect((await b.call('GET', `/api/federation/peers/${bPeerId}/catalog`)).status).toBe(409);
-
-    // Alpha adds Beta's key: both sides are connected.
-    const done = await a.call('POST', `/api/federation/peers/${aPeerId}/key`, {
-      theirKey: fromB.body.key,
+    // Beta's admin pastes it; Beta's server completes the signed handshake on its own.
+    const accepted = await b.call('POST', '/api/federation/accept', { invite: inv.body.invite });
+    expect(accepted.status).toBe(201);
+    expect(accepted.body).toMatchObject({ name: 'Alpha', status: 'connected' });
+    const bPeerId = accepted.body.id;
+    const aOverview = (await a.call('GET', '/api/federation')).body;
+    expect(aOverview.peers[0]).toMatchObject({
+      name: 'Beta',
+      status: 'connected',
+      inviteExpiresAt: '',
     });
-    expect(done.body).toMatchObject({ name: 'Beta', status: 'connected' });
-    const bSide = await b.call('GET', '/api/federation');
-    expect(bSide.body.peers[0]).toMatchObject({ name: 'Alpha', status: 'connected' });
-    // Secrets never leave the server.
-    expect(JSON.stringify(bSide.body)).not.toMatch(/secret/i);
+    // Both sides can compare fingerprints of the other's key.
+    const bOverview = (await b.call('GET', '/api/federation')).body;
+    expect(aOverview.peers[0].fingerprint).toBe(bOverview.fingerprint);
+    expect(bOverview.peers[0].fingerprint).toBe(aOverview.fingerprint);
+    expect(fingerprint(decoded.publicKey)).toBe(aOverview.fingerprint);
+    // No secret or private key ever reaches the browser.
+    expect(JSON.stringify(aOverview) + JSON.stringify(bOverview)).not.toMatch(/secret|private/i);
+
+    // The invitation works once.
+    const again = await b.call('POST', '/api/federation/accept', { invite: inv.body.invite });
+    expect(again.status).toBe(409);
 
     // Nothing is shared until Beta's admin chooses.
     const empty = await a.call('GET', `/api/federation/peers/${aPeerId}/catalog`);
@@ -133,11 +152,20 @@ describe('connecting two archlens instances', () => {
     expect(builtB.edges).toHaveLength(1);
     expect(builtB.edges[0]!.links[0]).toMatchObject({ description: 'Sends invoices', link: null });
 
-    // A stranger with a made-up secret is refused.
+    // A stranger with a made-up secret, or an unsigned or tampered request, is refused.
     const stranger = await fetch(`${a.url}/api/federation/peer/catalog`, {
       headers: { authorization: 'Bearer not-a-real-secret-not-a-real-secret' },
     });
     expect(stranger.status).toBe(401);
+    const forged = await fetch(`${a.url}/api/federation/peer/catalog`, {
+      headers: {
+        'x-archlens-key': bOverview.peers[0] ? await keyOf(b) : '',
+        'x-archlens-date': new Date().toISOString(),
+        'x-archlens-nonce': 'n0nce',
+        'x-archlens-signature': 'AAAA',
+      },
+    });
+    expect(forged.status).toBe(401);
 
     // Beta closes the connection: Alpha is told, and can no longer read Beta.
     const closed = await b.call('POST', `/api/federation/peers/${bPeerId}/close`);
@@ -153,9 +181,47 @@ describe('connecting two archlens instances', () => {
     expect((await a.call('DELETE', `/api/federation/peers/${aPeerId}`)).status).toBe(200);
   });
 
-  it('rejects a damaged key', async () => {
-    const r = await a.call('POST', '/api/federation/peers', { theirKey: 'archlens-key-1.garbage' });
+  it('rejects damaged, foreign and own invitations', async () => {
+    const r = await a.call('POST', '/api/federation/accept', {
+      invite: 'archlens-invite-2.garbage',
+    });
     expect(r.status).toBe(400);
     expect(r.body.message).toMatch(/damaged/);
+    const v1 = await a.call('POST', '/api/federation/accept', { invite: 'archlens-key-1.abc' });
+    expect(v1.body.message).toMatch(/not an archlens invitation/);
+    const own = await a.call('POST', '/api/federation/invites', {});
+    const self = await a.call('POST', '/api/federation/accept', { invite: own.body.invite });
+    expect(self.body.message).toMatch(/from this instance/);
+  });
+
+  it('keeps connections made with version 1 keys working', async () => {
+    // Before key pairs, each side held the other's shared secret and a hash of its own.
+    const secretA = 'a'.repeat(43);
+    const secretB = 'b'.repeat(43);
+    const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+    const now = new Date().toISOString();
+    const row = (id: string, name: string, url: string, ours: string, theirs: string) => ({
+      id,
+      name,
+      url,
+      ourSecretHash: hash(ours),
+      theirSecret: theirs,
+      status: 'connected' as const,
+      note: '',
+      lastSeenAt: '',
+      createdAt: now,
+      updatedAt: now,
+    });
+    await a.repo.peers.insert([
+      row('01900000-0000-7000-8000-00000000000a', 'Beta v1', b.url, secretA, secretB),
+    ]);
+    await b.repo.peers.insert([
+      row('01900000-0000-7000-8000-00000000000b', 'Alpha v1', a.url, secretB, secretA),
+    ]);
+    const check = await a.call(
+      'POST',
+      '/api/federation/peers/01900000-0000-7000-8000-00000000000a/check',
+    );
+    expect(check.body).toMatchObject({ status: 'connected', note: '' });
   });
 });

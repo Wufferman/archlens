@@ -19,3 +19,6 @@
 - Draw links to other landscapes on the context diagram (as external systems with a link badge).
 - Save hand-arranged positions on the landscape map.
 - Notify the other instance about link changes as they happen, instead of when the map is opened.
+- Keep the instance's private key outside the database (a key file, or a KMS), and key rotation
+  that tells connected instances the new public key, signed with the old one.
+- Optional approval step: an invitation that, when used, waits for the inviter's admin to accept.

@@ -87,3 +87,8 @@
 - **2026-12-03:** Roles (Admin, Architect, Developer, Viewer) enforced by the server, MCP and the
   UI; Users page; per-landscape sharing with connected instances and hidden objects (migration
   0006, nothing shared by default).
+- **2026-12-03:** Instance connections with Ed25519 key pairs: one invitation pasted on the
+  other side, an automatic signed handshake, every call signed (replay-protected); key
+  fingerprints in the UI; v1 connections keep working. Verified in Docker: two server + nginx
+  pairs connect with one invitation, matching fingerprints, sharing, links, close; no token or
+  private key in logs or API answers.

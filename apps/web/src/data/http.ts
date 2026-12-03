@@ -175,8 +175,8 @@ export class HttpClient implements DataClient {
 
   federation: FederationClient = {
     overview: () => this.get('/federation'),
-    create: (input) => this.post('/federation/peers', input),
-    addKey: (id, theirKey) => this.post(`/federation/peers/${id}/key`, { theirKey }),
+    invite: (label) => this.post('/federation/invites', { label }),
+    accept: (invite) => this.post('/federation/accept', { invite }),
     check: (id) => this.post(`/federation/peers/${id}/check`, {}),
     close: (id) => this.post(`/federation/peers/${id}/close`, {}),
     remove: (id) => this.del(`/federation/peers/${id}`),

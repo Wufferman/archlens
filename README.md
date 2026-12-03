@@ -41,9 +41,10 @@ code over MCP.
 - **Landscape map and links.** Link a system in one landscape to a system in another, and see
   every landscape and how they depend on each other on one map. See
   [docs/landscape-map.md](docs/landscape-map.md).
-- **Connected instances.** Connect two archlens servers by exchanging keys generated on each
-  side. They can then discover and link to each other's landscapes and systems, and either side
-  can close the connection again.
+- **Connected instances.** Connect two archlens servers with one invitation: the servers
+  exchange Ed25519 public keys and sign every call. They can then discover and link to the
+  landscapes each side shares (with chosen systems kept hidden), and either side can close the
+  connection again.
 - **Real-time collaboration.** Several people edit the same landscape at once: changes appear
   live, with who is here, what they have selected and where their pointer is.
 - **AI agents.** A declarative, idempotent `sync` format, an **MCP server** (HTTP at `/mcp` and

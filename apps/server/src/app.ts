@@ -7,7 +7,8 @@ import { DISABLED_AUTH, type AuthConfig } from './auth/config';
 import { registerAuth } from './auth/routes';
 import { LiveHub } from './live';
 import { registerFederation } from './federation';
-import { registerAccess } from './access';
+import { loadIdentity, newIdentity, type Identity, type StoredIdentity } from './federation-crypto';
+import { registerAccess, type Access } from './access';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -231,6 +232,7 @@ export function buildApp(
     publicUrl: options.federation?.publicUrl ?? auth.publicUrl,
     fetch: options.federation?.fetch,
     sharingRules: () => access.sharingRules(),
+    identity: instanceIdentity(access),
   });
   app.get('/api/map', async () => ({
     local: await svc.workspace(),
@@ -253,4 +255,20 @@ export function buildApp(
     });
 
   return { app, services: svc, live };
+}
+
+/** This instance's Ed25519 key pair: created on first use, then kept in the settings. */
+function instanceIdentity(access: Access): () => Promise<Identity> {
+  let loading: Promise<Identity> | null = null;
+  return () =>
+    (loading ??= (async () => {
+      const stored = (await access.getSetting('instance:identity')) as StoredIdentity | undefined;
+      if (stored?.privateKey && stored.publicKey) return loadIdentity(stored);
+      const created = newIdentity();
+      await access.putSetting('instance:identity', created);
+      return loadIdentity(created);
+    })().catch((e) => {
+      loading = null;
+      throw e;
+    }));
 }

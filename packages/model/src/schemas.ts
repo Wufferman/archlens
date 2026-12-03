@@ -279,10 +279,16 @@ export const PeerSchema = z.object({
   name: ShortText,
   /** Their base URL ('' until their key is added). */
   url: z.string().max(2000).default(''),
-  /** SHA-256 (hex) of the secret in OUR key: proves a request comes from them. */
-  ourSecretHash: z.string().max(128),
-  /** The secret from THEIR key, sent when we call them ('' until added). */
-  theirSecret: z.string().max(200).default(''),
+  /**
+   * While our invitation is unused: `invite:<SHA-256 of its one-time token>:<expiry, epoch s>`.
+   * Connections made with version 1 keys: SHA-256 (hex) of the secret in our key. Otherwise ''.
+   */
+  ourSecretHash: z.string().max(255),
+  /**
+   * How we recognise them: `ed25519:<their public key>` (requests are signed), or for version 1
+   * keys the shared secret from their key. '' until known.
+   */
+  theirSecret: z.string().max(255).default(''),
   status: PeerStatusSchema.default('pending'),
   /** Why it is closed, or the last error talking to them. */
   note: Description.default(''),

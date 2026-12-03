@@ -61,7 +61,7 @@ export function permissionsOf(role: Role): Permission[] {
 
 /**
  * Instance-wide settings, one row each: `{ id, value, updatedAt }`. Not part of any landscape,
- * never exported with one. Keys: `user:<email or account id>`, `sharing:<landscapeId>`.
+ * never exported with one. Keys: `user:<email or account id>`, `sharing:<landscapeId>`, `instance:identity` (this instance's Ed25519 signing key).
  */
 export const InstanceSettingSchema = z.object({
   id: z.string().min(1).max(400),

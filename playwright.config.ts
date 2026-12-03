@@ -6,6 +6,8 @@ import { join } from 'node:path';
 
 const dbDir = mkdtempSync(join(tmpdir(), 'archlens-e2e-'));
 const SERVER_PORT = 3100;
+/** A second instance, so the connections test can connect two archlens servers. */
+const PEER_SERVER_PORT = 3103;
 const AUTH_SERVER_PORT = 3101;
 const MOCK_OIDC_PORT = 3102;
 
@@ -43,8 +45,26 @@ export default defineConfig({
   webServer: [
     {
       command: `pnpm --filter @archlens/server exec tsx src/main.ts`,
-      env: { PORT: String(SERVER_PORT), DB_SQLITE_PATH: join(dbDir, 'e2e.db'), LOG_LEVEL: 'warn' },
+      env: {
+        PORT: String(SERVER_PORT),
+        DB_SQLITE_PATH: join(dbDir, 'e2e.db'),
+        LOG_LEVEL: 'warn',
+        PUBLIC_URL: `http://localhost:${SERVER_PORT}`,
+      },
       url: `http://localhost:${SERVER_PORT}/api/health`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
+      command: `pnpm --filter @archlens/server exec tsx src/main.ts`,
+      env: {
+        PORT: String(PEER_SERVER_PORT),
+        DB_SQLITE_PATH: join(dbDir, 'e2e-peer.db'),
+        LOG_LEVEL: 'warn',
+        PUBLIC_URL: `http://localhost:${PEER_SERVER_PORT}`,
+        INSTANCE_NAME: 'Beta',
+      },
+      url: `http://localhost:${PEER_SERVER_PORT}/api/health`,
       reuseExistingServer: false,
       timeout: 60_000,
     },

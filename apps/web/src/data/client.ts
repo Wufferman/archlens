@@ -55,15 +55,25 @@ export interface PeerView {
   note: string;
   lastSeenAt: string;
   hasTheirKey: boolean;
+  /** Fingerprint of their public key ('' until connected, or for old v1 connections). */
+  fingerprint: string;
+  /** Our invitation to them is unused until this time ('' otherwise). */
+  inviteExpiresAt: string;
   createdAt: string;
 }
 
 /** Connections to other archlens instances (self-hosted servers only). */
 export interface FederationClient {
-  overview(): Promise<{ instanceName: string; url: string; peers: PeerView[] }>;
-  /** Start a connection: returns our key to hand to them (shown once). */
-  create(input: { theirKey?: string; label?: string }): Promise<{ peer: PeerView; key: string }>;
-  addKey(id: string, theirKey: string): Promise<PeerView>;
+  overview(): Promise<{
+    instanceName: string;
+    url: string;
+    fingerprint: string;
+    peers: PeerView[];
+  }>;
+  /** Invite another instance: a one-time invitation to hand to them (shown once). */
+  invite(label: string): Promise<{ peer: PeerView; invite: string }>;
+  /** Use an invitation from another instance (the servers do the handshake). */
+  accept(invite: string): Promise<PeerView>;
   check(id: string): Promise<PeerView>;
   close(id: string): Promise<PeerView>;
   remove(id: string): Promise<unknown>;

@@ -30,24 +30,24 @@ async function copy(text: string) {
   }
 }
 
-/** Our new key, shown exactly once (only a hash of its secret is kept). */
-function KeyDialog({ keyText, onClose }: { keyText: string; onClose: () => void }) {
+/** Our new invitation, shown exactly once (only a hash of its token is kept). */
+function InviteShown({ invite, onClose }: { invite: string; onClose: () => void }) {
   return (
-    <Modal title="Your connection key" onClose={onClose}>
+    <Modal title="Your invitation" onClose={onClose}>
       <p className="text-sm text-slate-600 dark:text-slate-300">
-        Give this key to the people running the other archlens instance; they add it under
-        Connections there. It is shown only now. Anyone holding it can see the names of your
-        landscapes and their systems, apps and stores, so share it privately.
+        Give this to an admin of the other archlens instance; they paste it under Connections → Use
+        an invitation, and the two servers connect on their own. It works once, for 7 days, and is
+        shown only now. Share it privately.
       </p>
       <textarea
         readOnly
         className={`${inputClass} mt-3 h-28 font-mono text-xs`}
-        value={keyText}
-        data-testid="our-key"
+        value={invite}
+        data-testid="our-invite"
         onFocus={(e) => e.currentTarget.select()}
       />
       <div className="mt-3 flex justify-end gap-2">
-        <Button onClick={() => void copy(keyText)}>Copy</Button>
+        <Button onClick={() => void copy(invite)}>Copy</Button>
         <Button variant="primary" onClick={onClose}>
           Done
         </Button>
@@ -56,63 +56,91 @@ function KeyDialog({ keyText, onClose }: { keyText: string; onClose: () => void 
   );
 }
 
-function AddKeyDialog({
-  peer,
+function NewConnectionDialog({
   onClose,
-  onSubmit,
+  onInvite,
+  onAccept,
 }: {
-  peer: PeerView | null;
   onClose: () => void;
-  onSubmit: (key: string, label: string) => Promise<void>;
+  onInvite: (label: string) => Promise<void>;
+  onAccept: (invite: string) => Promise<void>;
 }) {
-  const [key, setKey] = useState('');
+  const [mode, setMode] = useState<'invite' | 'accept'>('invite');
   const [label, setLabel] = useState('');
+  const [invite, setInvite] = useState('');
   const [busy, setBusy] = useState(false);
+  const tab = (m: typeof mode, text: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={mode === m}
+      className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium ${
+        mode === m
+          ? 'bg-white shadow-sm dark:bg-slate-700'
+          : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+      }`}
+      onClick={() => setMode(m)}
+    >
+      {text}
+    </button>
+  );
   return (
-    <Modal title={peer ? `Add the key from ${peer.name}` : 'New connection'} onClose={onClose}>
+    <Modal title="New connection" onClose={onClose}>
+      <div role="tablist" className="mb-4 flex gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+        {tab('invite', 'Invite an instance')}
+        {tab('accept', 'Use an invitation')}
+      </div>
       <form
         className="space-y-3"
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
           try {
-            await onSubmit(key.trim(), label.trim());
+            if (mode === 'invite') await onInvite(label.trim());
+            else await onAccept(invite.trim());
           } finally {
             setBusy(false);
           }
         }}
       >
-        {!peer && (
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            Paste the key the other instance gave you, if you have one. Either way you get a key of
-            your own to give them: the connection opens once both sides have added the other&apos;s
-            key.
-          </p>
-        )}
-        <Field label="Their key">
-          <textarea
-            className={`${inputClass} h-24 font-mono text-xs`}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder="archlens-key-1.…"
-            aria-label="Their key"
-            required={!!peer}
-          />
-        </Field>
-        {!peer && !key.trim() && (
-          <Field label="Name (until their key is added)">
-            <input
-              className={inputClass}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g. Payments team"
-            />
-          </Field>
+        {mode === 'invite' ? (
+          <>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Creates a one-time invitation with this instance&apos;s address and public key. When
+              the other instance uses it, both servers exchange public keys and sign every request
+              from then on: no shared secret is ever sent.
+            </p>
+            <Field label="Who is it for">
+              <input
+                className={inputClass}
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="e.g. Payments team"
+              />
+            </Field>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Paste the invitation an admin of the other instance gave you. This server contacts
+              theirs, checks it really holds the key in the invitation, and connects.
+            </p>
+            <Field label="Invitation">
+              <textarea
+                className={`${inputClass} h-24 font-mono text-xs`}
+                value={invite}
+                onChange={(e) => setInvite(e.target.value)}
+                placeholder="archlens-invite-2.…"
+                aria-label="Invitation"
+                required
+              />
+            </Field>
+          </>
         )}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" type="submit" disabled={busy}>
-            {peer ? 'Add key' : key.trim() ? 'Connect' : 'Create my key'}
+            {mode === 'invite' ? 'Create invitation' : busy ? 'Connecting…' : 'Connect'}
           </Button>
         </div>
       </form>
@@ -122,9 +150,14 @@ function AddKeyDialog({
 
 function ConnectionsInner({ fed, admin }: { fed: FederationClient; admin?: AdminClient }) {
   const [version, setVersion] = useState(0);
-  const [data, setData] = useState<{ instanceName: string; url: string; peers: PeerView[] }>();
-  const [newKey, setNewKey] = useState<string | null>(null);
-  const [adding, setAdding] = useState<{ peer: PeerView | null } | null>(null);
+  const [data, setData] = useState<{
+    instanceName: string;
+    url: string;
+    fingerprint: string;
+    peers: PeerView[];
+  }>();
+  const [newInvite, setNewInvite] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [browse, setBrowse] = useState<{
     peer: PeerView;
     landscapes: { id: string; name: string; objects: { id: string; name: string }[] }[];
@@ -156,17 +189,18 @@ function ConnectionsInner({ fed, admin }: { fed: FederationClient; admin?: Admin
     <main className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto p-4 sm:p-6">
       <h1 className="text-xl font-semibold">Connections to other archlens instances</h1>
       <p className="mt-1 text-sm text-slate-500">
-        Connected instances can see each other&apos;s landscapes and the systems, apps and stores in
-        them, so you can link to them and see them on the landscape map. Either side can close a
-        connection at any time.
+        Connected instances can see the landscapes each side shares, and the systems, apps and
+        stores in them, so you can link to them and see them on the landscape map. Either side can
+        close a connection at any time.
       </p>
       {data && (
         <p className="mt-2 text-xs text-slate-400">
-          This instance: <b>{data.instanceName}</b> at <code>{data.url}</code>
+          This instance: <b>{data.instanceName}</b> at <code>{data.url}</code> · key fingerprint{' '}
+          <code data-testid="our-fingerprint">{data.fingerprint}</code>
         </p>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => setAdding({ peer: null })}>
+        <Button variant="primary" onClick={() => setAdding(true)}>
           + New connection
         </Button>
         <Button onClick={() => navigate('/map')}>Landscape map</Button>
@@ -179,7 +213,7 @@ function ConnectionsInner({ fed, admin }: { fed: FederationClient; admin?: Admin
         )}
         {data?.peers.length === 0 && (
           <li className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700">
-            No connections yet. Create a key and give it to the other instance, then add theirs.
+            No connections yet. Invite another instance, or use an invitation from one.
           </li>
         )}
         {data?.peers.map((p) => (
@@ -199,6 +233,16 @@ function ConnectionsInner({ fed, admin }: { fed: FederationClient; admin?: Admin
               {p.url && <span className="truncate text-xs text-slate-400">{p.url}</span>}
             </div>
             {p.note && <p className="mt-1 text-sm text-slate-500">{p.note}</p>}
+            {p.inviteExpiresAt && (
+              <p className="mt-1 text-xs text-slate-400">
+                Invitation valid until {new Date(p.inviteExpiresAt).toLocaleString()}
+              </p>
+            )}
+            {p.fingerprint && (
+              <p className="mt-1 text-xs text-slate-400">
+                Their key fingerprint <code data-testid="peer-fingerprint">{p.fingerprint}</code>
+              </p>
+            )}
             {p.lastSeenAt && (
               <p className="mt-1 text-xs text-slate-400">
                 Last reached {new Date(p.lastSeenAt).toLocaleString()}
@@ -215,11 +259,6 @@ function ConnectionsInner({ fed, admin }: { fed: FederationClient; admin?: Admin
                   }
                 >
                   Browse landscapes
-                </Button>
-              )}
-              {p.status === 'pending' && !p.hasTheirKey && (
-                <Button variant="primary" onClick={() => setAdding({ peer: p })}>
-                  Add their key
                 </Button>
               )}
               {p.status !== 'closed' && p.hasTheirKey && (
@@ -256,19 +295,23 @@ function ConnectionsInner({ fed, admin }: { fed: FederationClient; admin?: Admin
         ))}
       </ul>
       {adding && (
-        <AddKeyDialog
-          peer={adding.peer}
-          onClose={() => setAdding(null)}
-          onSubmit={async (key, label) => {
+        <NewConnectionDialog
+          onClose={() => setAdding(false)}
+          onInvite={async (label) => {
             try {
-              if (adding.peer) {
-                const p = await fed.addKey(adding.peer.id, key);
-                toast(p.status === 'connected' ? `Connected to ${p.name}` : p.note || 'Key added');
-              } else {
-                const r = await fed.create(key ? { theirKey: key } : { label });
-                setNewKey(r.key);
-              }
-              setAdding(null);
+              const r = await fed.invite(label);
+              setAdding(false);
+              setNewInvite(r.invite);
+              await load();
+            } catch (e) {
+              toast(errorMessage(e), 'error');
+            }
+          }}
+          onAccept={async (invite) => {
+            try {
+              const p = await fed.accept(invite);
+              toast(`Connected to ${p.name}`);
+              setAdding(false);
               await load();
             } catch (e) {
               toast(errorMessage(e), 'error');
@@ -277,7 +320,7 @@ function ConnectionsInner({ fed, admin }: { fed: FederationClient; admin?: Admin
         />
       )}
       {admin && <SharingSection admin={admin} version={version} />}
-      {newKey && <KeyDialog keyText={newKey} onClose={() => setNewKey(null)} />}
+      {newInvite && <InviteShown invite={newInvite} onClose={() => setNewInvite(null)} />}
       {browse && (
         <Modal title={`Landscapes on ${browse.peer.name}`} onClose={() => setBrowse(null)} wide>
           {browse.landscapes.length === 0 && (

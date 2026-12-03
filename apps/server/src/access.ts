@@ -78,6 +78,9 @@ export interface Access {
   roleOf(user: SessionUser | undefined): { role: Role; source: RoleSource };
   /** Sharing rules for every landscape (absent = not shared). */
   sharingRules(): Promise<Map<string, SharingRule>>;
+  /** Read and write other instance settings (e.g. this instance's signing key). */
+  getSetting(id: string): Promise<unknown>;
+  putSetting(id: string, value: unknown): Promise<void>;
 }
 
 /**
@@ -296,6 +299,14 @@ export function registerAccess(
 
   return {
     roleOf,
+    async getSetting(id) {
+      await ready();
+      return cache.get(id)?.value;
+    },
+    async putSetting(id, value) {
+      await ready();
+      await put(id, value);
+    },
     async sharingRules() {
       await ready();
       const out = new Map<string, SharingRule>();
