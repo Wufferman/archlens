@@ -38,8 +38,11 @@ let pending: ReturnType<typeof setTimeout> | null = null;
 function handle(e: LiveEvent) {
   switch (e.type) {
     case 'hello':
-      // A reconnect (network blip, laptop lid): fetch what we missed while away.
-      if (connectedBefore) void loadLandscape(landscapeId, { quiet: true });
+      // A reconnect (network blip, laptop lid): fetch what we missed while away. The first
+      // connection too, when the landscape was loaded before it: a change made in between (an
+      // AI agent's first step, say) was never sent to us.
+      if (connectedBefore || useStore.getState().snapshot?.landscape.id === landscapeId)
+        void loadLandscape(landscapeId, { quiet: true });
       connectedBefore = true;
       sendNow();
       return;

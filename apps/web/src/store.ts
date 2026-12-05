@@ -120,18 +120,31 @@ export const client = (): DataClient => {
   return c;
 };
 
+/** Counts change sets applied to the snapshot, so a slow background reload can tell it is stale. */
+let applied = 0;
+
 export async function loadLandscape(landscapeId: string, opts: { quiet?: boolean } = {}) {
   const current = useStore.getState().snapshot;
   const switching = current?.landscape.id !== landscapeId;
   if (!opts.quiet) useStore.setState({ loading: true, loadError: null });
   try {
-    const snapshot = await client().landscapes.snapshot(landscapeId);
+    let snapshot;
+    // A background reload must not undo a change applied while it was on its way (our own edit,
+    // or a live one): read again until nothing changed in between.
+    for (let attempt = 0; ; attempt++) {
+      const before = applied;
+      snapshot = await client().landscapes.snapshot(landscapeId);
+      if (!opts.quiet || applied === before || attempt >= 3) break;
+    }
     useStore.setState({
       snapshot,
       loading: false,
       ...(switching ? { undoStack: [], redoStack: [], selection: null, flowPlay: null } : {}),
     });
   } catch (e) {
+    // A background refresh that fails keeps what is on screen (a signed-out session is
+    // handled by the client, which shows the sign-in page).
+    if (opts.quiet) return;
     useStore.setState({ loading: false, loadError: errorMessage(e) });
   }
 }
@@ -139,6 +152,7 @@ export async function loadLandscape(landscapeId: string, opts: { quiet?: boolean
 export function applyChangeSet(changes: ChangeSet) {
   const s = useStore.getState().snapshot;
   if (!s) return;
+  applied++;
   useStore.setState({ snapshot: applyChanges(s, changes) });
 }
 

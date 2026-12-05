@@ -78,6 +78,7 @@ test('an expired session sends you back to sign-in', async ({ page, context }) =
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in with email' }).click();
   await expect(page.getByTestId('node-Webshop')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('presence')).toBeAttached(); // live stream connected
   await context.clearCookies();
   await page.getByRole('button', { name: /^Add System/ }).click(); // writes to the API
   await expect(page.getByText('Your session has ended. Please sign in again.')).toBeVisible();
