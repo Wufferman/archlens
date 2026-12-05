@@ -37,3 +37,25 @@ esc() { printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/
 } > "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 echo "archlens: wrote branding.json for \"${BRAND_NAME:-archlens}\""
+
+# The installable-app manifest carries the name, colour and (custom) logo too.
+MANIFEST=/usr/share/nginx/html/manifest.webmanifest
+if [ -f "$MANIFEST" ]; then
+  # Escape for a sed replacement (| is the delimiter) after JSON escaping.
+  sedesc() { esc "$1" | sed -e 's/[|&\\]/\\&/g'; }
+  cp "$MANIFEST" "$MANIFEST.tmp"
+  if [ -n "${BRAND_NAME:-}" ]; then
+    short=$BRAND_NAME
+    [ "${#short}" -le 12 ] || short=$(printf '%s' "${BRAND_NAME%% *}" | cut -c1-12)
+    sed -i -e "s|^  \"name\": \".*\",|  \"name\": \"$(sedesc "$BRAND_NAME")\",|" \
+      -e "s|^  \"short_name\": \".*\",|  \"short_name\": \"$(sedesc "$short")\",|" "$MANIFEST.tmp"
+  fi
+  if [ -n "${BRAND_PRIMARY_COLOR:-}" ]; then
+    sed -i "s|^  \"theme_color\": \".*\",|  \"theme_color\": \"$(sedesc "$BRAND_PRIMARY_COLOR")\",|" "$MANIFEST.tmp"
+  fi
+  icon=${BRAND_FAVICON_URL:-${BRAND_LOGO_URL:-}}
+  if [ -n "$icon" ]; then
+    sed -i "s|^  \"icons\": \[|  \"icons\": [ { \"src\": \"$(sedesc "$icon")\", \"sizes\": \"any\", \"purpose\": \"any\" },|" "$MANIFEST.tmp"
+  fi
+  mv "$MANIFEST.tmp" "$MANIFEST"
+fi

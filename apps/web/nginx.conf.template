@@ -52,6 +52,19 @@ server {
     try_files $uri =404;
   }
 
+  # Installable app: the manifest needs its own MIME type; the service worker and manifest must
+  # be revalidated so a new build (or new branding) is picked up.
+  location = /manifest.webmanifest {
+    default_type application/manifest+json;
+    add_header Cache-Control "no-cache";
+    try_files $uri =404;
+  }
+
+  location = /sw.js {
+    add_header Cache-Control "no-cache";
+    try_files $uri =404;
+  }
+
   # MCP endpoint for AI agents (Streamable HTTP)
   location = /mcp {
     proxy_pass ${API_UPSTREAM};

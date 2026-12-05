@@ -11,6 +11,7 @@ import { branding, loadBranding } from './lib/branding';
 import { fetchAuth, SIGNED_OUT_EVENT, takeAuthError, type AuthInfo } from './lib/auth';
 import { LoginPage } from './pages/LoginPage';
 import { watchForUpdates } from './lib/version';
+import { setUpInstall } from './lib/pwa';
 
 const DEMO_BUILD = import.meta.env.VITE_DEMO_MODE === 'true';
 const root = createRoot(document.getElementById('root')!);
@@ -129,6 +130,7 @@ function showLogin(auth: AuthInfo, error: string | null, notice?: string) {
 }
 
 async function boot() {
+  setUpInstall(); // first: the browser may offer installation early
   await loadBranding();
   watchForUpdates();
   render(<Starting />);

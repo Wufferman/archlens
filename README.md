@@ -67,6 +67,8 @@ code over MCP.
   role cannot use and the server refuses it. See [docs/authentication.md](docs/authentication.md#roles).
 - **White labeling.** Name, logo, favicon and colour scheme at runtime. See
   [docs/white-labeling.md](docs/white-labeling.md).
+- **Installable app.** Install archlens from the browser (desktop, Android, iOS "Add to Home
+  Screen") to run it in its own window with its own icon. The demo even starts offline.
 - **Demo mode.** The same app and business logic, running in the browser on IndexedDB (this is
   what GitHub Pages serves).
 

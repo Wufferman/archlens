@@ -17,6 +17,18 @@ You can rebrand archlens with your own name, logo, favicon and colour scheme wit
 and dark mode. The C4 element colours stay fixed, because they tell readers what kind of element
 they are looking at.
 
+## The installed app
+
+archlens is installable (a web app manifest, app icons and a service worker). The manifest
+follows the branding: `name` (and a `short_name`: the name, or its first word when longer than 12
+characters), `primaryColor` as the window colour, and `faviconUrl` / `logoUrl` as an extra icon.
+The web Docker image rewrites `manifest.webmanifest` from `BRAND_*` at container start; static
+builds take `VITE_BRAND_NAME` and `VITE_BRAND_PRIMARY_COLOR`. To replace the default app icons,
+overwrite the PNGs in `icons/` (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png` with the
+mark inside the middle 80%, `apple-touch-icon.png` at 180×180); in Docker, mount them over
+`/usr/share/nginx/html/icons/`. Browsers read the manifest when the app is installed, so people
+who installed it before a rebrand keep the old name until they reinstall.
+
 ## The "Buy me a coffee" link
 
 archlens shows a small "☕ Buy me a coffee" link (landscapes footer, demo banner, shortcuts

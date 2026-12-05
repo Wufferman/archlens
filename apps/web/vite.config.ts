@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 /** Identifies this build. The running app compares it with /version.json to spot updates. */
 function buildId(): string {
@@ -28,6 +29,82 @@ function versionFile(): Plugin {
         type: 'asset',
         fileName: 'version.json',
         source: JSON.stringify({ build: BUILD_ID }),
+      });
+    },
+  };
+}
+
+/**
+ * The web app manifest that makes archlens installable. URLs are relative to the manifest, so it
+ * works under any base path (/ or /archlens/). Build-time branding (VITE_BRAND_NAME and
+ * VITE_BRAND_PRIMARY_COLOR) is applied here; the web Docker image rewrites it from BRAND_* at
+ * container start.
+ */
+export function webManifest(env: Record<string, string | undefined> = process.env) {
+  const name = env.VITE_BRAND_NAME?.trim() || 'archlens';
+  const color = env.VITE_BRAND_PRIMARY_COLOR?.trim() || '#4f46e5';
+  return {
+    id: './',
+    name,
+    short_name: name.length > 12 ? name.split(/\s+/)[0]!.slice(0, 12) : name,
+    description: 'Model your software architecture with the C4 model.',
+    start_url: './',
+    scope: './',
+    display: 'standalone',
+    display_override: ['window-controls-overlay', 'standalone'],
+    orientation: 'any',
+    background_color: '#f8fafc',
+    theme_color: color,
+    categories: ['developer', 'productivity'],
+    icons: [
+      { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+      {
+        src: 'icons/icon-maskable-512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
+      },
+    ],
+  };
+}
+
+/** Serves manifest.webmanifest in dev and writes it into the build. */
+function manifestFile(): Plugin {
+  const body = () => JSON.stringify(webManifest(), null, 2);
+  return {
+    name: 'archlens-web-manifest',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url?.split('?')[0]!.endsWith('/manifest.webmanifest')) return next();
+        res.setHeader('Content-Type', 'application/manifest+json');
+        res.end(body());
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'manifest.webmanifest', source: body() });
+    },
+  };
+}
+
+/**
+ * The service worker: sw-template.js with this build's id and the list of files to keep for
+ * offline use (the hashed bundle). Only production builds register it.
+ */
+function serviceWorker(): Plugin {
+  return {
+    name: 'archlens-service-worker',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const files = Object.keys(bundle).filter((f) => /^assets\/.+\.(js|css)$/.test(f));
+      const template = readFileSync(new URL('./sw-template.js', import.meta.url), 'utf8');
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sw.js',
+        source: template
+          .replace('__BUILD_ID__', JSON.stringify(BUILD_ID))
+          .replace('__PRECACHE__', JSON.stringify(files)),
       });
     },
   };
@@ -66,7 +143,14 @@ function noNodeDrivers(): Plugin {
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
-  plugins: [noNodeDrivers(), react(), tailwindcss(), versionFile()],
+  plugins: [
+    noNodeDrivers(),
+    react(),
+    tailwindcss(),
+    versionFile(),
+    manifestFile(),
+    serviceWorker(),
+  ],
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   server: { port: 5173, proxy: { '/api': apiTarget, '/mcp': apiTarget } },
   preview: { port: 4173, proxy: { '/api': apiTarget, '/mcp': apiTarget } },

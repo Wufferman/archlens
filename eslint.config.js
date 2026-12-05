@@ -29,6 +29,12 @@ export default tseslint.config(
     },
   },
   {
+    files: ['apps/web/sw-template.js'],
+    languageOptions: {
+      globals: { ...globals.serviceworker, __BUILD_ID__: 'readonly', __PRECACHE__: 'readonly' },
+    },
+  },
+  {
     files: ['apps/web/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: {

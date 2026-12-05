@@ -96,3 +96,10 @@
   with diffs, revert and restore to any point, on all databases and in the demo (migration 0007).
   AI agents over MCP: their edits are played back live step by step to everyone watching (badge,
   highlights, zoom to fit) and one request becomes one commit (`finish_change`).
+- **2026-12-05:** Installable app: web app manifest (works under `/` and `/archlens/`, follows
+  the branding, rewritten from `BRAND_*` in Docker), app and maskable icons, an "Install app"
+  button, and a service worker (pages network-first, hashed bundle cached, `/api` untouched) so
+  the demo starts offline.
+- **2026-12-05:** Fix: a change made between opening a landscape and its live stream connecting
+  (e.g. an AI agent's first step) was never shown; the first connection now resyncs, and a
+  background reload can no longer undo an edit applied while it was on its way.

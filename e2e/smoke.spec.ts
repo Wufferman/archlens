@@ -319,6 +319,7 @@ test('an AI agent editing over MCP shows up live, step by step, as one commit', 
 }) => {
   test.skip(test.info().project.name === 'demo', 'needs the MCP endpoint');
   await openHome(page);
+  await expect(page.getByTestId('presence')).toBeAttached(); // the live stream is connected
   const call = (id: number, name: string, args: object) =>
     request.post('mcp', {
       headers: { accept: 'application/json, text/event-stream' },
@@ -651,6 +652,59 @@ test('landscape map: linked landscapes, a new link from a system, edit and delet
   await item.getByRole('button', { name: 'Delete' }).click();
   await expect(map.getByText('2 links')).toBeVisible();
   await expect(details).not.toContainText('Email Service');
+});
+
+test('installable: manifest, icons and a service worker; the demo starts offline', async ({
+  browser,
+}) => {
+  const baseURL = test.info().project.use.baseURL!;
+  const { viewport } = test.info().project.use;
+  const context = await browser.newContext({ baseURL, viewport, serviceWorkers: 'allow' });
+  const page = await context.newPage();
+  await openHome(page);
+
+  const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+  const res = await page.request.get(new URL(href!, page.url()).href);
+  expect(res.ok()).toBe(true);
+  const manifest = await res.json();
+  expect(manifest).toMatchObject({ name: 'archlens', display: 'standalone', start_url: './' });
+  expect(manifest.icons.some((i: { purpose: string }) => i.purpose === 'maskable')).toBe(true);
+  for (const icon of manifest.icons) {
+    const r = await page.request.get(new URL(icon.src, res.url()).href);
+    expect(r.ok(), icon.src).toBe(true);
+  }
+
+  // The service worker takes control of the page.
+  await expect
+    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+
+  // Our own "Install app" button appears when the browser offers installation.
+  await page.getByRole('link', { name: 'archlens home' }).click();
+  await expect(page.getByLabel('New landscape name')).toBeVisible();
+  await expect(page.getByTestId('install-app')).toHaveCount(0);
+  await page.evaluate(() => {
+    const e = new Event('beforeinstallprompt', { cancelable: true });
+    Object.assign(e, {
+      prompt: async () => undefined,
+      userChoice: Promise.resolve({ outcome: 'dismissed' }),
+    });
+    window.dispatchEvent(e);
+  });
+  await expect(page.getByTestId('install-app')).toBeVisible();
+  await shot(page, 'install');
+  await page.getByTestId('install-app').click();
+  await expect(page.getByTestId('install-app')).toHaveCount(0);
+
+  if (test.info().project.name === 'demo') {
+    // Everything runs in the browser, so the installed demo works without a network.
+    await context.setOffline(true);
+    await openHome(page);
+    await context.setOffline(false);
+  }
+  await context.close();
 });
 
 test('connections: one invitation connects two instances, which either side can close', async ({

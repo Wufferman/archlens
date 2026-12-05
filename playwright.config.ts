@@ -36,7 +36,13 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   timeout: 60_000,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, trace: 'off' },
+  // Service workers are off by default (they hide requests from page.route); the PWA test opts in.
+  use: {
+    ...devices['Desktop Chrome'],
+    viewport: { width: 1440, height: 900 },
+    trace: 'off',
+    serviceWorkers: 'block',
+  },
   projects: [
     { name: 'full-stack', testMatch: /smoke/, use: { baseURL: 'http://localhost:4173/' } },
     { name: 'demo', testMatch: /smoke/, use: { baseURL: 'http://localhost:4174/archlens/' } },

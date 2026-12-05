@@ -147,10 +147,17 @@ function setFavicon(href: string, type?: string) {
   link.href = href;
 }
 
+function setMeta(name: string, content: string) {
+  const meta = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
+  if (meta && typeof meta.setAttribute === 'function') meta.setAttribute('content', content);
+}
+
 export function applyBranding(b: Branding) {
   current = b;
   document.documentElement.style.setProperty('--brand', b.primaryColor);
   document.title = b.name;
+  setMeta('apple-mobile-web-app-title', b.name);
+  setMeta('theme-color', b.primaryColor);
   const icon = b.faviconUrl || b.logoUrl;
   if (icon) setFavicon(icon);
   else

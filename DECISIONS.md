@@ -249,3 +249,16 @@ Format: date — decision — why — alternative considered.
   one commit: an agent's commit stays open (`sealed: false`) and absorbs its following calls
   until `finish_change`, someone else's commit, or 10 idle minutes; the stateless MCP endpoint
   has no notion of a "prompt", so the agent is asked to mark the end itself.
+- **2026-12-05: Installable app with a small hand-written service worker, network first.**
+  Browsers only offer installation with a manifest and (Chrome) a service worker. The worker is
+  generated at build time from `apps/web/sw-template.js` with the build id and the hashed bundle
+  files; page loads always try the network first (so the new-version banner and server-side
+  branding keep working, and nobody runs a stale build while online), hashed files are cache
+  first, and `/api`, `/mcp` and `version.json` are never touched (no stale data, live updates
+  and sign-in redirects unaffected). Old caches are dropped when a new build activates.
+  Alternative: `vite-plugin-pwa`/Workbox (a large dependency tree for a 90-line worker, and
+  precache-first defaults that fight the update banner). The manifest uses relative URLs so one
+  file works under any base path; branding is applied at build time and by the Docker
+  entrypoint rather than by a manifest generated in the page (blob/data manifests can't use a
+  relative `start_url` and are ignored by some browsers). Playwright blocks service workers by
+  default (they hide requests from `page.route`); one test opts in.

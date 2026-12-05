@@ -25,3 +25,8 @@
   commits, and blame (who last changed each element) in the side panel.
 - Show an agent's step-by-step changes on the delivery and infrastructure views too (today the
   highlight is on diagrams; the data updates live everywhere).
+- **Offline editing for a self-hosted server**: queue changes in the installed app while offline
+  and replay them (with conflict handling) when the server is back; today only the demo works
+  offline.
+- **Push notifications** from the installed app (a landscape you watch changed, an AI agent
+  finished).

@@ -12,6 +12,7 @@ import {
 import { branding } from '../lib/branding';
 import { logout } from '../lib/auth';
 import { PresenceBar } from './Presence';
+import { promptInstall, useCanInstall } from '../lib/pwa';
 
 export function BrandMark({ size = 22 }: { size?: number }) {
   const b = branding();
@@ -118,6 +119,23 @@ export function ThemeToggle() {
       {theme === 'dark' ? '☀︎' : '☾'}
       {/* labelled when folded into the "⋯" menu on narrow screens */}
       <span className="ml-2 lg:hidden">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+    </button>
+  );
+}
+
+/** "Install app": shown only when the browser offers to install archlens as an app. */
+export function InstallButton() {
+  const can = useCanInstall();
+  if (!can) return null;
+  return (
+    <button
+      type="button"
+      data-testid="install-app"
+      className="rounded-lg px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+      title={`Install ${branding().name} as an app`}
+      onClick={() => void promptInstall()}
+    >
+      ⤓ Install app
     </button>
   );
 }

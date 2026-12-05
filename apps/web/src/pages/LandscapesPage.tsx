@@ -2,7 +2,7 @@ import { branding } from '../lib/branding';
 import { REPO_URL } from '../components/DemoBanner';
 import { useEffect, useState } from 'react';
 import type { Landscape } from '@archlens/model';
-import { HeaderBar, Logo, ThemeToggle, HeaderActions } from '../components/Header';
+import { HeaderBar, Logo, ThemeToggle, HeaderActions, InstallButton } from '../components/Header';
 import { Button, inputClass, Spinner } from '../components/ui';
 import { client, errorMessage, mutate, toast, useCan, useStore } from '../store';
 import { navigate } from '../lib/router';
@@ -56,6 +56,7 @@ export function LandscapesPage() {
               Import JSON
             </Button>
           )}
+          <InstallButton />
           <ThemeToggle />
         </HeaderActions>
       </HeaderBar>
