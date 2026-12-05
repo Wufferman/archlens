@@ -9,7 +9,8 @@
     "build": "node build.mjs",
     "seed": "DB_SQLITE_PATH=${DB_SQLITE_PATH:-../../.data/archlens.db} tsx src/seed-cli.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bench:mcp": "tsx bench/mcp-bench.ts"
   },
   "dependencies": {
     "@archlens/core": "workspace:*",
