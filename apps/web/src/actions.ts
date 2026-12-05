@@ -8,6 +8,7 @@ import {
   type UpdateObjectInput,
 } from '@archlens/model';
 import { client, mutate, perform, restorePayload, toast, useStore } from './store';
+import { TYPE_LABELS } from './lib/c4';
 
 const snap = () => {
   const s = useStore.getState().snapshot;
@@ -155,8 +156,47 @@ export async function createConnection(originId: string, targetId: string, descr
     };
   });
   if (snap().connections.some((c) => c.id === input.id)) {
-    useStore.setState({ selection: { kind: 'connection', id: input.id } });
+    // Selected, with its description field focused: say what the connection is for right away.
+    useStore.setState({
+      selection: { kind: 'connection', id: input.id },
+      focusConnectionId: input.id,
+    });
   }
+}
+
+/**
+ * A new object placed on a diagram and connected from `originId`, as one undoable step (undo
+ * deletes the object, which takes the connection with it).
+ */
+export async function createConnectedObject(
+  originId: string,
+  type: ObjectType,
+  diagramId: string,
+  x: number,
+  y: number,
+) {
+  const object = {
+    id: uuidv7(),
+    type,
+    name: `New ${TYPE_LABELS[type]}`,
+    placement: { id: uuidv7(), diagramId, x, y },
+  };
+  const connection = { id: uuidv7(), originId, targetId: object.id, description: '' };
+  const make = async () => {
+    const r = await mutate(() => client().objects.create(L(), object));
+    if (!ok(r)) return null;
+    const c = await mutate(() => client().connections.create(L(), connection));
+    return c ? r : null;
+  };
+  await perform(`create ${object.name}`, async () => {
+    if (!(await make())) return null;
+    return {
+      undo: () => mutate(() => client().objects.delete(object.id)),
+      redo: make,
+    };
+  });
+  if (snap().objects.some((o) => o.id === object.id))
+    useStore.setState({ selection: { kind: 'object', id: object.id }, editingObjectId: object.id });
 }
 
 export async function updateConnection(id: string, patch: UpdateConnectionInput) {

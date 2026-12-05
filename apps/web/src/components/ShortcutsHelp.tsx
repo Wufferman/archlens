@@ -35,7 +35,9 @@ export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
         ))}
       </ul>
       <p className="mt-4 text-xs text-slate-400">
-        Tip: drag from the dot on a node's edge to another node to connect them.
+        Tip: drag from a dot on the edge of a box to another box to connect them (on a touch screen,
+        tap the box first). Drop on empty space to connect to a new box, or use “Connect to” in the
+        side panel.
       </p>
       {supportEnabled() && (
         <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-400 dark:border-slate-800">

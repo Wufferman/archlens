@@ -35,6 +35,8 @@ interface State {
   toasts: Toast[];
   flowPlay: { flowId: string; step: number } | null;
   editingObjectId: string | null;
+  /** A connection just drawn: its side panel focuses the description field once. */
+  focusConnectionId: string | null;
   /** Last diagram opened, so the Diagrams tab returns to it from the delivery view. */
   lastDiagramId: string | null;
   theme: 'light' | 'dark';
@@ -68,6 +70,7 @@ export const useStore = create<State>(() => ({
   toasts: [],
   flowPlay: null,
   editingObjectId: null,
+  focusConnectionId: null,
   lastDiagramId: null,
   theme: initialTheme(),
   supportNudge: false,

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+} from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -9,7 +17,10 @@ import {
   ViewportPortal,
   applyNodeChanges,
   useReactFlow,
+  useStore as useFlowStore,
   type Connection as FlowConnection,
+  type ConnectionLineComponentProps,
+  type FinalConnectionState,
   type Node,
   type NodeChange,
   type OnSelectionChangeParams,
@@ -17,6 +28,7 @@ import {
 import {
   childDiagramOf,
   computeDiagramView,
+  creatableTypes,
   descendantsOf,
   edgeForConnection,
   type DiagramView,
@@ -24,8 +36,8 @@ import {
 } from '@archlens/model';
 import { useStore } from '../store';
 import { reportPresence } from '../lib/live';
+import { connectObjects, connectProblem, connectToNewObject } from '../lib/connect';
 import {
-  createConnection,
   createObjectOnDiagram,
   movePlacements,
   placeExistingObject,
@@ -41,6 +53,25 @@ const edgeTypes = { connection: ConnectionEdge };
 export const DRAG_OBJECT = 'application/x-archlens-object';
 export const DRAG_TYPE = 'application/x-archlens-type';
 const BOUNDARY_ID = '__boundary';
+
+/** The line while dragging a new connection: an arrow, red where it cannot end. */
+function ConnectLine({ fromX, fromY, toX, toY, connectionStatus }: ConnectionLineComponentProps) {
+  const color = connectionStatus === 'invalid' ? '#e11d48' : 'var(--brand)';
+  const angle = Math.atan2(toY - fromY, toX - fromX);
+  const head = (a: number) => `${toX - 11 * Math.cos(angle + a)},${toY - 11 * Math.sin(angle + a)}`;
+  return (
+    <g>
+      <path
+        d={`M${fromX},${fromY} L${toX},${toY}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={2}
+        strokeDasharray="6 4"
+      />
+      <polygon points={`${toX},${toY} ${head(0.45)} ${head(-0.45)}`} fill={color} />
+    </g>
+  );
+}
 const PAD = 40;
 
 export function useDiagramView(diagramId: string): DiagramView | null {
@@ -88,7 +119,19 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
   const theme = useStore((s) => s.theme);
   const highlight = useFlowHighlight(view);
   const rf = useReactFlow();
+  // The canvas zoom, for things that keep their size on screen (the connect dots).
+  const zoom = useFlowStore((s) => s.transform[2]);
   const [nodes, setNodes] = useState<Node[]>([]);
+  // A connection dropped on empty canvas: offer a new box there, already connected.
+  const [dropMenu, setDropMenu] = useState<{
+    fromId: string;
+    left: number;
+    top: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const menuOpenedAt = useRef(0);
   const pendingMoves = useRef(new Map<string, { id: string; x: number; y: number }>());
   const moveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -140,6 +183,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
               if (name && name !== object.name) void updateObject(object.id, { name });
             },
             onZoom: () => zoomInto(object.id),
+            canConnectFrom: (fromId) => !connectProblem(snapshot, fromId, object.id),
           },
         };
       });
@@ -247,9 +291,51 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
     [flushMoves],
   );
 
-  const onConnect = useCallback((c: FlowConnection) => {
-    if (c.source && c.target && c.source !== c.target) void createConnection(c.source, c.target);
-  }, []);
+  const onConnect = useCallback(
+    (c: FlowConnection) => {
+      if (c.source && c.target) void connectObjects(c.source, c.target, diagramId);
+    },
+    [diagramId],
+  );
+  const isValidConnection = useCallback(
+    (c: FlowConnection | { source: string; target: string }) =>
+      !!snapshot && !connectProblem(snapshot, c.source, c.target),
+    [snapshot],
+  );
+  const onConnectEnd = useCallback(
+    (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+      if (state.isValid || !state.fromNode || state.toNode) return;
+      const point = 'changedTouches' in event ? event.changedTouches[0] : event;
+      if (!point || !wrapper.current) return;
+      // Only a drop on empty canvas (not on a box that refused it, an edge or the controls).
+      const el = document.elementFromPoint(point.clientX, point.clientY);
+      if (
+        !el ||
+        !wrapper.current.contains(el) ||
+        el.closest(
+          '.react-flow__node, .react-flow__edge, .react-flow__panel, .react-flow__controls, .react-flow__minimap',
+        )
+      )
+        return;
+      menuOpenedAt.current = Date.now();
+      const box = wrapper.current.getBoundingClientRect();
+      const pos = rf.screenToFlowPosition({ x: point.clientX, y: point.clientY });
+      setDropMenu({
+        fromId: state.fromNode.id,
+        left: Math.min(point.clientX - box.left, box.width - 190),
+        top: Math.min(point.clientY - box.top, box.height - 220),
+        x: Math.round(pos.x - 100),
+        y: Math.round(pos.y - 60),
+      });
+    },
+    [rf],
+  );
+  useEffect(() => {
+    if (!dropMenu) return;
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setDropMenu(null);
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [dropMenu]);
 
   const onSelectionChange = useCallback(
     ({ nodes: sn, edges: se }: OnSelectionChangeParams) => {
@@ -287,6 +373,28 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
     );
   }, [selection]);
 
+  // On a phone the properties sheet covers the lower part of the screen: bring the selected box
+  // above it, so it stays visible and its connect dots can be dragged.
+  useEffect(() => {
+    if (selection?.kind !== 'object' || !wrapper.current) return;
+    if (!window.matchMedia?.('(max-width: 639px)').matches) return;
+    const n = nodes.find((x) => x.id === selection.id);
+    if (!n) return;
+    const { x, y, zoom: z } = rf.getViewport();
+    const { width: w, height: h } = wrapper.current.getBoundingClientRect();
+    const cx = n.position.x + (n.width ?? 0) / 2;
+    const cy = n.position.y + (n.height ?? 0) / 2;
+    const sx = cx * z + x;
+    const sy = cy * z + y;
+    if (sy > h * 0.12 && sy < h * 0.36 && sx > 0 && sx < w) return; // already in view
+    void rf.setViewport(
+      { x: sx > w * 0.1 && sx < w * 0.9 ? x : w / 2 - cx * z, y: h * 0.24 - cy * z, zoom: z },
+      { duration: 250 },
+    );
+    // Only when the selection changes, not on every node update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection]);
+
   const onDragOver = (e: DragEvent) => {
     if (readOnly) return;
     if (e.dataTransfer.types.includes(DRAG_OBJECT) || e.dataTransfer.types.includes(DRAG_TYPE)) {
@@ -322,6 +430,8 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
 
   return (
     <div
+      ref={wrapper}
+      style={{ '--zoom': zoom } as CSSProperties}
       className="relative h-full w-full"
       onDragOver={onDragOver}
       onDrop={onDrop}
@@ -340,6 +450,13 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         onNodesChange={onNodesChange}
         onNodeDragStop={onNodeDragStop}
         onConnect={onConnect}
+        onConnectEnd={onConnectEnd}
+        isValidConnection={isValidConnection}
+        connectionLineComponent={ConnectLine}
+        onPaneClick={() => {
+          // The click that ends the drag lands on the pane too: keep the menu it just opened.
+          if (Date.now() - menuOpenedAt.current > 400) setDropMenu(null);
+        }}
         onSelectionChange={onSelectionChange}
         onNodeDoubleClick={(_, n) => {
           if (!readOnly && n.id !== BOUNDARY_ID) useStore.setState({ editingObjectId: n.id });
@@ -374,6 +491,43 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
           nodeBorderRadius={6}
         />
       </ReactFlow>
+      {dropMenu && (
+        <div
+          className="absolute z-20 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900"
+          style={{ left: dropMenu.left, top: dropMenu.top }}
+          role="menu"
+          aria-label="Connect to a new box"
+          data-testid="connect-menu"
+        >
+          <div className="px-2 py-1 text-xs text-slate-500">Connect to a new…</div>
+          {creatableTypes(view.diagram.level).map((type) => (
+            <button
+              key={type}
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
+              onClick={() => {
+                const m = dropMenu;
+                setDropMenu(null);
+                void connectToNewObject(m.fromId, type, diagramId, m.x, m.y);
+              }}
+            >
+              <span
+                className="h-2.5 w-2.5 rounded-full"
+                style={{ background: TYPE_COLORS[type] }}
+              />
+              {TYPE_LABELS[type]}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="mt-1 w-full rounded-lg px-2 py-1 text-left text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            onClick={() => setDropMenu(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
       {empty && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="max-w-sm rounded-xl border border-dashed border-slate-300 bg-white/80 p-6 text-center shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/80">

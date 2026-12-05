@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   childDiagramOf,
+  computeDiagramView,
   diagramsContaining,
   diagramTitle,
   indexById,
@@ -21,6 +22,7 @@ import {
 import { colorFor, TYPE_LABELS, TypeIcon } from '../lib/c4';
 import { Button, Field, inputClass } from './ui';
 import { LandscapeLinks } from './LandscapeLinks';
+import { connectObjects, connectProblem } from '../lib/connect';
 
 interface Props {
   diagram: Diagram;
@@ -35,15 +37,21 @@ function CommitInput({
   multiline,
   placeholder,
   label,
+  autoFocus,
 }: {
   value: string;
   onCommit: (v: string) => void;
   multiline?: boolean;
   placeholder?: string;
   label: string;
+  autoFocus?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   const [focused, setFocused] = useState(false);
+  const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (autoFocus) ref.current?.focus();
+  }, [autoFocus]);
   // Follow changes made elsewhere (another person, undo), but never while this field is being
   // typed in: a collaborator's edit must not wipe what you are typing.
   useEffect(() => {
@@ -54,6 +62,7 @@ function CommitInput({
     if (draft !== value) onCommit(draft);
   };
   const props = {
+    ref,
     'aria-label': label,
     className: inputClass,
     value: draft,
@@ -228,6 +237,7 @@ function ObjectPanel({
         </ul>
       </Section>
       <LandscapeLinks object={object} readOnly={ro} />
+      {!ro && <ConnectTo object={object} diagram={diagram} />}
       {connections.length > 0 && (
         <Section title={`Connections (${connections.length})`}>
           <ul className="space-y-1 text-sm">
@@ -280,8 +290,46 @@ function ObjectPanel({
   );
 }
 
+/**
+ * Connect without dragging (keyboards, small screens): pick another box on this diagram. Boxes
+ * the model does not allow (this box's own parent or children) are left out.
+ */
+function ConnectTo({ object, diagram }: { object: ModelObject; diagram: Diagram }) {
+  const snapshot = useStore((s) => s.snapshot)!;
+  const view = computeDiagramView(snapshot, diagram.id);
+  const others = (view?.nodes ?? [])
+    .map((n) => n.object)
+    .filter((o) => !connectProblem(snapshot, object.id, o.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (!others.length) return null;
+  return (
+    <Field label="Connect to">
+      <select
+        className={inputClass}
+        aria-label={`Connect ${object.name} to`}
+        value=""
+        onChange={(e) => {
+          if (e.target.value) void connectObjects(object.id, e.target.value, diagram.id);
+        }}
+      >
+        <option value="">{object.name} uses…</option>
+        {others.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name} ({TYPE_LABELS[o.type]})
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
 function ConnectionPanel({ connection, diagram, readOnly }: Props & { connection: Connection }) {
   const snapshot = useStore((s) => s.snapshot)!;
+  // Just drawn: put the cursor in the description, once.
+  const focus = useStore((s) => s.focusConnectionId === connection.id);
+  useEffect(() => {
+    if (focus) useStore.setState({ focusConnectionId: null });
+  }, [focus]);
   const index = indexById(snapshot.objects);
   const origin = index.get(connection.originId);
   const target = index.get(connection.targetId);
@@ -302,9 +350,10 @@ function ConnectionPanel({ connection, diagram, readOnly }: Props & { connection
           <Field label="Description">
             <CommitInput
               label="Connection description"
+              autoFocus={focus}
               value={connection.description}
               onCommit={(description) => updateConnection(connection.id, { description })}
-              placeholder="e.g. Reads orders from"
+              placeholder="What for? e.g. Reads orders"
             />
           </Field>
           <Field label="Technology">

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
 mkdirSync('docs/screenshots', { recursive: true });
@@ -404,6 +404,133 @@ test('creates a system, zooms in, adds an app and a store and connects them', as
   await page.getByTestId('redo').click();
   await page.getByTestId('redo').click();
   await expect(page.getByTestId('edge-label-Stores invoices in')).toBeVisible();
+});
+
+/** Drag with the mouse from a box's connect dot to a point. */
+async function dragConnect(page: Page, from: string, side: string, to: { x: number; y: number }) {
+  await page.keyboard.press('Escape'); // close the side panel: it can cover boxes
+  const dot = node(page, from).getByTestId(`connect-${side}`);
+  await node(page, from).hover();
+  const b = (await dot.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await page.mouse.up();
+}
+const centre = async (page: Page, name: string) => {
+  const b = (await node(page, name).boundingBox())!;
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
+
+test('connecting: dots on the selected box, guided drops, drop on empty space, or pick one', async ({
+  page,
+}) => {
+  await openHome(page);
+  // The selected box shows its connect dots without hovering (touch screens have no hover).
+  await node(page, 'Support Agent').click();
+  await page.mouse.move(5, 300); // away from every box
+  await expect(node(page, 'Support Agent').getByTestId('connect-right')).toHaveCSS('opacity', '1');
+  await expect(node(page, 'Customer').getByTestId('connect-right')).toHaveCSS('opacity', '0');
+
+  // A new connection: its description field is ready to type in.
+  await dragConnect(page, 'Support Agent', 'right', await centre(page, 'Payment Provider'));
+  await expect(page.getByTestId('connection-panel')).toContainText(
+    'Support Agent → Payment Provider',
+  );
+  await expect(page.getByLabel('Connection description')).toBeFocused();
+  await page.keyboard.type('Issues refunds');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('edge-label-Issues refunds')).toBeVisible();
+
+  // Webshop and Payment Provider are already connected through what is inside Webshop:
+  // archlens says so instead of adding a vaguer duplicate.
+  let asked = '';
+  page.once('dialog', (d) => {
+    asked = d.message();
+    void d.dismiss();
+  });
+  await dragConnect(page, 'Webshop', 'right', await centre(page, 'Payment Provider'));
+  await expect.poll(() => asked).toContain('already connected through what is inside them');
+  await expect(page.getByTestId('edge-label-Issues refunds')).toHaveCount(1);
+
+  // Dropped on empty space: a new box of a type this diagram allows, already connected.
+  // (between Webshop and Payment Provider, below the line joining them: empty canvas)
+  const pp = await centre(page, 'Payment Provider');
+  const ws = await centre(page, 'Webshop');
+  const sa = await centre(page, 'Support Agent');
+  await dragConnect(page, 'Payment Provider', 'bottom', { x: (ws.x + pp.x) / 2, y: sa.y + 30 });
+  const menu = page.getByTestId('connect-menu');
+  await expect(menu.getByRole('menuitem')).toHaveText(['Actor', 'System']);
+  await shot(page, 'connect-menu');
+  await menu.getByRole('menuitem', { name: 'System' }).click();
+  await page.getByLabel('Object name').fill('Fraud Check');
+  await page.getByLabel('Object name').press('Enter');
+  await expect(node(page, 'Fraud Check')).toBeVisible();
+  await node(page, 'Fraud Check').click();
+  await expect(page.getByTestId('object-panel')).toContainText('← Payment Provider');
+  // One undo removes the new box together with its connection.
+  await page.keyboard.press('Escape');
+  await page.getByTestId('undo').click();
+  await page.getByTestId('undo').click(); // and the rename before it
+  await expect(node(page, 'Fraud Check')).toHaveCount(0);
+  await expect(node(page, 'New System')).toHaveCount(0);
+
+  // Without dragging: pick the other box in the side panel.
+  await node(page, 'Email Service').click();
+  await page
+    .getByLabel('Connect Email Service to')
+    .selectOption({ label: 'Support Agent (Actor)' });
+  await expect(page.getByTestId('connection-panel')).toContainText('Email Service → Support Agent');
+  await page.keyboard.type('Forwards complaints');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('edge-label-Forwards complaints')).toBeVisible();
+
+  // Undo puts the landscape back as it was for the next tests: two connections, each with its
+  // description edit.
+  await page.keyboard.press('Escape');
+  for (let i = 0; i < 4; i++) await page.getByTestId('undo').click();
+  await expect(page.getByTestId('edge-label-Forwards complaints')).toHaveCount(0);
+  await expect(page.getByTestId('edge-label-Issues refunds')).toHaveCount(0);
+});
+
+test('phone: tap a box, then drag one of its dots to connect', async ({ browser }) => {
+  const baseURL = test.info().project.use.baseURL!;
+  const context = await browser.newContext({ ...devices['Pixel 7'], baseURL });
+  const page = await context.newPage();
+  await openHome(page);
+  await node(page, 'Support Agent').tap();
+  // The sheet covers the lower part of the screen: the selected box is moved above it.
+  await page.waitForTimeout(400);
+  const sheet = (await page.getByRole('complementary', { name: 'Properties' }).boundingBox())!;
+  const dot = node(page, 'Support Agent').getByTestId('connect-right');
+  await expect(dot).toHaveCSS('opacity', '1');
+  const b = (await dot.boundingBox())!;
+  expect(b.y + b.height).toBeLessThan(sheet.y);
+  expect(b.width).toBeGreaterThanOrEqual(20); // big enough for a finger
+  await shot(page, 'phone-connect-dots');
+  const to = await centre(page, 'Email Service');
+  // A real touch drag (touchstart, moves, touchend), as a finger does it.
+  const cdp = await context.newCDPSession(page);
+  const at = (x: number, y: number) => [{ x, y, id: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: at(b.x + b.width / 2, b.y + b.height / 2),
+  });
+  for (let i = 1; i <= 10; i++) {
+    const x = b.x + b.width / 2 + ((to.x - b.x - b.width / 2) * i) / 10;
+    const y = b.y + b.height / 2 + ((to.y - b.y - b.height / 2) * i) / 10;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(x, y) });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.getByTestId('connection-panel')).toContainText('Support Agent → Email Service');
+  await shot(page, 'phone-connect');
+  page.once('dialog', (d) => d.accept());
+  await page
+    .getByTestId('connection-panel')
+    .getByRole('button', { name: /Delete from model/ })
+    .click();
+  await expect(page.getByTestId('connection-panel')).toHaveCount(0);
+  await context.close();
 });
 
 test('plays a flow step by step', async ({ page }) => {

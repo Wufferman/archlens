@@ -14,6 +14,8 @@ export type ObjectNodeData = {
   editing: boolean;
   onRename: (name: string | null) => void;
   onZoom: () => void;
+  /** Whether a connection dragged from `fromId` may end here (see lib/connect). */
+  canConnectFrom: (fromId: string) => boolean;
 };
 export type ObjectFlowNode = Node<ObjectNodeData, 'object'>;
 
@@ -23,7 +25,11 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
   const { object: o, readOnly } = data;
   const color = colorFor(o.type, o.external);
   const connection = useConnection();
-  const isTarget = connection.inProgress && connection.fromNode?.id !== o.id;
+  const fromId = connection.inProgress ? connection.fromNode?.id : undefined;
+  const dragging = !!fromId && fromId !== o.id;
+  // While someone drags a connection: light up where it may end, fade where it may not.
+  const isTarget = dragging && data.canConnectFrom(fromId!);
+  const refused = dragging && !isTarget;
   const [draft, setDraft] = useState(o.name);
   const peers = usePeersOn(o.id);
   // Just added or changed live by an AI agent: highlight it for a moment.
@@ -71,8 +77,10 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
       )}
       <div
         className={`relative flex h-full w-full flex-col overflow-hidden border bg-white shadow-sm transition-[opacity,box-shadow] duration-200 dark:bg-slate-900 ${shape} ${
-          data.dimmed ? 'opacity-30' : ''
+          data.dimmed || refused ? 'opacity-30' : ''
         } ${selected ? 'shadow-md ring-2 ring-offset-1 dark:ring-offset-slate-950' : ''} ${
+          isTarget ? 'outline-2 outline-offset-4 outline-dashed outline-brand-500' : ''
+        } ${
           data.highlighted ? 'shadow-lg ring-4' : ''
         } ${flashing ? 'shadow-lg ring-4 ring-violet-400' : ''}`}
         data-flash={flashing ? 'true' : undefined}
@@ -167,12 +175,20 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
       )}
       {!readOnly &&
         SIDES.map((side) => (
+          // Drag from a dot to connect. Shown on hover, and on the selected box so that touch
+          // screens (no hover) can connect too: tap a box, then drag one of its dots.
           <Handle
             key={side}
             id={side}
             type="source"
             position={side}
-            className="!h-3 !w-3 !border-2 !border-white !opacity-0 transition-opacity group-hover:!opacity-100"
+            title="Drag to connect"
+            data-testid={`connect-${side}`}
+            className={`!h-[calc(14px/var(--zoom,1))] !w-[calc(14px/var(--zoom,1))] !border-2 !border-white shadow transition-opacity pointer-coarse:!h-[calc(20px/var(--zoom,1))] pointer-coarse:!w-[calc(20px/var(--zoom,1))] ${
+              selected && !connection.inProgress
+                ? '!opacity-100'
+                : '!opacity-0 group-hover:!opacity-100'
+            }`}
             style={{ background: color }}
           />
         ))}

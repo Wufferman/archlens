@@ -27,6 +27,11 @@ code over MCP.
 - **One model, many views.** Objects and connections live in the model and appear on any
   diagram. Connections between nested objects are **lifted** to the level you are looking at, and
   parallel ones are aggregated ("3 connections").
+- **Drawing connections.** Drag from a box's dot to another box (on a phone: tap the box first,
+  then drag a dot). Only allowed targets light up; a drop on empty space creates a new box of a
+  type that fits the diagram, already connected. The editor asks before a duplicate, or a link
+  the diagram already shows through the parts inside, and "Connect to" in the side panel does
+  the same without dragging.
 - **Editor.** Drag-and-drop, inline rename, side panel, model tree with search, add existing
   objects, auto-layout (ELK), undo/redo, keyboard shortcuts, dark mode.
 - **Flows.** Step-by-step stories over the connections of a diagram, with a play mode.

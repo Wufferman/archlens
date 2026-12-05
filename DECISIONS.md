@@ -278,3 +278,15 @@ Format: date — decision — why — alternative considered.
   query or env var). Alternatives: a separate lean zod schema per tool (two schemas to keep in
   sync), dynamic tool loading (clients differ in support), MCP sessions to remember the landscape
   (the endpoint is deliberately stateless).
+- **2026-12-05: Drawing connections by dragging follows the model's rules.** A drag only lights
+  up boxes it may connect to (not itself, its parent or a child: the server refuses those, and
+  the right connection is between the parts). It asks before a second connection between the
+  same pair (usually a mistake, sometimes a second purpose) and before a direct link the diagram
+  already shows lifted from inner parts (it would say the same, less precisely). A drop on empty
+  space offers only the types allowed on that diagram's level and creates box and connection as
+  one undo step. Flows are untouched: they reference connections, and a new connection is just
+  a candidate step. Touch screens have no hover, so the dots show on the selected box, at a
+  constant on-screen size whatever the zoom, and a phone pans the selected box above the bottom
+  sheet. "Connect to" in the side panel is the keyboard and accessibility path. Alternatives:
+  connection mode toggled by a toolbar button (one more mode to understand), dropping anywhere
+  on the box as a target with no handles (conflicts with moving boxes).

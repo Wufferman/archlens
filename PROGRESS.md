@@ -107,3 +107,5 @@
   paths instead of ids, compact JSON, `depth`/`scope` for big landscapes (a 650-object overview:
   65,000 → 1,600 characters at depth 1), answer cap, `commit_message` on `sync_model`, and a
   default landscape per connection: a typical agent edit goes from five calls to two.
+- **2026-12-05:** Drag to connect: guided targets, drop on empty space for a new connected box,
+  duplicate and lifted-connection checks, dots on touch screens, "Connect to" picker.
