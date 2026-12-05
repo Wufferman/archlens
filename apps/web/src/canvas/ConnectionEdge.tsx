@@ -6,13 +6,14 @@ import {
   Position,
   useInternalNode,
   useStore as useFlowStore,
+  useStoreApi,
   type Edge,
   type EdgeProps,
   type InternalNode,
 } from '@xyflow/react';
 import type { ViewEdge } from '@archlens/model';
-import { setConnectionBend } from '../actions';
 import { useStore } from '../store';
+import { setConnectionBend } from '../actions';
 
 export type ConnectionEdgeData = {
   view: ViewEdge;
@@ -24,6 +25,8 @@ export type ConnectionEdgeData = {
   diagramId?: string;
   /** The line can be dragged into a new shape (direct connections, when editing is allowed). */
   editable?: boolean;
+  /** The connection is selected in the app. */
+  active?: boolean;
 };
 export type ConnectionFlowEdge = Edge<ConnectionEdgeData, 'connection'>;
 
@@ -104,13 +107,14 @@ function ConnectionEdgeInner({
   source,
   target,
   data,
-  selected,
+  selected: flowSelected,
   markerEnd,
   markerStart,
 }: EdgeProps<ConnectionFlowEdge>) {
   const s = useInternalNode(source);
   const t = useInternalNode(target);
   const zoom = useFlowStore((st) => st.transform[2]);
+  const flow = useStoreApi();
   const [dragged, setDragged] = useState<Pt | null>(null);
   const drag = useRef<{ x: number; y: number; from: Pt; moved: boolean } | null>(null);
   if (!s || !t || !data) return null;
@@ -118,6 +122,7 @@ function ConnectionEdgeInner({
   const b = box(t);
   const offset = dragged ?? data.view.bend ?? laneOffset(a, b, data.lane ?? 0);
   const { path, label, mid } = geometry(a, b, offset);
+  const selected = flowSelected || !!data.active;
   const lifted = data.view.kind === 'lifted';
   const editable = !!data.editable && !!data.diagramId;
 
@@ -147,17 +152,21 @@ function ConnectionEdgeInner({
           const d = drag.current;
           drag.current = null;
           if (!d) return;
-          if (!d.moved) {
-            // A plain click: select the connection.
+          // Select the connection the way clicking its line does, so React Flow agrees.
+          const select = () => {
+            flow.getState().resetSelectedElements();
             useStore.setState({ selection: { kind: 'connection', id } });
-            return;
-          }
+          };
+          if (!d.moved) return select();
           let x = d.from.x + (ev.clientX - d.x) / zoom;
           let y = d.from.y + (ev.clientY - d.y) / zoom;
           if (Math.hypot(x, y) < SNAP) x = y = 0;
-          useStore.setState({ selection: { kind: 'connection', id } });
+          select();
           void setConnectionBend(data.diagramId!, id, x, y).finally(() => setDragged(null));
         },
+        // The click that ends a press or drag would reach the canvas behind and clear the
+        // selection just made.
+        onClick: (ev: React.MouseEvent<HTMLElement>) => ev.stopPropagation(),
         onPointerCancel: () => {
           drag.current = null;
           setDragged(null);

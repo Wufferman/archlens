@@ -257,7 +257,6 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         source: e.originId,
         target: e.targetId,
         selectable: true,
-        selected: e.id === selectedEdgeId,
         deletable: false,
         markerEnd: e.direction === 'none' ? undefined : marker,
         markerStart: e.direction === 'bidirectional' ? marker : undefined,
@@ -269,6 +268,9 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
           lane: laneOf(e),
           diagramId,
           editable: !readOnly && e.kind === 'direct',
+          // From the app's selection (also set from the side panel), not React Flow's own: feeding
+          // it back into React Flow would re-trigger its selection events.
+          active: e.id === selectedEdgeId,
         },
       };
     });
@@ -361,8 +363,13 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
     return () => window.removeEventListener('keydown', close);
   }, [dropMenu]);
 
+  // The edge React Flow itself last reported as selected (it doesn't know about connections
+  // selected from their label or the side panel).
+  const flowEdge = useRef<string | null>(null);
   const onSelectionChange = useCallback(
     ({ nodes: sn, edges: se }: OnSelectionChangeParams) => {
+      const hadEdge = flowEdge.current;
+      flowEdge.current = se.length === 1 ? se[0]!.id : null;
       if (sn.length === 1 && se.length === 0) {
         useStore.setState({ selection: { kind: 'object', id: sn[0]!.id } });
       } else if (se.length === 1 && sn.length === 0) {
@@ -379,6 +386,8 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         // keep selections made from the tree/side panel for objects not on this diagram
         if (cur && cur.kind === 'object' && !view?.nodes.some((n) => n.object.id === cur.id))
           return;
+        // nor a line selected by its label: React Flow never had it (a canvas click clears it)
+        if (cur?.kind === 'connection' && hadEdge !== cur.id) return;
         useStore.setState({ selection: null });
       }
     },
@@ -480,6 +489,9 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         onPaneClick={() => {
           // The click that ends the drag lands on the pane too: keep the menu it just opened.
           if (Date.now() - menuOpenedAt.current > 400) setDropMenu(null);
+          else return;
+          if (useStore.getState().selection?.kind === 'connection')
+            useStore.setState({ selection: null });
         }}
         onSelectionChange={onSelectionChange}
         onNodeDoubleClick={(_, n) => {
