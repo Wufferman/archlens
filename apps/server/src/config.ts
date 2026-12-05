@@ -8,6 +8,12 @@ import {
   type ServerDriver,
 } from '@archlens/storage/node';
 import { loadAuthConfig, type AuthConfig } from './auth/config';
+import {
+  loadLogShippingConfig,
+  loadMetricsConfig,
+  type LogShippingConfig,
+  type MetricsConfig,
+} from './observability/config';
 
 const bool = z
   .enum(['true', 'false', '1', '0', 'yes', 'no'])
@@ -49,6 +55,10 @@ export interface ServerConfig {
   instanceName: string;
   /** PUBLIC_URL, whether or not sign-in is on (connected instances call us there). */
   publicUrl?: string;
+  /** Ship logs to Grafana Loki and/or an OpenTelemetry endpoint (besides stdout). */
+  logShipping: LogShippingConfig;
+  /** Prometheus metrics at /metrics, only with credentials (null: no endpoint). */
+  metrics: MetricsConfig | null;
 }
 
 /** Load and validate all configuration (env vars, optionally from .env). Throws ConfigError. */
@@ -84,5 +94,7 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     auth,
     instanceName: parsed.data.INSTANCE_NAME ?? parsed.data.BRAND_NAME ?? 'archlens',
     publicUrl: parsed.data.PUBLIC_URL,
+    logShipping: loadLogShippingConfig(cleaned, readFile),
+    metrics: loadMetricsConfig(cleaned, readFile),
   };
 }

@@ -73,6 +73,10 @@ code over MCP.
   [docs/authentication.md](docs/authentication.md).
 - **Roles.** Admin, Architect, Developer and Viewer, assigned in the app; the UI hides what a
   role cannot use and the server refuses it. See [docs/authentication.md](docs/authentication.md#roles).
+- **Monitoring.** Prometheus metrics at `/metrics` behind their own token or password, and logs
+  shipped to Grafana Loki or any OpenTelemetry endpoint, with secrets redacted. A `monitoring`
+  compose profile adds Prometheus, Loki and Grafana with a ready dashboard. See
+  [docs/monitoring.md](docs/monitoring.md).
 - **White labeling.** Name, logo, favicon and colour scheme at runtime. See
   [docs/white-labeling.md](docs/white-labeling.md).
 - **Installable app.** Install archlens from the browser (desktop, Android, iOS "Add to Home
@@ -188,16 +192,18 @@ DATABASE_URL=mongodb://archlens:secret@mongo.internal:27017/archlens?replicaSet=
 
 Other settings:
 
-| Variable                               | Default        | Purpose                                                |
-| -------------------------------------- | -------------- | ------------------------------------------------------ |
-| `DB_AUTO_MIGRATE`                      | `true`         | Apply migrations at startup (after a backup)           |
-| `DB_BACKUP_DIR`                        | next to data   | Where pre-migration backups go                         |
-| `DB_CONNECT_TIMEOUT_MS`                | `60000`        | Keep retrying the database this long at startup        |
-| `SEED_DEMO`                            | `true`         | Seed the demo landscape into an empty database         |
-| `MCP_ENABLED` / `MCP_TOKEN`            | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth |
-| `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`      | sign-in off    | Sign-in, see [Authentication](#authentication)         |
-| `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, … | archlens       | White labeling (web container), see the docs           |
-| `INSTANCE_NAME`                        | archlens       | Name shown to connected instances, see the map docs    |
+| Variable                                            | Default        | Purpose                                                                         |
+| --------------------------------------------------- | -------------- | ------------------------------------------------------------------------------- |
+| `DB_AUTO_MIGRATE`                                   | `true`         | Apply migrations at startup (after a backup)                                    |
+| `DB_BACKUP_DIR`                                     | next to data   | Where pre-migration backups go                                                  |
+| `DB_CONNECT_TIMEOUT_MS`                             | `60000`        | Keep retrying the database this long at startup                                 |
+| `SEED_DEMO`                                         | `true`         | Seed the demo landscape into an empty database                                  |
+| `MCP_ENABLED` / `MCP_TOKEN`                         | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth                          |
+| `METRICS_TOKEN` (or `METRICS_USERNAME`/`_PASSWORD`) | unset          | Prometheus `/metrics`, only with these credentials ([docs](docs/monitoring.md)) |
+| `LOKI_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`           | unset          | Ship logs to Grafana Loki / OpenTelemetry ([docs](docs/monitoring.md))          |
+| `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`                   | sign-in off    | Sign-in, see [Authentication](#authentication)                                  |
+| `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, …              | archlens       | White labeling (web container), see the docs                                    |
+| `INSTANCE_NAME`                                     | archlens       | Name shown to connected instances, see the map docs                             |
 
 ## Delivery view
 
@@ -280,6 +286,18 @@ With sign-in on, everyone has a role:
 
 Set `AUTH_ADMINS=you@example.com` and give everyone else a role on the **Users** page (account
 menu). People without one get `AUTH_DEFAULT_ROLE` (viewer).
+
+## Monitoring
+
+```bash
+METRICS_TOKEN=a-long-random-string LOKI_URL=http://loki:3100 \
+  docker compose --profile monitoring up --build -d
+```
+
+Grafana (http://localhost:3001) opens on an archlens dashboard: requests, errors, latency, people
+editing live, model changes and the logs. Or point your own Prometheus at `/metrics` (bearer token
+or basic auth) and your own Loki, Grafana Cloud or OpenTelemetry collector at the logs. See
+[docs/monitoring.md](docs/monitoring.md).
 
 ## White labeling
 

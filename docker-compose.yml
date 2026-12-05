@@ -5,6 +5,9 @@
 #   docker compose --profile mysql up --build       -> MySQL
 #   docker compose --profile mariadb up --build     -> MariaDB
 #   docker compose --profile mongodb up --build     -> MongoDB
+#   docker compose --profile monitoring up --build  -> + Prometheus, Loki and Grafana
+#                                                      (set METRICS_TOKEN and LOKI_URL first,
+#                                                      see docs/monitoring.md)
 #
 # Or run the published images instead of building (only this file is needed): set
 # ARCHLENS_SERVER_IMAGE, ARCHLENS_WEB_IMAGE and ARCHLENS_IMAGE_TAG in .env (see .env.example),
@@ -68,6 +71,23 @@ services:
       # Name shown to connected archlens instances. Their address for this one is PUBLIC_URL,
       # set in auth.env (it is also the sign-in address); see docs/landscape-map.md.
       INSTANCE_NAME: ${INSTANCE_NAME:-}
+      # Monitoring (all optional; see docs/monitoring.md). /metrics only exists with credentials.
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      METRICS_USERNAME: ${METRICS_USERNAME:-}
+      METRICS_PASSWORD: ${METRICS_PASSWORD:-}
+      # Ship logs to Grafana Loki (http://loki:3100 with the monitoring profile, or Grafana Cloud)…
+      LOKI_URL: ${LOKI_URL:-}
+      LOKI_USERNAME: ${LOKI_USERNAME:-}
+      LOKI_PASSWORD: ${LOKI_PASSWORD:-}
+      LOKI_TOKEN: ${LOKI_TOKEN:-}
+      LOKI_TENANT: ${LOKI_TENANT:-}
+      LOKI_LABELS: ${LOKI_LABELS:-}
+      # …and/or to any OpenTelemetry endpoint (OTLP over HTTP, JSON)
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
       # Candidates for DB_DRIVER=auto. LOCAL DEVELOPMENT DEFAULT CREDENTIALS ONLY.
       DB_AUTO_CANDIDATES: >-
         postgres=postgres://archlens:archlens@postgres:5432/archlens,
@@ -146,9 +166,67 @@ services:
       timeout: 10s
       retries: 30
 
+  # ---- monitoring profile: Prometheus scrapes /metrics, Loki receives the logs, Grafana shows
+  # both on a ready-made dashboard. Prometheus and Grafana listen on this machine only.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ['monitoring']
+    restart: unless-stopped
+    environment:
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    # /metrics needs the token: hand it to Prometheus as a file (never in the config).
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - >-
+        [ -n "$$METRICS_TOKEN" ] || { echo 'Set METRICS_TOKEN (16+ characters) in .env' >&2; exit 1; };
+        umask 077; printf %s "$$METRICS_TOKEN" > /tmp/metrics-token;
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml
+        --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=15d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - '127.0.0.1:${PROMETHEUS_PORT:-9090}:9090'
+    depends_on:
+      server:
+        condition: service_healthy
+
+  loki:
+    image: grafana/loki:3.5.3
+    profiles: ['monitoring']
+    restart: unless-stopped
+    command: ['-config.file=/etc/loki/local-config.yaml']
+    volumes:
+      - loki-data:/loki
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    profiles: ['monitoring']
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # LOCAL DEVELOPMENT DEFAULT: set GRAFANA_ADMIN_PASSWORD in .env before sharing this.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/archlens.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - '127.0.0.1:${GRAFANA_PORT:-3001}:3000'
+    depends_on:
+      - prometheus
+      - loki
+
 volumes:
   archlens-data:
   postgres-data:
   mysql-data:
   mariadb-data:
   mongodb-data:
+  prometheus-data:
+  loki-data:
+  grafana-data:

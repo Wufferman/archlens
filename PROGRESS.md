@@ -111,3 +111,6 @@
   duplicate and lifted-connection checks, dots on touch screens, "Connect to" picker.
 - **2026-12-05:** Lines between the same two boxes sit side by side; drag a line by its label to
   shape it (saved per diagram, migration 0008, export format v6), "Straighten line" resets it.
+- **2026-12-05:** Monitoring: Prometheus `/metrics` behind its own bearer token or basic auth,
+  logs shipped to Grafana Loki and/or OpenTelemetry with secrets redacted, `monitoring` compose
+  profile with Prometheus, Loki and a provisioned Grafana dashboard.

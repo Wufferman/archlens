@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import Fastify, {
+  type FastifyBaseLogger,
   type FastifyInstance,
   type FastifyRequest,
   type FastifyServerOptions,
@@ -18,6 +19,8 @@ import { registerMcpRoute } from './mcp';
 import { DISABLED_AUTH, type AuthConfig } from './auth/config';
 import { registerAuth } from './auth/routes';
 import { LiveHub } from './live';
+import type { MetricsConfig } from './observability/config';
+import { changeCount, registerMetrics } from './observability/metrics';
 import { registerFederation } from './federation';
 import { loadIdentity, newIdentity, type Identity, type StoredIdentity } from './federation-crypto';
 import { registerAccess, type Access } from './access';
@@ -34,6 +37,10 @@ const STATUS: Record<ModelErrorCode, number> = {
 
 export interface AppOptions {
   logger?: FastifyServerOptions['logger'];
+  /** A ready-made logger (with log shipping); takes precedence over `logger`. */
+  loggerInstance?: FastifyBaseLogger;
+  /** Prometheus metrics at /metrics for these credentials (absent: no endpoint). */
+  metrics?: MetricsConfig | null;
   bodyLimit?: number;
   version?: string;
   /** Serve the MCP endpoint at /mcp (default on). */
@@ -57,7 +64,9 @@ export function buildApp(
   options: AppOptions = {},
 ): { app: FastifyInstance; services: Services; live: LiveHub } {
   const app = Fastify({
-    logger: options.logger ?? false,
+    ...(options.loggerInstance
+      ? { loggerInstance: options.loggerInstance }
+      : { logger: options.logger ?? false }),
     bodyLimit: options.bodyLimit ?? 20 * 1024 * 1024,
     // Behind the bundled nginx (or another proxy): trust X-Forwarded-Proto/Host for redirect URIs.
     trustProxy: true,
@@ -71,9 +80,19 @@ export function buildApp(
   app.addHook('onRequest', (req, _reply, done) => {
     authors.run(authorOf(req, auth.enabled), done);
   });
+  const metrics = options.metrics
+    ? registerMetrics(app, options.metrics, {
+        repo,
+        liveClients: () => live.size,
+        version: options.version,
+      })
+    : null;
   const svc = createServices(repo, {
     log: (m) => app.log.info(m),
-    onChange: (e) => live.publish(e),
+    onChange: (e) => {
+      live.publish(e);
+      metrics?.changes(changeCount(e.changes));
+    },
     author: () => authors.getStore(),
   });
   // Roles: who may do what (after sign-in has identified the caller), and sharing settings.

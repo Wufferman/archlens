@@ -301,3 +301,19 @@ Format: date — decision — why — alternative considered.
   can't be dragged: they aren't stored anywhere and change with the model. Alternatives:
   waypoints/orthogonal routing (more to store and edit, and more to get wrong on phones),
   dragging the line itself (the line is the click target for selecting it).
+- **2026-12-05: Monitoring: Prometheus with its own credentials, logs to Loki or OTLP.**
+  `/metrics` only exists when `METRICS_TOKEN` or a metrics user is configured, and only those
+  credentials open it: not sign-in sessions, not `MCP_TOKEN` (a scraper shouldn't be able to
+  edit, and an editor shouldn't need metrics). Bearer and Basic are what Prometheus supports
+  natively; comparisons hash both sides first, so neither content nor length leaks. Request
+  metrics use the route template, never the URL (no ids or names in Prometheus, bounded series).
+  Logs keep going to stdout (Docker, Kubernetes and Promtail/Alloy setups keep working) and can
+  also be pushed to Loki's HTTP API (self-hosted or Grafana Cloud) and/or OTLP/HTTP JSON, which
+  covers Grafana Alloy, Datadog, New Relic, Honeycomb, Elastic and others through the standard
+  `OTEL_*` variables. Both are small in-process batchers (prom-client and pino were already the
+  ecosystem's defaults; pino is Fastify's logger): no OpenTelemetry SDK (a large dependency
+  tree for one signal) and no pino transport workers (they don't survive bundling). Shipping
+  never blocks a request: bounded buffer, retries, then drop with a rate-limited warning on
+  stderr. Redaction happens before any destination. The `monitoring` compose profile is a
+  starting point bound to localhost; Prometheus gets the token through a file written by its
+  entrypoint because its config can't read environment variables.

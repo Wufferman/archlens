@@ -9,6 +9,7 @@ import {
 } from '@archlens/storage/node';
 import { buildApp } from './app';
 import { loadServerConfig } from './config';
+import { createLogger } from './observability/logging';
 
 const VERSION = process.env.npm_package_version ?? '0.1.0';
 
@@ -23,7 +24,14 @@ async function main() {
     }
     throw e;
   }
-  const log = (msg: string) => console.log(`[archlens] ${msg}`);
+  // JSON lines on stdout, and to Grafana Loki / OpenTelemetry when configured.
+  const logging = createLogger(config.logLevel, config.logShipping);
+  const log = (msg: string) => logging.logger.info(msg);
+  for (const target of logging.targets) log(`Shipping logs to ${target}`);
+  if (config.metrics)
+    log(
+      `Prometheus metrics at /metrics (${config.metrics.token ? 'Bearer token' : 'Basic auth'} required)`,
+    );
   if (config.auth.enabled) {
     const how = [
       config.auth.passwordUsers.size ? `password (${config.auth.passwordUsers.size} user(s))` : '',
@@ -65,7 +73,8 @@ async function main() {
   }
 
   const { app, services } = buildApp(repo, {
-    logger: { level: config.logLevel },
+    loggerInstance: logging.logger,
+    metrics: config.metrics,
     bodyLimit: config.bodyLimit,
     version: VERSION,
     mcp: config.mcp,
@@ -78,6 +87,7 @@ async function main() {
     log(`${signal} received, shutting down`);
     await app.close();
     await repo.close();
+    await logging.close();
     process.exit(0);
   };
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
@@ -86,7 +96,7 @@ async function main() {
   await app.listen({ host: config.host, port: config.port });
 }
 
-main().catch((e) => {
+main().catch(async (e) => {
   console.error('archlens: fatal startup error:', (e as Error).message);
   process.exit(1);
 });
