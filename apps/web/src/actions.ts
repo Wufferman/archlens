@@ -257,6 +257,34 @@ export async function setConnectionHidden(
   }
 }
 
+/**
+ * Bend a connection's line on one diagram: (x, y) is where its middle goes, relative to the
+ * point halfway between the two boxes. (0, 0) straightens it (drawn automatically again).
+ */
+export async function setConnectionBend(
+  diagramId: string,
+  connectionId: string,
+  x: number,
+  y: number,
+) {
+  const current = snap().diagramConnections.find(
+    (d) => d.diagramId === diagramId && d.connectionId === connectionId,
+  );
+  const before = { bendX: current?.bendX ?? 0, bendY: current?.bendY ?? 0 };
+  const after = { bendX: Math.round(x), bendY: Math.round(y) };
+  if (before.bendX === after.bendX && before.bendY === after.bendY) return;
+  const set = (b: typeof after) =>
+    mutate(() => client().diagrams.setConnectionVisibility(diagramId, { connectionId, ...b }));
+  await perform(
+    after.bendX || after.bendY ? 'bend connection' : 'straighten connection',
+    async () => {
+      const r = await set(after);
+      if (!ok(r)) return null;
+      return { undo: () => set(before), redo: () => set(after) };
+    },
+  );
+}
+
 // --- Flows (not part of undo history; edited in their own panel) -------------------------------
 
 export async function createFlow(diagramId: string, name: string) {

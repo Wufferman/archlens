@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryRepository } from '@archlens/storage/browser';
-import { buildLandscapeMap, isModelError, localKey } from '@archlens/model';
+import { buildLandscapeMap, EXPORT_VERSION, isModelError, localKey } from '@archlens/model';
 import { applyChanges, createServices, removedRecords } from '../src';
 
 async function seeded() {
@@ -124,7 +124,7 @@ describe('links between landscapes', () => {
   it('exports links and imports them with the source remapped and the target kept', async () => {
     const { svc, shop, office } = await seeded();
     const doc = await svc.landscapes.export(shop.landscape.id);
-    expect(doc.version).toBe(5);
+    expect(doc.version).toBe(EXPORT_VERSION);
     expect(doc.links).toHaveLength(1);
     const copy = await svc.landscapes.import(doc, { name: 'Webshop copy' });
     const s = await svc.landscapes.snapshot(copy.data.id);

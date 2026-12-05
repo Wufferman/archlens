@@ -210,12 +210,12 @@ export function buildApp(
   app.delete<{ Params: Params }>('/api/placements/:id', (req) =>
     svc.placements.delete(req.params.id),
   );
-  app.put<{ Params: Params; Body: { hidden?: unknown } }>(
+  app.put<{ Params: Params; Body: Record<string, unknown> }>(
     '/api/diagrams/:id/connections/:connectionId',
     (req) =>
       svc.diagrams.setConnectionVisibility(req.params.id, {
+        ...(req.body ?? {}),
         connectionId: req.params.connectionId,
-        hidden: (req.body ?? {}).hidden,
       }),
   );
 

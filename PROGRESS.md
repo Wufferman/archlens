@@ -109,3 +109,5 @@
   default landscape per connection: a typical agent edit goes from five calls to two.
 - **2026-12-05:** Drag to connect: guided targets, drop on empty space for a new connected box,
   duplicate and lifted-connection checks, dots on touch screens, "Connect to" picker.
+- **2026-12-05:** Lines between the same two boxes sit side by side; drag a line by its label to
+  shape it (saved per diagram, migration 0008, export format v6), "Straighten line" resets it.

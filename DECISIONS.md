@@ -290,3 +290,14 @@ Format: date — decision — why — alternative considered.
   sheet. "Connect to" in the side panel is the keyboard and accessibility path. Alternatives:
   connection mode toggled by a toolbar button (one more mode to understand), dropping anywhere
   on the box as a target with no handles (conflicts with moving boxes).
+- **2026-12-05: Lines between the same boxes get lanes; users can drag a line's shape.** Two
+  connections between the same boxes (one each way, or two purposes) were drawn on the same
+  path, so one hid the other. Every line between a pair now gets its own lane automatically, so
+  nothing is hidden without anyone doing anything. On top of that a direct line can be dragged
+  by its label (or a grip in its middle when it has none): the curve passes through that point,
+  stored per diagram on the diagram's connection row (`bendX`/`bendY`, an offset from the point
+  halfway between the boxes, so the shape follows when boxes move). Layout, not model: it
+  doesn't touch the connection, flows or other diagrams. Implied (lifted) lines get lanes but
+  can't be dragged: they aren't stored anywhere and change with the model. Alternatives:
+  waypoints/orthogonal routing (more to store and edit, and more to get wrong on phones),
+  dragging the line itself (the line is the click target for selecting it).

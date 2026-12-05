@@ -58,6 +58,7 @@ suite.
 | `0005_landscape_links`          | 5             | Links between landscapes, connected instances             |
 | `0006_instance_settings`        | 5             | Instance settings: people's roles, what is shared         |
 | `0007_landscape_history`        | 5             | Git-style history of every landscape (commits)            |
+| `0008_connection_bends`         | 6             | Where a line was dragged on a diagram (0, 0 for existing) |
 
 Each one only adds tables or columns with a default (or collections, indexes and default values in
 MongoDB and the browser), so existing data is never lost. Migrations are also safe to re-run, for

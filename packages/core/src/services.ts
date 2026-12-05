@@ -1105,7 +1105,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         return next;
       }),
 
-    /** Show or hide a model connection on one diagram. */
+    /** Show, hide or bend a model connection on one diagram (fields left out are kept). */
     setConnectionVisibility: (diagramId: string, input: unknown) =>
       mutate(async (ctx) => {
         const v = validate(SetConnectionVisibilityInputSchema, input);
@@ -1116,8 +1116,9 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         const existing = s.diagramConnections.find(
           (dc) => dc.diagramId === diagramId && dc.connectionId === v.connectionId,
         );
+        const { connectionId: _, ...changes } = v;
         if (existing) {
-          const next = { ...existing, hidden: v.hidden };
+          const next = { ...existing, ...changes };
           await ctx.update('diagramConnections', next);
           return next;
         }
@@ -1126,7 +1127,9 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
           landscapeId: diagram.landscapeId,
           diagramId,
           connectionId: v.connectionId,
-          hidden: v.hidden,
+          hidden: v.hidden ?? false,
+          bendX: v.bendX ?? 0,
+          bendY: v.bendY ?? 0,
         };
         await ctx.insert('diagramConnections', [created]);
         return created;

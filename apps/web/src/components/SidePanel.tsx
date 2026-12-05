@@ -15,6 +15,7 @@ import {
   deleteConnectionFromModel,
   deleteObjectFromModel,
   removeFromDiagram,
+  setConnectionBend,
   setConnectionHidden,
   updateConnection,
   updateObject,
@@ -333,6 +334,10 @@ function ConnectionPanel({ connection, diagram, readOnly }: Props & { connection
   const index = indexById(snapshot.objects);
   const origin = index.get(connection.originId);
   const target = index.get(connection.targetId);
+  const layout = snapshot.diagramConnections.find(
+    (d) => d.diagramId === diagram.id && d.connectionId === connection.id,
+  );
+  const bent = !!(layout?.bendX || layout?.bendY);
   return (
     <div className="space-y-3" data-testid="connection-panel">
       <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
@@ -396,6 +401,15 @@ function ConnectionPanel({ connection, diagram, readOnly }: Props & { connection
           >
             ⇄ Reverse direction
           </Button>
+          {bent && (
+            <Button
+              className="w-full"
+              onClick={() => setConnectionBend(diagram.id, connection.id, 0, 0)}
+              title="Undo the line's shape on this diagram (double-click its label does the same)"
+            >
+              Straighten line
+            </Button>
+          )}
           <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
             <Button
               onClick={() => setConnectionHidden(diagram.id, connection.id, true)}

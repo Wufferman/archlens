@@ -33,6 +33,7 @@ import {
   edgeForConnection,
   type DiagramView,
   type ObjectType,
+  type ViewEdge,
 } from '@archlens/model';
 import { useStore } from '../store';
 import { reportPresence } from '../lib/live';
@@ -221,8 +222,27 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
     [boundary, nodes],
   );
 
+  const selectedEdgeId = useStore((s) =>
+    s.selection?.kind === 'connection'
+      ? s.selection.id
+      : s.selection?.kind === 'lifted'
+        ? s.selection.edgeId
+        : null,
+  );
   const edges = useMemo<ConnectionFlowEdge[]>(() => {
     if (!view) return [];
+    // Lines between the same two boxes (either direction) would be drawn on top of each other:
+    // give each its own lane, side by side.
+    const pairKey = (e: ViewEdge) =>
+      e.originId < e.targetId ? `${e.originId}|${e.targetId}` : `${e.targetId}|${e.originId}`;
+    const pairs = new Map<string, string[]>();
+    for (const e of view.edges) pairs.set(pairKey(e), [...(pairs.get(pairKey(e)) ?? []), e.id]);
+    const laneOf = (e: ViewEdge) => {
+      const ids = pairs.get(pairKey(e))!;
+      const lane = ids.indexOf(e.id) - (ids.length - 1) / 2;
+      // Lanes are measured on the pair's own axis, so lines in opposite directions don't swap.
+      return e.originId < e.targetId ? lane : -lane;
+    };
     return view.edges.map((e) => {
       const hl = highlight?.edgeId === e.id;
       const marker = {
@@ -237,6 +257,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         source: e.originId,
         target: e.targetId,
         selectable: true,
+        selected: e.id === selectedEdgeId,
         deletable: false,
         markerEnd: e.direction === 'none' ? undefined : marker,
         markerStart: e.direction === 'bidirectional' ? marker : undefined,
@@ -245,10 +266,13 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
           dimmed: !!highlight && !hl,
           highlighted: hl,
           stepNumber: highlight?.stepNumbers.get(e.id),
+          lane: laneOf(e),
+          diagramId,
+          editable: !readOnly && e.kind === 'direct',
         },
       };
     });
-  }, [view, highlight]);
+  }, [view, highlight, diagramId, readOnly, selectedEdgeId]);
 
   const flushMoves = useCallback(() => {
     const moves = [...pendingMoves.current.values()];

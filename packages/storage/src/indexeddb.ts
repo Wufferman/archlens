@@ -49,6 +49,18 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = 
   6: (database) => createStores(database, ['settings']),
   // History of each landscape (indexed by landscapeId).
   7: (database) => createStores(database, ['commits']),
+  // Connection lines can be bent per diagram: existing ones are drawn automatically.
+  8: (database, tx) => {
+    if (!database.objectStoreNames.contains('diagramConnections')) return;
+    void (async () => {
+      let cursor = await tx.objectStore('diagramConnections').openCursor();
+      while (cursor) {
+        if (cursor.value.bendX === undefined)
+          await cursor.update({ ...cursor.value, bendX: 0, bendY: 0 });
+        cursor = await cursor.continue();
+      }
+    })();
+  },
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 

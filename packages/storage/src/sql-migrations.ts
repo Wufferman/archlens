@@ -349,6 +349,22 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
       await createTables(db, driver, V7_TABLES, V7_INDEXES);
     },
   },
+  {
+    // archlens 0.8: a connection line can be bent per diagram. New columns with a default
+    // (0, 0: drawn automatically), so existing rows are unchanged. Idempotent, as 0004.
+    name: '0008_connection_bends',
+    async up(db) {
+      const tables = await db.introspection.getTables();
+      const table = tables.find((t) => t.name === 'diagram_connections');
+      for (const column of ['bend_x', 'bend_y']) {
+        if (table?.columns.some((c) => c.name === column)) continue;
+        await db.schema
+          .alterTable('diagram_connections')
+          .addColumn(column, sql.raw(columnType('number')) as any, (c) => c.notNull().defaultTo(0))
+          .execute();
+      }
+    },
+  },
   // Append new migrations here.
 ];
 

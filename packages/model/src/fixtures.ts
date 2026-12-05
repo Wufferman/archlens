@@ -144,6 +144,8 @@ export class SnapshotBuilder {
       diagramId: diagram.id,
       connectionId: connection.id,
       hidden: true,
+      bendX: 0,
+      bendY: 0,
     });
   }
 

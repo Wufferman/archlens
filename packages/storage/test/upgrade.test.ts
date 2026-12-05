@@ -230,6 +230,54 @@ describe('upgrading installed databases', () => {
     await repo.close();
   });
 
+  it('upgrades a version-7 browser database: connection lines start unbent', async () => {
+    const name = `v7-${Date.now()}`;
+    const stores = [
+      'landscapes',
+      'objects',
+      'connections',
+      'diagrams',
+      'diagramObjects',
+      'diagramConnections',
+      'flows',
+      'environments',
+      'pipelines',
+      'deployments',
+      'hosts',
+      'landscapeLinks',
+      'peers',
+      'settings',
+      'commits',
+    ];
+    const old = await openDB(name, 7, {
+      upgrade(d) {
+        for (const n of stores) {
+          const st = d.createObjectStore(n, { keyPath: 'id' });
+          if (!['landscapes', 'peers', 'settings'].includes(n))
+            st.createIndex('landscapeId', 'landscapeId');
+        }
+      },
+    });
+    const s = buildDemoLandscape();
+    const legacy = {
+      id: 'dc-legacy',
+      landscapeId: s.landscape.id,
+      diagramId: s.diagrams[0]!.id,
+      connectionId: s.connections[0]!.id,
+      hidden: true,
+    };
+    const tx = old.transaction(['landscapes', 'diagramConnections'], 'readwrite');
+    await tx.objectStore('landscapes').put(s.landscape);
+    await tx.objectStore('diagramConnections').put(legacy);
+    await tx.done;
+    old.close();
+    const repo = await IndexedDbRepository.open(name);
+    expect(await repo.diagramConnections.list(s.landscape.id)).toEqual([
+      { ...legacy, bendX: 0, bendY: 0 },
+    ]);
+    await repo.close();
+  });
+
   it('browser storage refuses a database written by a newer version instead of wiping it', async () => {
     const name = `future-${Date.now()}`;
     const db = await openDB(name, 99, {

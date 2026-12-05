@@ -83,6 +83,15 @@ describe('REST API', () => {
       { hidden: true },
     );
     expect(hidden.body.data.hidden).toBe(true);
+    const bent = await call('PUT', `/api/diagrams/${appDiagram}/connections/${conn.body.data.id}`, {
+      bendX: 30,
+      bendY: 12,
+    });
+    expect([bent.body.data.hidden, bent.body.data.bendX, bent.body.data.bendY]).toEqual([
+      true,
+      30,
+      12,
+    ]);
     const flow = await call('POST', `/api/landscapes/${L}/flows`, {
       diagramId: appDiagram,
       name: 'F',

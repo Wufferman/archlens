@@ -29,6 +29,8 @@ export interface ViewEdge {
   label: string;
   technology: string;
   direction: ConnectionDirection;
+  /** Where the user dragged a direct edge's line on this diagram (absent: drawn automatically). */
+  bend?: { x: number; y: number };
 }
 
 export interface DiagramView {
@@ -164,6 +166,15 @@ export function computeDiagramView(
       .map((dc) => dc.connectionId),
   );
   const edges = liftConnections(placed, snapshot.connections, index, hidden);
+  const bends = new Map(
+    snapshot.diagramConnections
+      .filter((dc) => dc.diagramId === diagramId && (dc.bendX || dc.bendY))
+      .map((dc) => [dc.connectionId, { x: dc.bendX, y: dc.bendY }]),
+  );
+  for (const e of edges) {
+    const bend = e.kind === 'direct' ? bends.get(e.id) : undefined;
+    if (bend) e.bend = bend;
+  }
   const scope = diagram.scopeObjectId ? (index.get(diagram.scopeObjectId) ?? null) : null;
   return { diagram, scope, nodes, edges };
 }

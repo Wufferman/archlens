@@ -95,6 +95,12 @@ export const DiagramConnectionSchema = z.object({
   connectionId: IdSchema,
   /** A model connection is shown automatically when both ends are on the diagram; `hidden` opts out. */
   hidden: z.boolean().default(false),
+  /**
+   * Where the user dragged the line on this diagram: offset of its middle from the straight
+   * line between the two boxes (0, 0: drawn automatically). Moves along with the boxes.
+   */
+  bendX: Coord.default(0),
+  bendY: Coord.default(0),
 });
 export type DiagramConnection = z.infer<typeof DiagramConnectionSchema>;
 
@@ -316,7 +322,7 @@ export const LandscapeSnapshotSchema = z.object({
 export type LandscapeSnapshot = z.infer<typeof LandscapeSnapshotSchema>;
 
 export const EXPORT_FORMAT = 'archlens.landscape';
-export const EXPORT_VERSION = 5;
+export const EXPORT_VERSION = 6;
 
 export const ExportDocumentSchema = LandscapeSnapshotSchema.extend({
   format: z.literal(EXPORT_FORMAT),
@@ -431,9 +437,12 @@ export const MovePlacementsInputSchema = z.object({
 });
 export type MovePlacementsInput = z.infer<typeof MovePlacementsInputSchema>;
 
+/** Show, hide or reshape a model connection on one diagram (fields left out stay as they are). */
 export const SetConnectionVisibilityInputSchema = z.object({
   connectionId: IdSchema,
-  hidden: z.boolean(),
+  hidden: z.boolean().optional(),
+  bendX: Coord.optional(),
+  bendY: Coord.optional(),
 });
 export type SetConnectionVisibilityInput = z.infer<typeof SetConnectionVisibilityInputSchema>;
 

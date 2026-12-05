@@ -493,6 +493,53 @@ test('connecting: dots on the selected box, guided drops, drop on empty space, o
   await expect(page.getByTestId('edge-label-Issues refunds')).toHaveCount(0);
 });
 
+test('lines between the same boxes sit side by side, and can be dragged into shape', async ({
+  page,
+}) => {
+  await openHome(page);
+  const connect = async (from: string, to: string, what: string) => {
+    await node(page, from).click();
+    await page.getByLabel(`Connect ${from} to`).selectOption({ label: to });
+    await expect(page.getByLabel('Connection description')).toBeFocused();
+    await page.keyboard.type(what);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+  };
+  await connect('Email Service', 'Support Agent (Actor)', 'Forwards complaints');
+  await connect('Support Agent', 'Email Service (System)', 'Asks for a resend');
+  const one = page.getByTestId('edge-label-Forwards complaints');
+  const two = page.getByTestId('edge-label-Asks for a resend');
+  // Not stacked: both labels can be seen (and clicked) on their own.
+  await expect(one).toBeVisible();
+  await expect(two).toBeVisible();
+  const b1 = (await one.boundingBox())!;
+  const b2 = (await two.boundingBox())!;
+  const apart = Math.hypot(b1.x - b2.x, b1.y - b2.y);
+  expect(apart).toBeGreaterThan(30);
+
+  // Drag a line by its label: it stays where it was put.
+  const from = { x: b2.x + b2.width / 2, y: b2.y + b2.height / 2 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 70, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId('connection-panel')).toContainText('Support Agent → Email Service');
+  await expect.poll(async () => (await two.boundingBox())?.y ?? 0).toBeGreaterThan(b2.y + 40);
+  await shot(page, 'bent-connection');
+  // Straighten it again from the side panel.
+  await page.getByRole('button', { name: 'Straighten line' }).click();
+  await expect
+    .poll(async () => Math.round((await two.boundingBox())?.y ?? -1))
+    .toBe(Math.round(b2.y));
+  await expect(page.getByRole('button', { name: 'Straighten line' })).toHaveCount(0);
+
+  // Back as it was: bend, straighten, and two connections each with a description edit.
+  await page.keyboard.press('Escape');
+  for (let i = 0; i < 6; i++) await page.getByTestId('undo').click();
+  await expect(one).toHaveCount(0);
+  await expect(two).toHaveCount(0);
+});
+
 test('phone: tap a box, then drag one of its dots to connect', async ({ browser }) => {
   const baseURL = test.info().project.use.baseURL!;
   const context = await browser.newContext({ ...devices['Pixel 7'], baseURL });

@@ -59,6 +59,14 @@ export const EXPORT_UPGRADERS: Record<
   }),
   // v4 → v5 (archlens 0.5): links to other landscapes.
   4: (doc) => ({ ...doc, version: 5, links: doc.links ?? [] }),
+  // v5 → v6 (archlens 0.8): connection lines can be bent per diagram (bendX/bendY).
+  5: (doc) => ({
+    ...doc,
+    version: 6,
+    diagramConnections: Array.isArray(doc.diagramConnections)
+      ? doc.diagramConnections.map((d: Record<string, unknown>) => ({ bendX: 0, bendY: 0, ...d }))
+      : doc.diagramConnections,
+  }),
 };
 
 /** Bring an older export document up to the current format version. */

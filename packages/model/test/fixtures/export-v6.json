@@ -1,0 +1,1168 @@
+{
+  "format": "archlens.landscape",
+  "version": 6,
+  "exportedAt": "2026-12-05T12:29:08.328Z",
+  "landscape": {
+    "id": "01a2462d-fb62-7359-824d-97ec2fee400e",
+    "name": "Webshop",
+    "description": "Demo landscape: an online shop with ordering, payments and email notifications.",
+    "createdAt": "2026-12-05T12:29:08.321Z",
+    "updatedAt": "2026-12-05T12:29:08.321Z"
+  },
+  "objects": [
+    {
+      "id": "01a2462d-fb63-719b-8ebe-7d3870dd958b",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "actor",
+      "name": "Customer",
+      "description": "Browses the catalogue, places orders and pays online.",
+      "technologies": [],
+      "parentId": null,
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb63-719c-ac60-8c552536216a",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "actor",
+      "name": "Support Agent",
+      "description": "Helps customers, manages orders and issues refunds.",
+      "technologies": [],
+      "parentId": null,
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb63-719d-8983-fe98dfa55cd5",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "system",
+      "name": "Webshop",
+      "description": "Lets customers buy products online and tracks their orders.",
+      "technologies": [],
+      "parentId": null,
+      "external": false,
+      "links": [],
+      "tags": ["core"],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb63-719f-8876-1c59e659bb5b",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "system",
+      "name": "Payment Provider",
+      "description": "Third-party card payment processing.",
+      "technologies": ["REST"],
+      "parentId": null,
+      "external": true,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "system",
+      "name": "Email Service",
+      "description": "Third-party transactional email delivery.",
+      "technologies": ["SMTP"],
+      "parentId": null,
+      "external": true,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "app",
+      "name": "Web App",
+      "description": "Single-page storefront and back-office UI.",
+      "technologies": ["React", "TypeScript"],
+      "parentId": "01a2462d-fb63-719d-8983-fe98dfa55cd5",
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7481-9192-83d13d11cad1",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "app",
+      "name": "API",
+      "description": "REST API for catalogue, ordering and customer accounts.",
+      "technologies": ["Node.js", "Fastify"],
+      "parentId": "01a2462d-fb63-719d-8983-fe98dfa55cd5",
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7483-83cc-12cef231b643",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "app",
+      "name": "Payment Worker",
+      "description": "Charges orders asynchronously and records the result.",
+      "technologies": ["Node.js"],
+      "parentId": "01a2462d-fb63-719d-8983-fe98dfa55cd5",
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "store",
+      "name": "Order DB",
+      "description": "Products, customers and orders.",
+      "technologies": ["PostgreSQL"],
+      "parentId": "01a2462d-fb63-719d-8983-fe98dfa55cd5",
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7486-b245-17172ca3b0c5",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "store",
+      "name": "Order Queue",
+      "description": "Order events waiting to be processed.",
+      "technologies": ["RabbitMQ"],
+      "parentId": "01a2462d-fb63-719d-8983-fe98dfa55cd5",
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7487-8c92-e2e51f5fe15f",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "component",
+      "name": "Catalog",
+      "description": "Product listing, search and pricing.",
+      "technologies": ["TypeScript"],
+      "parentId": "01a2462d-fb64-7481-9192-83d13d11cad1",
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7488-ba02-4c5a705ef991",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "component",
+      "name": "Order Service",
+      "description": "Validates and stores orders, then publishes events.",
+      "technologies": ["TypeScript"],
+      "parentId": "01a2462d-fb64-7481-9192-83d13d11cad1",
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7489-b67b-126906f88aad",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "type": "component",
+      "name": "Auth",
+      "description": "Customer sign-in and sessions.",
+      "technologies": ["TypeScript", "JWT"],
+      "parentId": "01a2462d-fb64-7481-9192-83d13d11cad1",
+      "external": false,
+      "links": [],
+      "tags": [],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    }
+  ],
+  "connections": [
+    {
+      "id": "01a2462d-fb64-748a-baaf-f3b54ba1b09e",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb63-719b-8ebe-7d3870dd958b",
+      "targetId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "description": "Browses and places orders",
+      "technology": "HTTPS",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-748b-ad12-90eafbf17268",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb63-719c-ac60-8c552536216a",
+      "targetId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "description": "Manages orders and refunds",
+      "technology": "HTTPS",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-748c-957d-2569f7f1cc24",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "targetId": "01a2462d-fb64-7481-9192-83d13d11cad1",
+      "description": "Calls",
+      "technology": "JSON/HTTPS",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-748d-a64b-2430c9606b92",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "targetId": "01a2462d-fb64-7487-8c92-e2e51f5fe15f",
+      "description": "Fetches products",
+      "technology": "JSON/HTTPS",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-748e-a91e-9ac9caccfdd0",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "targetId": "01a2462d-fb64-7488-ba02-4c5a705ef991",
+      "description": "Submits orders",
+      "technology": "JSON/HTTPS",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-748f-975a-ac31be754bba",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "targetId": "01a2462d-fb64-7489-b67b-126906f88aad",
+      "description": "Signs in",
+      "technology": "JSON/HTTPS",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7490-a004-5d720bc6a30a",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb64-7487-8c92-e2e51f5fe15f",
+      "targetId": "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+      "description": "Reads products",
+      "technology": "SQL/TCP",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7491-92cb-7ca8b81fc71e",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb64-7488-ba02-4c5a705ef991",
+      "targetId": "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+      "description": "Writes orders",
+      "technology": "SQL/TCP",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7492-9df1-91ac039f351f",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb64-7489-b67b-126906f88aad",
+      "targetId": "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+      "description": "Looks up customers",
+      "technology": "SQL/TCP",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7493-85fe-33bbf0f21cc2",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb64-7488-ba02-4c5a705ef991",
+      "targetId": "01a2462d-fb64-7486-b245-17172ca3b0c5",
+      "description": "Publishes OrderPlaced",
+      "technology": "AMQP",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7494-bfb0-aed2eee754d8",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb64-7488-ba02-4c5a705ef991",
+      "targetId": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "description": "Sends order confirmation",
+      "technology": "SMTP",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7495-99bd-7714ba3e1dcf",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb64-7483-83cc-12cef231b643",
+      "targetId": "01a2462d-fb64-7486-b245-17172ca3b0c5",
+      "description": "Consumes OrderPlaced",
+      "technology": "AMQP",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7496-a708-0db5f8295beb",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb64-7483-83cc-12cef231b643",
+      "targetId": "01a2462d-fb63-719f-8876-1c59e659bb5b",
+      "description": "Charges the card",
+      "technology": "HTTPS",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7497-90ab-6c65857cce8b",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb64-7483-83cc-12cef231b643",
+      "targetId": "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+      "description": "Marks order as paid",
+      "technology": "SQL/TCP",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7498-95e4-56d5a0296a89",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "originId": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "targetId": "01a2462d-fb63-719b-8ebe-7d3870dd958b",
+      "description": "Delivers emails",
+      "technology": "SMTP",
+      "direction": "outgoing",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    }
+  ],
+  "diagrams": [
+    {
+      "id": "01a2462d-fb63-719a-90bb-cbe7c26d5d9a",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "level": "context",
+      "scopeObjectId": null,
+      "name": "Context",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "level": "app",
+      "scopeObjectId": "01a2462d-fb63-719d-8983-fe98dfa55cd5",
+      "name": "Webshop",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb63-71a0-8f42-e9b50d9947a9",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "level": "app",
+      "scopeObjectId": "01a2462d-fb63-719f-8876-1c59e659bb5b",
+      "name": "Payment Provider",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb63-71a2-ad70-1c5824053167",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "level": "app",
+      "scopeObjectId": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "name": "Email Service",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb63-71a4-9bb5-c25f16f19e59",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "level": "component",
+      "scopeObjectId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "name": "Web App",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7482-8e0b-d15de8a899b7",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "level": "component",
+      "scopeObjectId": "01a2462d-fb64-7481-9192-83d13d11cad1",
+      "name": "API",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb64-7484-8b9f-16e854662dbc",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "level": "component",
+      "scopeObjectId": "01a2462d-fb64-7483-83cc-12cef231b643",
+      "name": "Payment Worker",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    }
+  ],
+  "diagramObjects": [
+    {
+      "id": "01a2462d-fb64-7499-9a29-8608fade5dcc",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719a-90bb-cbe7c26d5d9a",
+      "objectId": "01a2462d-fb63-719b-8ebe-7d3870dd958b",
+      "x": 0,
+      "y": 160,
+      "w": 200,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb64-749a-a7f4-6f9dae571a9d",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719a-90bb-cbe7c26d5d9a",
+      "objectId": "01a2462d-fb63-719c-ac60-8c552536216a",
+      "x": 0,
+      "y": 480,
+      "w": 200,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb64-749b-9737-a8547c70a74e",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719a-90bb-cbe7c26d5d9a",
+      "objectId": "01a2462d-fb63-719d-8983-fe98dfa55cd5",
+      "x": 440,
+      "y": 320,
+      "w": 240,
+      "h": 140
+    },
+    {
+      "id": "01a2462d-fb64-749c-9856-9704c6b61c34",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719a-90bb-cbe7c26d5d9a",
+      "objectId": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "x": 440,
+      "y": 0,
+      "w": 240,
+      "h": 140
+    },
+    {
+      "id": "01a2462d-fb65-7082-aca3-4d161bf37043",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719a-90bb-cbe7c26d5d9a",
+      "objectId": "01a2462d-fb63-719f-8876-1c59e659bb5b",
+      "x": 900,
+      "y": 320,
+      "w": 240,
+      "h": 140
+    },
+    {
+      "id": "01a2462d-fb65-7083-baf6-e2b76aebfb94",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "objectId": "01a2462d-fb63-719b-8ebe-7d3870dd958b",
+      "x": 0,
+      "y": 0,
+      "w": 200,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb65-7084-9a23-f1fefdacf6ae",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "objectId": "01a2462d-fb63-719c-ac60-8c552536216a",
+      "x": 0,
+      "y": 300,
+      "w": 200,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb65-7085-9124-ee20c5dcacc7",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "objectId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "x": 340,
+      "y": 150,
+      "w": 220,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb65-7086-b378-49b02a0265f8",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "objectId": "01a2462d-fb64-7481-9192-83d13d11cad1",
+      "x": 680,
+      "y": 150,
+      "w": 220,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb65-7087-b37b-935951424d38",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "objectId": "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+      "x": 680,
+      "y": 420,
+      "w": 220,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb65-7088-8897-56f695a00364",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "objectId": "01a2462d-fb64-7486-b245-17172ca3b0c5",
+      "x": 1020,
+      "y": 420,
+      "w": 220,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb66-75bf-8af6-33dcc3041ef2",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "objectId": "01a2462d-fb64-7483-83cc-12cef231b643",
+      "x": 1020,
+      "y": 150,
+      "w": 220,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb66-75c0-8ae1-fa29eb26bfa5",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "objectId": "01a2462d-fb63-719f-8876-1c59e659bb5b",
+      "x": 1360,
+      "y": 150,
+      "w": 240,
+      "h": 140
+    },
+    {
+      "id": "01a2462d-fb66-75c1-b1cf-b018d21c5936",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "objectId": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "x": 680,
+      "y": -140,
+      "w": 240,
+      "h": 140
+    },
+    {
+      "id": "01a2462d-fb66-75c2-8629-cf6bd0127557",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb64-7482-8e0b-d15de8a899b7",
+      "objectId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "x": 0,
+      "y": 180,
+      "w": 220,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb66-75c3-8856-ac9ae5eb6e85",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb64-7482-8e0b-d15de8a899b7",
+      "objectId": "01a2462d-fb64-7487-8c92-e2e51f5fe15f",
+      "x": 360,
+      "y": 0,
+      "w": 200,
+      "h": 120
+    },
+    {
+      "id": "01a2462d-fb66-75c4-915d-4656e36e58ee",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb64-7482-8e0b-d15de8a899b7",
+      "objectId": "01a2462d-fb64-7488-ba02-4c5a705ef991",
+      "x": 360,
+      "y": 180,
+      "w": 200,
+      "h": 120
+    },
+    {
+      "id": "01a2462d-fb66-75c5-9980-e8f4dc23b2bc",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb64-7482-8e0b-d15de8a899b7",
+      "objectId": "01a2462d-fb64-7489-b67b-126906f88aad",
+      "x": 360,
+      "y": 360,
+      "w": 200,
+      "h": 120
+    },
+    {
+      "id": "01a2462d-fb66-75c6-92f1-e720a0f38b15",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb64-7482-8e0b-d15de8a899b7",
+      "objectId": "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+      "x": 720,
+      "y": 180,
+      "w": 220,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb66-75c7-9550-fdbe57472542",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb64-7482-8e0b-d15de8a899b7",
+      "objectId": "01a2462d-fb64-7486-b245-17172ca3b0c5",
+      "x": 720,
+      "y": 400,
+      "w": 220,
+      "h": 130
+    },
+    {
+      "id": "01a2462d-fb66-75c8-b788-0b8d2b48b015",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb64-7482-8e0b-d15de8a899b7",
+      "objectId": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "x": 720,
+      "y": -40,
+      "w": 240,
+      "h": 140
+    }
+  ],
+  "diagramConnections": [
+    {
+      "id": "01a2462d-fb68-77c4-a017-8467203ce522",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719a-90bb-cbe7c26d5d9a",
+      "connectionId": "01a2462d-fb64-748a-baaf-f3b54ba1b09e",
+      "hidden": false,
+      "bendX": 40,
+      "bendY": -30
+    }
+  ],
+  "flows": [
+    {
+      "id": "01a2462d-fb66-75c9-871e-2b17c5611cb4",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719a-90bb-cbe7c26d5d9a",
+      "name": "Customer places an order",
+      "description": "The happy path from checkout to confirmation email.",
+      "steps": [
+        {
+          "id": "01a2462d-fb66-75ca-b22d-f9353fcadb71",
+          "connectionId": "01a2462d-fb64-748a-baaf-f3b54ba1b09e",
+          "description": "The customer checks out in the webshop"
+        },
+        {
+          "id": "01a2462d-fb66-75cb-97ff-a21f3c8456de",
+          "connectionId": "01a2462d-fb64-7496-a708-0db5f8295beb",
+          "description": "The webshop charges the card with the payment provider"
+        },
+        {
+          "id": "01a2462d-fb66-75cc-b135-0fa9aef70569",
+          "connectionId": "01a2462d-fb64-7494-bfb0-aed2eee754d8",
+          "description": "The webshop asks the email service to send a confirmation"
+        },
+        {
+          "id": "01a2462d-fb66-75cd-921b-ed5b55a58927",
+          "connectionId": "01a2462d-fb64-7498-95e4-56d5a0296a89",
+          "description": "The customer receives the confirmation email"
+        }
+      ],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb66-75ce-9c75-5f3fc90f951d",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "diagramId": "01a2462d-fb63-719e-b7fd-fe3844376d32",
+      "name": "Order processing",
+      "description": "What happens inside the Webshop when an order is placed.",
+      "steps": [
+        {
+          "id": "01a2462d-fb66-75cf-a73c-1a4c7617a4df",
+          "connectionId": "01a2462d-fb64-748a-baaf-f3b54ba1b09e",
+          "description": "Customer clicks \"Buy\" in the Web App"
+        },
+        {
+          "id": "01a2462d-fb66-75d0-b4f1-9b8e85d8cb36",
+          "connectionId": "01a2462d-fb64-748e-a91e-9ac9caccfdd0",
+          "description": "Web App submits the order to the API"
+        },
+        {
+          "id": "01a2462d-fb66-75d1-97f1-db41dcda80a7",
+          "connectionId": "01a2462d-fb64-7491-92cb-7ca8b81fc71e",
+          "description": "API stores the order as \"pending\""
+        },
+        {
+          "id": "01a2462d-fb67-71df-8f13-49d01c7e4fd7",
+          "connectionId": "01a2462d-fb64-7493-85fe-33bbf0f21cc2",
+          "description": "API publishes an OrderPlaced event"
+        },
+        {
+          "id": "01a2462d-fb67-71e0-bcc8-54e0f20302bf",
+          "connectionId": "01a2462d-fb64-7495-99bd-7714ba3e1dcf",
+          "description": "Payment Worker picks up the event"
+        },
+        {
+          "id": "01a2462d-fb67-71e1-ab98-00b60edd03ae",
+          "connectionId": "01a2462d-fb64-7496-a708-0db5f8295beb",
+          "description": "Payment Worker charges the card"
+        },
+        {
+          "id": "01a2462d-fb67-71e2-8937-b6b1b4fdab7a",
+          "connectionId": "01a2462d-fb64-7497-90ab-6c65857cce8b",
+          "description": "Payment Worker marks the order as paid"
+        },
+        {
+          "id": "01a2462d-fb67-71e3-8155-76a3b8170dca",
+          "connectionId": "01a2462d-fb64-7494-bfb0-aed2eee754d8",
+          "description": "API sends the confirmation email"
+        }
+      ],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    }
+  ],
+  "environments": [
+    {
+      "id": "01a2462d-fb67-71e4-b274-192ff2581031",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Development",
+      "description": "Shared dev cluster, deployed on every merge.",
+      "position": 0,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71e5-a45e-8c51ef9e3c7f",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Staging",
+      "description": "Production-like; used for release testing.",
+      "position": 1,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Production",
+      "description": "Live shop at shop.example.com.",
+      "position": 2,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    }
+  ],
+  "pipelines": [
+    {
+      "id": "01a2462d-fb67-71e7-83f5-ed8788b91875",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Storefront CI/CD",
+      "description": "Builds the SPA, uploads it to the CDN.",
+      "repository": "https://github.com/example/webshop-web",
+      "branch": "main",
+      "provider": "GitHub Actions",
+      "deployProvider": "",
+      "objectIds": ["01a2462d-fb63-71a3-ab1a-26c1736e7924"],
+      "stages": [
+        {
+          "id": "01a2462d-fb67-71e8-a85f-a20a8d3f7c38",
+          "name": "Build & test",
+          "environmentId": null,
+          "manual": false
+        },
+        {
+          "id": "01a2462d-fb67-71e9-b4d0-4ab2884a36f1",
+          "name": "Deploy dev",
+          "environmentId": "01a2462d-fb67-71e4-b274-192ff2581031",
+          "manual": false
+        },
+        {
+          "id": "01a2462d-fb67-71ea-8a8f-b99438829ffb",
+          "name": "Deploy staging",
+          "environmentId": "01a2462d-fb67-71e5-a45e-8c51ef9e3c7f",
+          "manual": false
+        },
+        {
+          "id": "01a2462d-fb67-71eb-897a-de4976e57f06",
+          "name": "Release",
+          "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+          "manual": true
+        }
+      ],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71ec-8c38-ba7a2f5a4f94",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Backend CI/CD",
+      "description": "GitHub Actions builds container images for the API and the payment worker; Argo CD rolls them out.",
+      "repository": "https://github.com/example/webshop-api",
+      "branch": "main",
+      "provider": "GitHub Actions",
+      "deployProvider": "Argo CD",
+      "objectIds": ["01a2462d-fb64-7481-9192-83d13d11cad1", "01a2462d-fb64-7483-83cc-12cef231b643"],
+      "stages": [
+        {
+          "id": "01a2462d-fb67-71ed-b9e6-5f94f8e109b2",
+          "name": "Build & test",
+          "environmentId": null,
+          "manual": false
+        },
+        {
+          "id": "01a2462d-fb67-71ee-a1a5-480e829f4399",
+          "name": "Image scan",
+          "environmentId": null,
+          "manual": false
+        },
+        {
+          "id": "01a2462d-fb67-71ef-9c4b-b0a5b92563f9",
+          "name": "Deploy dev",
+          "environmentId": "01a2462d-fb67-71e4-b274-192ff2581031",
+          "manual": false
+        },
+        {
+          "id": "01a2462d-fb67-71f0-b61d-c5bca884ce87",
+          "name": "Deploy staging",
+          "environmentId": "01a2462d-fb67-71e5-a45e-8c51ef9e3c7f",
+          "manual": false
+        },
+        {
+          "id": "01a2462d-fb67-71f1-a718-7bcb2aab1f77",
+          "name": "Release",
+          "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+          "manual": true
+        }
+      ],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71f2-8df2-31f7d13b261e",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Infrastructure",
+      "description": "Managed database and message broker.",
+      "repository": "https://github.com/example/infrastructure",
+      "branch": "main",
+      "provider": "Terraform Cloud",
+      "deployProvider": "",
+      "objectIds": ["01a2462d-fb64-7485-9eb7-3b0ac1e96cf8", "01a2462d-fb64-7486-b245-17172ca3b0c5"],
+      "stages": [
+        {
+          "id": "01a2462d-fb67-71f3-ab51-b7c025cab055",
+          "name": "Plan",
+          "environmentId": null,
+          "manual": false
+        },
+        {
+          "id": "01a2462d-fb67-71f4-82e7-0c4534ca446e",
+          "name": "Apply staging",
+          "environmentId": "01a2462d-fb67-71e5-a45e-8c51ef9e3c7f",
+          "manual": false
+        },
+        {
+          "id": "01a2462d-fb67-71f5-9077-3b136fb9c00f",
+          "name": "Apply production",
+          "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+          "manual": true
+        }
+      ],
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    }
+  ],
+  "deployments": [
+    {
+      "id": "01a2462d-fb67-71f6-af78-128e6ed78d21",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e4-b274-192ff2581031",
+      "objectId": "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+      "url": "",
+      "version": "",
+      "notes": "Postgres container per developer namespace",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71f7-bda3-b6708e83622e",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e4-b274-192ff2581031",
+      "objectId": "01a2462d-fb64-7486-b245-17172ca3b0c5",
+      "url": "",
+      "version": "",
+      "notes": "RabbitMQ container",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71f8-a87f-bb1d042ab2f4",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e4-b274-192ff2581031",
+      "objectId": "01a2462d-fb63-719f-8876-1c59e659bb5b",
+      "url": "https://sandbox.payments.example",
+      "version": "",
+      "notes": "Test cards only",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71f9-a9d7-82db01f3e78d",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e4-b274-192ff2581031",
+      "objectId": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "url": "",
+      "version": "",
+      "notes": "Captured by a local mail catcher",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71fa-a894-31ae3e1431cf",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e4-b274-192ff2581031",
+      "objectId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "url": "https://dev.shop.example.com",
+      "version": "",
+      "notes": "",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71fb-b7a3-8159adbd4ec5",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e5-a45e-8c51ef9e3c7f",
+      "objectId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "url": "https://staging.shop.example.com",
+      "version": "",
+      "notes": "",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71fc-a7dc-6fbb98c2ee98",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e5-a45e-8c51ef9e3c7f",
+      "objectId": "01a2462d-fb63-719f-8876-1c59e659bb5b",
+      "url": "https://sandbox.payments.example",
+      "version": "",
+      "notes": "",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71fd-b35a-b64911fc3700",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e5-a45e-8c51ef9e3c7f",
+      "objectId": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "url": "smtp://sandbox.mail.example",
+      "version": "",
+      "notes": "",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71fe-9a71-935653f42a07",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "objectId": "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+      "url": "https://shop.example.com",
+      "version": "2026.11.3",
+      "notes": "",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-71ff-b794-c9cb77aea45a",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "objectId": "01a2462d-fb64-7481-9192-83d13d11cad1",
+      "url": "https://api.shop.example.com",
+      "version": "2026.11.3",
+      "notes": "",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-7200-a1a5-9f4546eaa7f1",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "objectId": "01a2462d-fb63-719f-8876-1c59e659bb5b",
+      "url": "https://api.payments.example",
+      "version": "",
+      "notes": "",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-7201-a3f6-f91370489536",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "objectId": "01a2462d-fb63-71a1-b28f-c73aa542d60d",
+      "url": "smtp://mail.example",
+      "version": "",
+      "notes": "",
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    }
+  ],
+  "hosts": [
+    {
+      "id": "01a2462d-fb67-7202-a2bb-841757348e7a",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Production cluster",
+      "description": "Runs the API and the payment worker, 3 nodes.",
+      "kind": "cluster",
+      "technology": "Kubernetes (AKS)",
+      "provider": "Microsoft Azure",
+      "location": "West Europe",
+      "url": "",
+      "parentId": null,
+      "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "objectIds": ["01a2462d-fb64-7481-9192-83d13d11cad1", "01a2462d-fb64-7483-83cc-12cef231b643"],
+      "position": 0,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb67-7203-b046-3fc68f1e143e",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Hosting provider",
+      "description": "Primary host for the storefront.",
+      "kind": "web-hosting",
+      "technology": "IIS",
+      "provider": "Hosting provider",
+      "location": "",
+      "url": "https://shop.example.com",
+      "parentId": null,
+      "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "objectIds": ["01a2462d-fb63-71a3-ab1a-26c1736e7924"],
+      "position": 1,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb68-77be-9cbb-624bfc665368",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Storefront failover",
+      "description": "Takes over the storefront when the hosting provider is unavailable.",
+      "kind": "cloud-service",
+      "technology": "Azure App Service",
+      "provider": "Microsoft Azure",
+      "location": "North Europe",
+      "url": "",
+      "parentId": null,
+      "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "objectIds": ["01a2462d-fb63-71a3-ab1a-26c1736e7924"],
+      "position": 2,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb68-77bf-98db-d1a11c42088d",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Managed PostgreSQL",
+      "description": "",
+      "kind": "database-service",
+      "technology": "Azure Database for PostgreSQL",
+      "provider": "Microsoft Azure",
+      "location": "West Europe",
+      "url": "",
+      "parentId": null,
+      "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "objectIds": ["01a2462d-fb64-7485-9eb7-3b0ac1e96cf8"],
+      "position": 3,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb68-77c0-b7b1-5423d69eec80",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Message broker VM",
+      "description": "",
+      "kind": "vm",
+      "technology": "RabbitMQ (systemd)",
+      "provider": "Hetzner",
+      "location": "Falkenstein",
+      "url": "",
+      "parentId": null,
+      "environmentId": "01a2462d-fb67-71e6-9525-3e5a91a3976f",
+      "objectIds": ["01a2462d-fb64-7486-b245-17172ca3b0c5"],
+      "position": 4,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb68-77c1-a8be-118ac18a4ce8",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Office NAS",
+      "description": "",
+      "kind": "nas",
+      "technology": "",
+      "provider": "On-premises",
+      "location": "Office server rack",
+      "url": "",
+      "parentId": null,
+      "environmentId": "01a2462d-fb67-71e5-a45e-8c51ef9e3c7f",
+      "objectIds": [],
+      "position": 5,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb68-77c2-b208-a0356c1b79b3",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "NAS Docker",
+      "description": "",
+      "kind": "container-runtime",
+      "technology": "Docker Compose",
+      "provider": "",
+      "location": "",
+      "url": "",
+      "parentId": "01a2462d-fb68-77c1-a8be-118ac18a4ce8",
+      "environmentId": null,
+      "objectIds": [
+        "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+        "01a2462d-fb64-7481-9192-83d13d11cad1",
+        "01a2462d-fb64-7483-83cc-12cef231b643",
+        "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+        "01a2462d-fb64-7486-b245-17172ca3b0c5"
+      ],
+      "position": 6,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    },
+    {
+      "id": "01a2462d-fb68-77c3-9c0b-e6762a21dd53",
+      "landscapeId": "01a2462d-fb62-7359-824d-97ec2fee400e",
+      "name": "Dev cluster",
+      "description": "",
+      "kind": "cluster",
+      "technology": "Kubernetes (k3s)",
+      "provider": "On-premises (Proxmox)",
+      "location": "Office server rack",
+      "url": "",
+      "parentId": null,
+      "environmentId": "01a2462d-fb67-71e4-b274-192ff2581031",
+      "objectIds": [
+        "01a2462d-fb63-71a3-ab1a-26c1736e7924",
+        "01a2462d-fb64-7481-9192-83d13d11cad1",
+        "01a2462d-fb64-7483-83cc-12cef231b643",
+        "01a2462d-fb64-7485-9eb7-3b0ac1e96cf8",
+        "01a2462d-fb64-7486-b245-17172ca3b0c5"
+      ],
+      "position": 7,
+      "createdAt": "2026-12-05T12:29:08.321Z",
+      "updatedAt": "2026-12-05T12:29:08.321Z"
+    }
+  ],
+  "links": []
+}

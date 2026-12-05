@@ -112,6 +112,8 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
       c('diagramId', 'ref'),
       c('connectionId', 'ref'),
       c('hidden', 'bool', 'is_hidden'),
+      c('bendX', 'number'),
+      c('bendY', 'number'),
     ],
     indexes: ['landscape_id', 'diagram_id', 'connection_id'],
   },

@@ -405,6 +405,19 @@ for (const target of contractTargets().filter((t) => !t.reopen)) {
       expect(
         computeDiagramView(mirror, ctx.id)!.edges.some((e) => e.connection?.id === conn.id),
       ).toBe(true);
+      // Bending keeps visibility; showing again keeps the bend.
+      await track(
+        svc.diagrams.setConnectionVisibility(ctx.id, {
+          connectionId: conn.id,
+          bendX: 40,
+          bendY: -25,
+        }),
+      );
+      const dc = mirror.diagramConnections.find((d) => d.connectionId === conn.id)!;
+      expect([dc.hidden, dc.bendX, dc.bendY]).toEqual([false, 40, -25]);
+      expect(
+        computeDiagramView(mirror, ctx.id)!.edges.find((e) => e.connection?.id === conn.id)!.bend,
+      ).toEqual({ x: 40, y: -25 });
       const objectCount = mirror.objects.length;
       await track(svc.placements.delete(placement.id));
       expect(mirror.objects).toHaveLength(objectCount);

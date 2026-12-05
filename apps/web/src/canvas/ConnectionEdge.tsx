@@ -1,24 +1,38 @@
-import { memo } from 'react';
+import { memo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   BaseEdge,
   EdgeLabelRenderer,
   getBezierPath,
   Position,
   useInternalNode,
+  useStore as useFlowStore,
   type Edge,
   type EdgeProps,
   type InternalNode,
 } from '@xyflow/react';
 import type { ViewEdge } from '@archlens/model';
+import { setConnectionBend } from '../actions';
+import { useStore } from '../store';
 
 export type ConnectionEdgeData = {
   view: ViewEdge;
   dimmed: boolean;
   highlighted: boolean;
   stepNumber?: number;
+  /** Side-by-side position among the lines between the same two boxes (0: the only one). */
+  lane?: number;
+  diagramId?: string;
+  /** The line can be dragged into a new shape (direct connections, when editing is allowed). */
+  editable?: boolean;
 };
 export type ConnectionFlowEdge = Edge<ConnectionEdgeData, 'connection'>;
 
+/** Distance between lines that connect the same two boxes. */
+const LANE_GAP = 46;
+/** A drag that ends this close to the straight line straightens it. */
+const SNAP = 10;
+
+type Pt = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
 const box = (n: InternalNode): Box => ({
   x: n.internals.positionAbsolute.x,
@@ -26,13 +40,13 @@ const box = (n: InternalNode): Box => ({
   w: n.measured.width ?? n.width ?? 0,
   h: n.measured.height ?? n.height ?? 0,
 });
+const centre = (a: Box): Pt => ({ x: a.x + a.w / 2, y: a.y + a.h / 2 });
 
-/** Point where the line from the centre of `a` to the centre of `b` leaves `a`'s rectangle. */
-function borderPoint(a: Box, b: Box): { x: number; y: number; pos: Position } {
-  const ax = a.x + a.w / 2;
-  const ay = a.y + a.h / 2;
-  const dx = b.x + b.w / 2 - ax;
-  const dy = b.y + b.h / 2 - ay;
+/** Point where the line from the centre of `a` towards `p` leaves `a`'s rectangle. */
+function borderPoint(a: Box, p: Pt): Pt & { pos: Position } {
+  const { x: ax, y: ay } = centre(a);
+  const dx = p.x - ax;
+  const dy = p.y - ay;
   if (dx === 0 && dy === 0) return { x: ax, y: ay, pos: Position.Top };
   const sx = dx === 0 ? Infinity : a.w / 2 / Math.abs(dx);
   const sy = dy === 0 ? Infinity : a.h / 2 / Math.abs(dy);
@@ -42,7 +56,49 @@ function borderPoint(a: Box, b: Box): { x: number; y: number; pos: Position } {
   return { x: ax + dx * s, y: ay + dy * s, pos };
 }
 
-/** Floating edge between node borders, with a readable label (background, no overlap with nodes). */
+/**
+ * The line's shape: the default gentle curve between the box borders, or, when it is bent (by
+ * the user, or to keep it apart from other lines between the same boxes), a curve through
+ * `mid + offset`, which is where the label sits.
+ */
+function geometry(a: Box, b: Box, offset: Pt | null) {
+  const ca = centre(a);
+  const cb = centre(b);
+  const mid = { x: (ca.x + cb.x) / 2, y: (ca.y + cb.y) / 2 };
+  if (!offset) {
+    const p1 = borderPoint(a, cb);
+    const p2 = borderPoint(b, ca);
+    const [path, x, y] = getBezierPath({
+      sourceX: p1.x,
+      sourceY: p1.y,
+      sourcePosition: p1.pos,
+      targetX: p2.x,
+      targetY: p2.y,
+      targetPosition: p2.pos,
+      curvature: 0.15,
+    });
+    return { path, label: { x, y }, mid };
+  }
+  const through = { x: mid.x + offset.x, y: mid.y + offset.y };
+  const p1 = borderPoint(a, through);
+  const p2 = borderPoint(b, through);
+  // Quadratic curve whose halfway point is `through`.
+  const c = { x: 2 * through.x - (p1.x + p2.x) / 2, y: 2 * through.y - (p1.y + p2.y) / 2 };
+  return { path: `M ${p1.x},${p1.y} Q ${c.x},${c.y} ${p2.x},${p2.y}`, label: through, mid };
+}
+
+/** Offset that puts a line in its lane, across the direction from `a` to `b`. */
+function laneOffset(a: Box, b: Box, lane: number): Pt | null {
+  if (!lane) return null;
+  const ca = centre(a);
+  const cb = centre(b);
+  const dx = cb.x - ca.x;
+  const dy = cb.y - ca.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: (-dy / len) * lane * LANE_GAP, y: (dx / len) * lane * LANE_GAP };
+}
+
+/** Floating edge between node borders, with a readable label; drag its middle to reshape it. */
 function ConnectionEdgeInner({
   id,
   source,
@@ -54,27 +110,73 @@ function ConnectionEdgeInner({
 }: EdgeProps<ConnectionFlowEdge>) {
   const s = useInternalNode(source);
   const t = useInternalNode(target);
+  const zoom = useFlowStore((st) => st.transform[2]);
+  const [dragged, setDragged] = useState<Pt | null>(null);
+  const drag = useRef<{ x: number; y: number; from: Pt; moved: boolean } | null>(null);
   if (!s || !t || !data) return null;
   const a = box(s);
   const b = box(t);
-  const p1 = borderPoint(a, b);
-  const p2 = borderPoint(b, a);
-  const [path, lx, ly] = getBezierPath({
-    sourceX: p1.x,
-    sourceY: p1.y,
-    sourcePosition: p1.pos,
-    targetX: p2.x,
-    targetY: p2.y,
-    targetPosition: p2.pos,
-    curvature: 0.15,
-  });
+  const offset = dragged ?? data.view.bend ?? laneOffset(a, b, data.lane ?? 0);
+  const { path, label, mid } = geometry(a, b, offset);
   const lifted = data.view.kind === 'lifted';
+  const editable = !!data.editable && !!data.diagramId;
+
+  const grip = editable
+    ? {
+        onPointerDown: (ev: ReactPointerEvent<HTMLElement>) => {
+          if (ev.button !== 0) return;
+          ev.stopPropagation();
+          ev.currentTarget.setPointerCapture(ev.pointerId);
+          drag.current = {
+            x: ev.clientX,
+            y: ev.clientY,
+            from: { x: label.x - mid.x, y: label.y - mid.y },
+            moved: false,
+          };
+        },
+        onPointerMove: (ev: ReactPointerEvent<HTMLElement>) => {
+          const d = drag.current;
+          if (!d) return;
+          const dx = (ev.clientX - d.x) / zoom;
+          const dy = (ev.clientY - d.y) / zoom;
+          if (!d.moved && Math.hypot(dx, dy) * zoom < 4) return;
+          d.moved = true;
+          setDragged({ x: d.from.x + dx, y: d.from.y + dy });
+        },
+        onPointerUp: (ev: ReactPointerEvent<HTMLElement>) => {
+          const d = drag.current;
+          drag.current = null;
+          if (!d) return;
+          if (!d.moved) {
+            // A plain click: select the connection.
+            useStore.setState({ selection: { kind: 'connection', id } });
+            return;
+          }
+          let x = d.from.x + (ev.clientX - d.x) / zoom;
+          let y = d.from.y + (ev.clientY - d.y) / zoom;
+          if (Math.hypot(x, y) < SNAP) x = y = 0;
+          useStore.setState({ selection: { kind: 'connection', id } });
+          void setConnectionBend(data.diagramId!, id, x, y).finally(() => setDragged(null));
+        },
+        onPointerCancel: () => {
+          drag.current = null;
+          setDragged(null);
+        },
+        onDoubleClick: (ev: ReactPointerEvent<HTMLElement> | React.MouseEvent<HTMLElement>) => {
+          // Back to the automatic shape.
+          ev.stopPropagation();
+          if (data.view.bend) void setConnectionBend(data.diagramId!, id, 0, 0);
+        },
+      }
+    : {};
+
   const stroke = data.highlighted
     ? 'var(--brand)'
     : selected
       ? 'color-mix(in oklab, var(--brand) 85%, white)'
       : 'var(--edge-color)';
   const width = data.highlighted ? 3 : selected ? 2.25 : 1.5;
+  const hasLabel = !!(data.view.label || data.view.technology || data.stepNumber);
   return (
     <>
       <BaseEdge
@@ -88,23 +190,27 @@ function ConnectionEdgeInner({
           strokeWidth: width,
           strokeDasharray: lifted ? '6 5' : undefined,
           opacity: data.dimmed ? 0.18 : 1,
-          transition: 'opacity 200ms, stroke 200ms',
+          transition: dragged ? undefined : 'opacity 200ms, stroke 200ms',
         }}
       />
-      {(data.view.label || data.view.technology || data.stepNumber) && (
-        <EdgeLabelRenderer>
+      <EdgeLabelRenderer>
+        {hasLabel && (
           <div
-            className={`nodrag nopan absolute max-w-[180px] rounded-md border px-2 py-1 text-center text-[11px] leading-tight shadow-sm transition-opacity ${
+            className={`nodrag nopan absolute max-w-[180px] touch-none rounded-md border px-2 py-1 text-center text-[11px] leading-tight shadow-sm transition-opacity select-none ${
               data.highlighted
                 ? 'border-brand-400 bg-brand-50 text-brand-900 dark:bg-brand-950 dark:text-brand-100'
                 : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-            } ${lifted ? 'border-dashed' : ''}`}
+            } ${lifted ? 'border-dashed' : ''} ${editable ? 'cursor-move' : ''}`}
             style={{
-              transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`,
+              transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
               opacity: data.dimmed ? 0.25 : 1,
               pointerEvents: 'all',
+              // The selected line's label stays on top of labels it overlaps.
+              zIndex: selected || dragged ? 1 : undefined,
             }}
+            title={editable ? 'Drag to move the line, double-click to reset it' : undefined}
             data-testid={`edge-label-${data.view.label}`}
+            {...grip}
           >
             {data.stepNumber !== undefined && (
               <span className="mr-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white">
@@ -116,8 +222,21 @@ function ConnectionEdgeInner({
               <div className="text-[10px] text-slate-400">[{data.view.technology}]</div>
             )}
           </div>
-        </EdgeLabelRenderer>
-      )}
+        )}
+        {editable && !hasLabel && (selected || dragged) && (
+          // A line without a label gets a grip in its middle while it is selected.
+          <div
+            className="nodrag nopan absolute h-[calc(14px/var(--zoom,1))] w-[calc(14px/var(--zoom,1))] cursor-move touch-none rounded-full border-2 border-white bg-brand-500 shadow pointer-coarse:h-[calc(22px/var(--zoom,1))] pointer-coarse:w-[calc(22px/var(--zoom,1))]"
+            style={{
+              transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
+              pointerEvents: 'all',
+            }}
+            title="Drag to move the line, double-click to reset it"
+            data-testid={`edge-grip-${id}`}
+            {...grip}
+          />
+        )}
+      </EdgeLabelRenderer>
     </>
   );
 }

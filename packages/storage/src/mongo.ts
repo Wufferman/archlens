@@ -186,6 +186,16 @@ export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Prom
       for (const field of MONGO_INDEXES.commits) await col.createIndex({ [field]: 1 });
     },
   },
+  {
+    // Connection lines can be bent per diagram: existing ones are drawn automatically.
+    version: 8,
+    name: '0008_connection_bends',
+    async up(db) {
+      await db
+        .collection(ENTITY_SPECS.diagramConnections.table)
+        .updateMany({ bendX: { $exists: false } }, { $set: { bendX: 0, bendY: 0 } });
+    },
+  },
 ];
 export const MONGO_SCHEMA_VERSION = MONGO_MIGRATIONS[MONGO_MIGRATIONS.length - 1]!.version;
 type Meta = { _id: string; version: number };

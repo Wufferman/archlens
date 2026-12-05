@@ -119,8 +119,8 @@ export class HttpClient implements DataClient {
     get: (id) => this.get(`/diagrams/${id}`),
     update: (id, input) => this.patch(`/diagrams/${id}`, input),
     setConnectionVisibility: (diagramId, input) => {
-      const { connectionId, hidden } = input as { connectionId: string; hidden: boolean };
-      return this.put(`/diagrams/${diagramId}/connections/${connectionId}`, { hidden });
+      const { connectionId, ...changes } = input as { connectionId: string };
+      return this.put(`/diagrams/${diagramId}/connections/${connectionId}`, changes);
     },
   };
 

@@ -32,6 +32,9 @@ code over MCP.
   type that fits the diagram, already connected. The editor asks before a duplicate, or a link
   the diagram already shows through the parts inside, and "Connect to" in the side panel does
   the same without dragging.
+- **Shaping lines.** Lines between the same two boxes sit side by side instead of on top of
+  each other. Drag a line by its label (or the dot in the middle of a selected line) to move it;
+  the shape is kept per diagram and follows the boxes. Double-click or "Straighten line" resets it.
 - **Editor.** Drag-and-drop, inline rename, side panel, model tree with search, add existing
   objects, auto-layout (ELK), undo/redo, keyboard shortcuts, dark mode.
 - **Flows.** Step-by-step stories over the connections of a diagram, with a play mode.
