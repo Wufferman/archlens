@@ -5,6 +5,15 @@ import type { Services } from '@archlens/core';
 import { createArchlensMcpServer, type McpBackend } from '@archlens/mcp';
 import { can } from '@archlens/model';
 
+/** Header values are ASCII: names with other characters arrive URI-encoded. */
+function safeDecode(v: string): string {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+}
+
 function tokenMatches(header: string | undefined, token: string): boolean {
   const given = Buffer.from(header?.replace(/^Bearer\s+/i, '') ?? '');
   const wanted = Buffer.from(token);
@@ -47,9 +56,16 @@ export function registerMcpRoute(
     };
     // Only the tools the caller's role allows (the API token has MCP_TOKEN_ROLE).
     const role = req.role ?? 'admin';
+    // The landscape to use when a call names none: `X-Archlens-Landscape` or `/mcp?landscape=`.
+    const query = req.query as { landscape?: unknown };
+    const header = req.headers['x-archlens-landscape'];
+    const fallback =
+      (typeof header === 'string' ? header : undefined) ??
+      (typeof query.landscape === 'string' ? query.landscape : undefined);
     const server = createArchlensMcpServer(backend, {
       name: options.name,
       can: (permission) => can(role, permission),
+      defaultLandscape: fallback ? safeDecode(fallback).slice(0, 200) : undefined,
     });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

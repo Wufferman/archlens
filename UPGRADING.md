@@ -63,6 +63,20 @@ Each one only adds tables or columns with a default (or collections, indexes and
 MongoDB and the browser), so existing data is never lost. Migrations are also safe to re-run, for
 databases such as MySQL that cannot roll back a schema change that was interrupted.
 
+## MCP tools (server version 0.3)
+
+No data changes, but agents see a smaller set of tools. Agents discover tools when they connect,
+so nothing needs reconfiguring; scripts or saved prompts that name old tools need these names:
+
+| Before                                                                        | Now                                                                              |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `get_delivery`, `get_infrastructure`, `resilience_report`                     | `describe_landscape` with `view: "delivery"`, `"infrastructure"`, `"resilience"` |
+| `delete_object`, `delete_connection`, `delete_environment`, `delete_pipeline` | `delete` with `kind` and `ref`                                                   |
+| `update_connection` with `connection_id`                                      | `update_connection` with `connection` (`"From -> To"` or id)                     |
+| `export_landscape`                                                            | The app's export, or `GET /api/landscapes/:id/export`                            |
+
+Answers leave out ids unless a tool is called with `ids: true`; every tool accepts paths.
+
 ## Rules for contributors (enforced by tests)
 
 - Migrations are **append-only**: `packages/storage/src/sql-migrations.ts`,

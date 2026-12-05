@@ -62,22 +62,30 @@ Or from a checkout: `ARCHLENS_URL=http://localhost:8080 pnpm --filter @archlens/
 
 ### Tools
 
-| Tool                                                          | What it does                                                               |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `list_landscapes`, `create_landscape`                         | Find or create a model                                                     |
-| `describe_landscape`                                          | Markdown overview: object tree with ids, connections, delivery             |
-| `get_landscape_spec`                                          | The model in sync format (read, edit, sync back)                           |
-| `sync_model`                                                  | Declarative, idempotent sync with `dry_run` and opt-in `prune`             |
-| `search_model`, `get_object`                                  | Find objects; one object with children and in/out connections              |
-| `get_delivery`                                                | Repositories, pipelines, environments, what runs where, what talks to what |
-| `get_infrastructure`                                          | Hosts (servers, NAS, clusters, Docker, hosting) and what runs on each      |
-| `analyze_impact`                                              | What if a service or host goes down or slows down                          |
-| `resilience_report`                                           | Single points of failure, apps without failover, unplaced apps             |
-| `create_object`, `update_object`, `delete_object`             | Single-object edits (by id, path such as `Webshop/API`, or name)           |
-| `create_connection`, `update_connection`, `delete_connection` | Single-connection edits                                                    |
-| `delete_environment`, `delete_pipeline`                       | Delivery clean-up                                                          |
-| `export_landscape`                                            | Full JSON backup                                                           |
-| `finish_change`                                               | Name and close the agent's commit in the history (call once per request)   |
+| Tool                                     | What it does                                                                                                                                 |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_landscapes`, `create_landscape`    | Find or create a model                                                                                                                       |
+| `describe_landscape`                     | Markdown views: `overview` (object tree and connections; `depth` and `scope` for big landscapes), `delivery`, `infrastructure`, `resilience` |
+| `get_landscape_spec`                     | The model in sync format, compact (read, edit, sync back); `scope` for one system                                                            |
+| `sync_model`                             | Declarative, idempotent sync; `commit_message` commits in the same call; `dry_run` and opt-in `prune`                                        |
+| `search_model`, `get_object`             | Find objects; one object with children and in/out connections                                                                                |
+| `analyze_impact`                         | What if a service or host goes down or slows down                                                                                            |
+| `create_object`, `update_object`         | Single-object edits (by path such as `Webshop/API`, unique name, or id)                                                                      |
+| `create_connection`, `update_connection` | Single-connection edits (a connection is named `"From -> To"`, or by id)                                                                     |
+| `delete`                                 | Delete an object, connection, environment or pipeline                                                                                        |
+| `get_landscape_map`                      | All landscapes and the links between them                                                                                                    |
+| `finish_change`                          | Name and close the agent's commit (when the last `sync_model` had no `commit_message`)                                                       |
+
+**Choosing the landscape once.** Most tools take a `landscape`. To save agents naming it on every
+call, set it for the connection: `X-Archlens-Landscape: Webshop` (or `/mcp?landscape=Webshop`)
+over HTTP, or `ARCHLENS_LANDSCAPE=Webshop` for the stdio server.
+
+**Kept small on purpose.** Agents pay for the tool list on every turn and for every answer, so
+answers use paths instead of ids (pass `ids: true` when you want them), JSON is compact, the
+schemas the agent sees leave out validation-only keywords (the server still validates), and an
+answer over 50,000 characters is cut with a hint to narrow it (`depth: 1`, then `scope`). Measure
+with `pnpm --filter @archlens/server bench:mcp`. Full JSON backups are in the app and the REST API
+(`GET /api/landscapes/:id/export`), not in MCP.
 
 **Resources:** `archlens://docs/sync-format`, `archlens://landscapes`, and per landscape
 `archlens://landscapes/{id}/overview`, `…/spec`, `…/delivery` and `…/infrastructure`.
@@ -95,8 +103,9 @@ one transaction: only the playback to the screens is spread out (150 ms per step
 steps), so a failed or interrupted change never leaves half a model behind.
 
 In the [history](history.md), everything an agent changes while working on one request becomes
-**one commit**, by "AI agent": its calls keep adding to that commit until it calls
-`finish_change` with a one-line message (the server's MCP instructions ask agents to), a person
+**one commit**, by "AI agent": its calls keep adding to that commit until it passes a
+`commit_message` to `sync_model` or calls `finish_change` (the server's MCP instructions ask
+agents to), a person
 changes the landscape in between, or it has been quiet for 10 minutes. Reverting that commit
 undoes the whole request.
 

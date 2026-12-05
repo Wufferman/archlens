@@ -112,11 +112,11 @@ docker-compose files, Kubernetes manifests, Terraform, IIS publish profiles or d
 
 The in-app **✦ AI** assistant has a **Map infrastructure** task. MCP tools:
 
-| Tool                 | What it does                                                         |
-| -------------------- | -------------------------------------------------------------------- |
-| `get_infrastructure` | The host tree with environments and what runs where                  |
-| `analyze_impact`     | What if a service or host goes down or slows down (by path or name)  |
-| `resilience_report`  | Single points of failure, no-failover apps, unplaced and unused ones |
+| Tool                                               | What it does                                                         |
+| -------------------------------------------------- | -------------------------------------------------------------------- |
+| `describe_landscape` with `view: "infrastructure"` | The host tree with environments and what runs where                  |
+| `analyze_impact`                                   | What if a service or host goes down or slows down (by path or name)  |
+| `describe_landscape` with `view: "resilience"`     | Single points of failure, no-failover apps, unplaced and unused ones |
 
 The REST API has `GET/POST /api/landscapes/:id/hosts`, `PATCH/DELETE /api/hosts/:id`,
 `POST /api/landscapes/:id/impact` (`{ "target": { "kind": "host", "id": "…" }, "mode": "slow" }`)

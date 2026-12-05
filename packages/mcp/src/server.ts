@@ -18,6 +18,7 @@ import {
   SYNC_FORMAT_GUIDE,
   SyncSpecSchema,
   type AgentTask,
+  type Connection,
   type Landscape,
   type LandscapeSnapshot,
   type ModelObject,
@@ -26,8 +27,9 @@ import {
   type Permission,
 } from '@archlens/model';
 import type { McpBackend } from './backend';
+import { leanToolSchema } from './lean-schema';
 
-export const MCP_SERVER_VERSION = '0.2.0';
+export const MCP_SERVER_VERSION = '0.3.0';
 
 export interface ArchlensMcpOptions {
   /** Shown to clients as the server name (white labeling). */
@@ -38,10 +40,18 @@ export interface ArchlensMcpOptions {
    * Omitted: everything (stdio, or a server without sign-in).
    */
   can?: (permission: Permission) => boolean;
+  /** Landscape (id or name) used when a call names none: saves agents a round trip. */
+  defaultLandscape?: string;
 }
 
 /** Tools that change landscapes themselves rather than what is inside them. */
 const LANDSCAPE_TOOLS = new Set(['create_landscape']);
+
+/**
+ * Answers longer than this are cut, with a hint to narrow the question: one oversized answer
+ * (a whole big landscape) can otherwise fill an agent's context.
+ */
+export const MAX_ANSWER_CHARS = 50_000;
 
 type ToolResult = {
   content: { type: 'text'; text: string }[];
@@ -49,7 +59,20 @@ type ToolResult = {
 };
 
 const text = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] });
-const json = (v: unknown): ToolResult => text(JSON.stringify(v, null, 2));
+
+/** Compact JSON without what carries no information (empty lists and strings, `false`, null). */
+export function compactJson(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) =>
+    x === null || x === '' || x === false || (Array.isArray(x) && x.length === 0) ? undefined : x,
+  );
+}
+
+function fit(t: string, hint: string): ToolResult {
+  if (t.length <= MAX_ANSWER_CHARS) return text(t);
+  return text(
+    `${t.slice(0, MAX_ANSWER_CHARS)}\n\n[Cut at ${MAX_ANSWER_CHARS} of ${t.length} characters. ${hint}]`,
+  );
+}
 
 /** Run a tool body, turning errors into MCP tool errors the agent can read and act on. */
 async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> {
@@ -83,10 +106,33 @@ export function findObject(s: LandscapeSnapshot, ref: string): ModelObject {
   throw new Error(`No object "${ref}" in ${s.landscape.name}. Use search_model to find it.`);
 }
 
-const LANDSCAPE_ARG = z
-  .string()
-  .optional()
-  .describe('Landscape id or name. Optional when there is only one landscape.');
+const ARROW = /\s*(?:->|→|=>)\s*/;
+
+/** Find a connection by id or as "From -> To" (paths or unique names). */
+export function findConnection(s: LandscapeSnapshot, ref: string): Connection {
+  const byId = s.connections.find((c) => c.id === ref.trim());
+  if (byId) return byId;
+  const parts = ref.split(ARROW);
+  if (parts.length !== 2)
+    throw new Error(`Name the connection as "From -> To" (paths or unique names), or by id.`);
+  const from = findObject(s, parts[0]!);
+  const to = findObject(s, parts[1]!);
+  const hits = s.connections.filter((c) => c.originId === from.id && c.targetId === to.id);
+  if (hits.length === 1) return hits[0]!;
+  if (!hits.length) throw new Error(`No connection ${parts[0]} -> ${parts[1]}.`);
+  throw new Error(
+    `Several connections ${parts[0]} -> ${parts[1]}; pass one id: ${hits
+      .map(
+        (c) =>
+          `${c.id} (${[c.description, c.technology].filter(Boolean).join(', ') || 'no description'})`,
+      )
+      .join('; ')}`,
+  );
+}
+
+const LANDSCAPE_ARG = z.string().optional().describe('Name or id; optional with one landscape');
+
+const IDS_ARG = z.boolean().optional().describe('Include ids (not needed: paths work everywhere)');
 
 const ObjectFields = {
   description: z.string().max(5000).optional(),
@@ -95,9 +141,39 @@ const ObjectFields = {
   external: z.boolean().optional().describe('Third-party system outside your control'),
 };
 
+/** What sync_model needs to say; the full guide is the archlens://docs/sync-format resource. */
+const SYNC_DESCRIPTION = `Make the model match a JSON spec; matched by name, idempotent, omitted fields unchanged, nothing deleted unless prune. New objects are placed on diagrams. Pass commit_message to also commit (no finish_change needed). Use dry_run only with prune or when unsure.
+Nesting: actors and systems (external: true for third parties) at the top; system.apps (type "store" for databases, queues, caches); app.components. Refer to objects by path: "System", "System/App", "System/App/Component".
+connections: {from, to, description (purpose), technology (protocol)}. environments in promotion order. pipelines: {name, repository, provider (CI), deployProvider (CD), ships: [paths], stages: [{name, environment?, manual?}]}. deployments: {environment, object, url?, version?}. hosts: {name, kind, technology, provider, environment, parent (host), runs: [paths]}.
+Full guide: resource archlens://docs/sync-format. get_landscape_spec returns the current model in this format.`;
+
+/** Keep a spec to one top-level actor or system and the connections that touch it. */
+export function scopeSpec<
+  T extends {
+    actors?: { name: string }[];
+    systems?: { name: string }[];
+    connections?: { from: string; to: string }[];
+  },
+>(spec: T, scope: string): T {
+  const top = norm(scope.split('/')[0]!);
+  const system = spec.systems?.find((x) => norm(x.name) === top);
+  const actor = spec.actors?.find((x) => norm(x.name) === top);
+  if (!system && !actor)
+    throw new Error(
+      `No top-level system or actor "${scope.split('/')[0]}". Systems: ${(spec.systems ?? []).map((x) => x.name).join(', ') || 'none'}`,
+    );
+  const touches = (p: string) => norm(p.split('/')[0]!) === top;
+  return {
+    ...(actor ? { actors: [actor] } : {}),
+    ...(system ? { systems: [system] } : {}),
+    connections: (spec.connections ?? []).filter((c) => touches(c.from) || touches(c.to)),
+  } as unknown as T;
+}
+
 /**
  * Build the archlens MCP server: tools to read, search and change the model (including a
  * declarative, idempotent `sync_model`), resources with Markdown/JSON views, and agent prompts.
+ * Tool definitions and answers are kept small: agents pay for every character, on every turn.
  */
 export function createArchlensMcpServer(
   backend: McpBackend,
@@ -107,7 +183,7 @@ export function createArchlensMcpServer(
   const server = new McpServer(
     { name: product, version: options.version ?? MCP_SERVER_VERSION },
     {
-      instructions: `${product} holds the C4 architecture model (actors, systems, apps, stores, components, connections) and its delivery (repositories, pipelines, environments) and infrastructure (hosts: where each app runs). Use analyze_impact / resilience_report for what-if failure analysis. Read with describe_landscape / get_landscape_spec / search_model, change with sync_model (declarative, idempotent; dry_run first) or the single-object tools. People watching the landscape see your changes appear live, step by step. All your changes for one request become a single commit in the landscape's history: when you are done, call finish_change with a one-line summary of what you did. The archlens://docs/sync-format resource documents the format.`,
+      instructions: `${product} holds a C4 architecture model (actors, systems, apps, stores, components, connections), its delivery (repositories, pipelines, environments) and infrastructure (hosts). Read with describe_landscape (use depth/scope on big landscapes), search_model and get_object; change with sync_model (declarative, idempotent) or the single-object tools. Refer to objects by path ("System/App"). People watching see your changes live. All your changes for one request become one history commit: pass commit_message to your last sync_model, or call finish_change when done.`,
     },
   );
 
@@ -132,18 +208,19 @@ export function createArchlensMcpServer(
 
   async function landscape(ref?: string): Promise<Landscape> {
     const all = await backend.landscapes.list();
-    if (!ref) {
+    const wanted = ref?.trim() || options.defaultLandscape?.trim();
+    if (!wanted) {
       if (all.length === 1) return all[0]!;
       if (!all.length) throw new Error('There are no landscapes yet; call create_landscape.');
       throw new Error(
-        `Several landscapes exist; pass "landscape": ${all.map((l) => `"${l.name}" (${l.id})`).join(', ')}`,
+        `Several landscapes exist; pass "landscape": ${all.map((l) => `"${l.name}"`).join(', ')}`,
       );
     }
     const found =
-      all.find((l) => l.id === ref.trim()) ?? all.filter((l) => norm(l.name) === norm(ref)).at(0);
+      all.find((l) => l.id === wanted) ?? all.find((l) => norm(l.name) === norm(wanted));
     if (!found)
       throw new Error(
-        `No landscape "${ref}". Available: ${all.map((l) => `"${l.name}"`).join(', ') || 'none'}`,
+        `No landscape "${wanted}". Available: ${all.map((l) => `"${l.name}"`).join(', ') || 'none'}`,
       );
     return found;
   }
@@ -155,7 +232,7 @@ export function createArchlensMcpServer(
     'list_landscapes',
     {
       title: 'List landscapes',
-      description: 'List the architecture landscapes (models) with their ids.',
+      description: 'List the landscapes (models).',
       annotations: { readOnlyHint: true },
     },
     () =>
@@ -175,12 +252,37 @@ export function createArchlensMcpServer(
     {
       title: 'Describe a landscape',
       description:
-        'Markdown overview of a landscape: the object tree (with ids), all connections and the delivery view.',
-      inputSchema: { landscape: LANDSCAPE_ARG },
+        'Markdown view of a landscape. overview: object tree and connections (plus delivery and hosts when unscoped); delivery: repositories, pipelines, environments, what runs and talks to what; infrastructure: hosts and what runs where; resilience: single points of failure, apps without failover.',
+      inputSchema: {
+        landscape: LANDSCAPE_ARG,
+        view: z.enum(['overview', 'delivery', 'infrastructure', 'resilience']).optional(),
+        scope: z
+          .string()
+          .optional()
+          .describe('Overview of one object (path) and what is inside it'),
+        depth: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe('Overview levels to show; 1 = top level with counts (start here when big)'),
+        ids: IDS_ARG,
+      },
       annotations: { readOnlyHint: true },
     },
-    ({ landscape: l }) =>
-      guard(async () => text(landscapeOverviewMarkdown(await snapshotOf(l), { withIds: true }))),
+    ({ landscape: l, view, scope, depth, ids }) =>
+      guard(async () => {
+        const s = await snapshotOf(l);
+        if (view === 'delivery') return fit(deliveryMarkdown(computeDeliveryView(s)), '');
+        if (view === 'infrastructure') return fit(infrastructureMarkdown(s), '');
+        if (view === 'resilience') return fit(resilienceMarkdown(computeResilience(s)), '');
+        const md = landscapeOverviewMarkdown(s, {
+          withIds: ids,
+          depth,
+          scopeId: scope ? findObject(s, scope).id : undefined,
+        });
+        return fit(md, 'Use depth: 1 for the top level, then scope to one system.');
+      }),
   );
 
   server.registerTool(
@@ -188,37 +290,32 @@ export function createArchlensMcpServer(
     {
       title: 'Get the model as a sync spec',
       description:
-        'The current model in the same JSON format sync_model accepts. Read it, edit it, and sync it back.',
-      inputSchema: { landscape: LANDSCAPE_ARG },
+        'The current model as compact JSON in the format sync_model accepts: edit it and sync it back.',
+      inputSchema: {
+        landscape: LANDSCAPE_ARG,
+        scope: z
+          .string()
+          .optional()
+          .describe('Only this top-level system or actor and its connections'),
+      },
       annotations: { readOnlyHint: true },
     },
-    ({ landscape: l }) =>
-      guard(async () => json(await backend.landscapes.spec((await landscape(l)).id))),
-  );
-
-  server.registerTool(
-    'get_delivery',
-    {
-      title: 'Get the delivery view',
-      description:
-        'Where code is stored, the CI/CD pipelines and their stages, the environments, what runs in each, and which services each environment talks to.',
-      inputSchema: { landscape: LANDSCAPE_ARG },
-      annotations: { readOnlyHint: true },
-    },
-    ({ landscape: l }) =>
-      guard(async () => text(deliveryMarkdown(computeDeliveryView(await snapshotOf(l))))),
-  );
-
-  server.registerTool(
-    'get_infrastructure',
-    {
-      title: 'Get the infrastructure',
-      description:
-        'Where everything runs: servers, VMs, NAS, clusters, container runtimes, web hosting and managed services, nested, with the environment each serves and the apps and stores on it.',
-      inputSchema: { landscape: LANDSCAPE_ARG },
-      annotations: { readOnlyHint: true },
-    },
-    ({ landscape: l }) => guard(async () => text(infrastructureMarkdown(await snapshotOf(l)))),
+    ({ landscape: l, scope }) =>
+      guard(async () => {
+        const full = await backend.landscapes.spec((await landscape(l)).id);
+        const spec = scope ? scopeSpec(full, scope) : full;
+        const out = compactJson(spec);
+        if (out.length > MAX_ANSWER_CHARS)
+          return text(
+            `The spec is ${out.length} characters; ask for one system with scope. Top level: ${[
+              ...(full.actors ?? []),
+              ...(full.systems ?? []),
+            ]
+              .map((x) => x.name)
+              .join(', ')}`,
+          );
+        return text(out);
+      }),
   );
 
   server.registerTool(
@@ -226,17 +323,14 @@ export function createArchlensMcpServer(
     {
       title: 'What if it fails?',
       description:
-        'Simulate a failure: what happens if a service (app, store, system) or a host goes down, or slows down. Lists affected services with the dependency path, broken or degraded flows, and affected people. Hosts take nested hosts with them; services that also run on another host of the same environment only lose capacity.',
+        'Simulate a service (app, store, system) or host going down or slowing down: affected services with the dependency path, broken or degraded flows, affected people. Nested hosts fail with their parent; services also running on another host of the same environment only lose capacity.',
       inputSchema: {
         landscape: LANDSCAPE_ARG,
-        target: z
-          .string()
-          .min(1)
-          .describe('Object path ("Webshop/API"), unique name, host name, or id'),
+        target: z.string().min(1).describe('Object path, host name, or id'),
         mode: z
           .enum(['down', 'slow'])
           .default('down')
-          .describe('"down": unavailable. "slow": high latency (asynchronous links absorb it).'),
+          .describe('slow: high latency (asynchronous links absorb it)'),
       },
       annotations: { readOnlyHint: true },
     },
@@ -249,7 +343,7 @@ export function createArchlensMcpServer(
         const t = host
           ? { kind: 'host' as const, id: host.id }
           : { kind: 'object' as const, id: findObject(s, target).id };
-        return text(impactMarkdown(computeImpact(s, t, mode)));
+        return fit(impactMarkdown(computeImpact(s, t, mode)), '');
       }),
   );
 
@@ -258,45 +352,31 @@ export function createArchlensMcpServer(
     {
       title: 'Landscape map',
       description:
-        'All landscapes and the links between them: which system in one landscape depends on which system in another, including landscapes on connected archlens instances.',
-      inputSchema: {},
+        'All landscapes and which system in one depends on which system in another, including connected archlens instances.',
       annotations: { readOnlyHint: true },
     },
     () =>
       guard(async () => {
         if (!backend.map) throw new Error('This archlens server does not provide a landscape map.');
         const m = await backend.map();
-        return text(landscapeMapMarkdown(buildLandscapeMap(m.local, m.remotes ?? [])));
+        return fit(landscapeMapMarkdown(buildLandscapeMap(m.local, m.remotes ?? [])), '');
       }),
-  );
-
-  server.registerTool(
-    'resilience_report',
-    {
-      title: 'Resilience report',
-      description:
-        'Single points of failure ranked by impact (production first), apps running on a single host without failover, apps not placed on any infrastructure, and services nothing depends on.',
-      inputSchema: { landscape: LANDSCAPE_ARG },
-      annotations: { readOnlyHint: true },
-    },
-    ({ landscape: l }) =>
-      guard(async () => text(resilienceMarkdown(computeResilience(await snapshotOf(l))))),
   );
 
   server.registerTool(
     'search_model',
     {
       title: 'Search the model',
-      description:
-        'Find objects by name, description, technology or tag (case-insensitive). Returns paths and ids.',
+      description: 'Find objects by name, description, technology or tag; returns their paths.',
       inputSchema: {
         landscape: LANDSCAPE_ARG,
-        query: z.string().min(1).describe('Text to look for'),
-        type: z.enum(OBJECT_TYPES).optional().describe('Only objects of this type'),
+        query: z.string().min(1),
+        type: z.enum(OBJECT_TYPES).optional(),
+        ids: IDS_ARG,
       },
       annotations: { readOnlyHint: true },
     },
-    ({ landscape: l, query, type }) =>
+    ({ landscape: l, query, type, ids }) =>
       guard(async () => {
         const s = await snapshotOf(l);
         const index = indexById(s.objects);
@@ -307,13 +387,14 @@ export function createArchlensMcpServer(
             [o.name, o.description, ...o.technologies, ...o.tags].some((f) => norm(f).includes(q)),
         );
         if (!hits.length) return text(`No objects match "${query}".`);
-        return text(
+        return fit(
           hits
             .map(
               (o) =>
-                `- ${pathOf(o, index)} (${o.type}${o.external ? ', external' : ''}, id: ${o.id})${o.technologies.length ? ` [${o.technologies.join(', ')}]` : ''}`,
+                `- ${pathOf(o, index)} (${o.type}${o.external ? ', external' : ''}${ids ? `, id: ${o.id}` : ''})${o.technologies.length ? ` [${o.technologies.join(', ')}]` : ''}`,
             )
             .join('\n'),
+          'Search for something more specific, or pass type.',
         );
       }),
   );
@@ -322,78 +403,92 @@ export function createArchlensMcpServer(
     'get_object',
     {
       title: 'Get an object',
-      description: 'An object with its children and all incoming and outgoing connections.',
+      description: 'An object with its children and its incoming and outgoing connections.',
       inputSchema: {
         landscape: LANDSCAPE_ARG,
-        object: z.string().describe('Object id, path ("System/App") or unique name'),
+        object: z.string().describe('Path ("System/App"), unique name or id'),
+        ids: IDS_ARG,
       },
       annotations: { readOnlyHint: true },
     },
-    ({ landscape: l, object }) =>
+    ({ landscape: l, object, ids }) =>
       guard(async () => {
         const s = await snapshotOf(l);
         const o = findObject(s, object);
         const index = indexById(s.objects);
         const p = (id: string) => (index.get(id) ? pathOf(index.get(id)!, index) : id);
-        return json({
-          ...o,
-          path: pathOf(o, index),
-          children: s.objects
-            .filter((c) => c.parentId === o.id)
-            .map((c) => ({ id: c.id, name: c.name, type: c.type })),
-          outgoing: s.connections
-            .filter((c) => c.originId === o.id)
-            .map((c) => ({
-              id: c.id,
-              to: p(c.targetId),
-              description: c.description,
-              technology: c.technology,
-            })),
-          incoming: s.connections
-            .filter((c) => c.targetId === o.id)
-            .map((c) => ({
-              id: c.id,
-              from: p(c.originId),
-              description: c.description,
-              technology: c.technology,
-            })),
-        });
+        const id = <T extends object>(v: string, rest: T) => (ids ? { id: v, ...rest } : rest);
+        return text(
+          compactJson(
+            id(o.id, {
+              path: pathOf(o, index),
+              type: o.type,
+              external: o.external,
+              description: o.description,
+              technologies: o.technologies,
+              tags: o.tags,
+              links: o.links,
+              children: s.objects
+                .filter((c) => c.parentId === o.id)
+                .map((c) => id(c.id, { name: c.name, type: c.type })),
+              outgoing: s.connections
+                .filter((c) => c.originId === o.id)
+                .map((c) =>
+                  id(c.id, {
+                    to: p(c.targetId),
+                    description: c.description,
+                    technology: c.technology,
+                  }),
+                ),
+              incoming: s.connections
+                .filter((c) => c.targetId === o.id)
+                .map((c) =>
+                  id(c.id, {
+                    from: p(c.originId),
+                    description: c.description,
+                    technology: c.technology,
+                  }),
+                ),
+            }),
+          ),
+        );
       }),
   );
 
-  server.registerTool(
-    'export_landscape',
-    {
-      title: 'Export a landscape',
-      description: 'Full JSON export (backup/import format) of a landscape, including layout.',
-      inputSchema: { landscape: LANDSCAPE_ARG },
-      annotations: { readOnlyHint: true },
-    },
-    ({ landscape: l }) =>
-      guard(async () => json(await backend.landscapes.export((await landscape(l)).id))),
-  );
-
   // --- write tools -----------------------------------------------------------
+
+  async function commit(landscapeId: string, name: string, message: string) {
+    if (!backend.history) return 'This server keeps no history.';
+    const c = await backend.history.finishAgentChange(landscapeId, message);
+    return c
+      ? `Committed ${c.shortId} to ${name}: ${c.message} (${c.changeCount} change(s)).`
+      : `Nothing to commit in ${name}: no open change of yours.`;
+  }
 
   server.registerTool(
     'sync_model',
     {
       title: 'Sync the model (declarative)',
-      description: `Make the model match a JSON spec describing actors, systems (with apps/stores and their components), connections, environments, pipelines and deployments. Matches by name and is idempotent, so running it twice changes nothing. Omitted fields stay unchanged, and nothing is deleted unless prune is true. Run with dry_run first and check the summary. New objects are placed on diagrams automatically.\n\n${SYNC_FORMAT_GUIDE}`,
+      description: SYNC_DESCRIPTION,
       inputSchema: {
         landscape: LANDSCAPE_ARG,
         spec: SyncSpecSchema,
-        dry_run: z.boolean().optional().describe('Only return the plan, change nothing'),
+        dry_run: z.boolean().optional().describe('Only return the plan'),
         prune: z
           .boolean()
           .optional()
           .describe(
-            'Also delete children of listed systems/apps and connections between listed objects that the spec does not mention',
+            'Also delete children of listed systems/apps and connections between listed objects that the spec leaves out',
           ),
+        commit_message: z
+          .string()
+          .max(500)
+          .optional()
+          .describe('One line (like a git commit message): applies and commits your whole change'),
       },
       annotations: { idempotentHint: true, destructiveHint: false },
     },
-    ({ landscape: l, spec, dry_run, prune }) =>
+    ({ landscape: l, spec, dry_run, prune, commit_message }) =>
       guard(async () => {
         const target = await landscape(l);
         const r = await backend.landscapes.sync(target.id, spec, { dryRun: dry_run, prune });
@@ -407,7 +502,9 @@ export function createArchlensMcpServer(
         if (plan.warnings.length)
           lines.push('', 'Warnings:', ...plan.warnings.map((w) => `- ${w}`));
         if (dry_run && plan.summary.length) lines.push('', 'Run again without dry_run to apply.');
-        return text(lines.join('\n'));
+        if (!dry_run && commit_message?.trim())
+          lines.push('', await commit(target.id, target.name, commit_message.trim()));
+        return fit(lines.join('\n'), '');
       }),
   );
 
@@ -416,26 +513,17 @@ export function createArchlensMcpServer(
     {
       title: 'Finish (commit) your change',
       description:
-        "Call once when you have finished all the changes for the user's request. Everything you changed in this landscape since your last finish_change becomes one commit in its git-style history, with this message; your next edits start a new commit. People can review, revert or restore it in the History view.",
+        "Call once when the user's request is done (unless your last sync_model had commit_message): everything you changed in this landscape since then becomes one history commit with this message.",
       inputSchema: {
         landscape: LANDSCAPE_ARG,
-        message: z
-          .string()
-          .max(500)
-          .describe('One line describing what you changed, like a git commit message'),
+        message: z.string().max(500).describe('One line, like a git commit message'),
       },
       annotations: { idempotentHint: true, destructiveHint: false },
     },
     ({ landscape: l, message }) =>
       guard(async () => {
         const target = await landscape(l);
-        if (!backend.history) return text('This archlens server has no history yet.');
-        const c = await backend.history.finishAgentChange(target.id, message);
-        return text(
-          c
-            ? `Committed ${c.shortId} to ${target.name}: ${c.message} (${c.changeCount} change(s)).`
-            : `Nothing to commit in ${target.name}: no open change of yours.`,
-        );
+        return text(await commit(target.id, target.name, message));
       }),
   );
 
@@ -461,12 +549,12 @@ export function createArchlensMcpServer(
     {
       title: 'Create an object',
       description:
-        'Create one actor, system, app, store or component. Apps/stores need a system parent, and components need an app parent. Prefer sync_model for many changes.',
+        'Create one actor, system, app, store or component (apps/stores inside a system, components inside an app). Prefer sync_model for several changes.',
       inputSchema: {
         landscape: LANDSCAPE_ARG,
         type: z.enum(OBJECT_TYPES),
         name: z.string().min(1).max(200),
-        parent: z.string().optional().describe('Parent id, path or unique name'),
+        parent: z.string().optional().describe('Parent path'),
         ...ObjectFields,
       },
     },
@@ -475,9 +563,7 @@ export function createArchlensMcpServer(
         const s = await snapshotOf(l);
         const parentId = parent ? findObject(s, parent).id : null;
         const r = await backend.objects.create(s.landscape.id, { ...input, parentId });
-        return text(
-          `Created ${r.data.object.type} "${r.data.object.name}" (id: ${r.data.object.id}).`,
-        );
+        return text(`Created ${r.data.object.type} "${r.data.object.name}".`);
       }),
   );
 
@@ -488,9 +574,9 @@ export function createArchlensMcpServer(
       description: 'Rename an object, change its fields or move it to another parent.',
       inputSchema: {
         landscape: LANDSCAPE_ARG,
-        object: z.string().describe('Object id, path or unique name'),
+        object: z.string().describe('Path, unique name or id'),
         name: z.string().min(1).max(200).optional(),
-        parent: z.string().optional().describe('New parent id, path or name'),
+        parent: z.string().optional().describe('New parent path ("" for top level)'),
         ...ObjectFields,
       },
     },
@@ -508,35 +594,14 @@ export function createArchlensMcpServer(
   );
 
   server.registerTool(
-    'delete_object',
-    {
-      title: 'Delete an object',
-      description:
-        'Delete an object from the model together with its children, connections, diagrams and placements.',
-      inputSchema: { landscape: LANDSCAPE_ARG, object: z.string() },
-      annotations: { destructiveHint: true },
-    },
-    ({ landscape: l, object }) =>
-      guard(async () => {
-        const s = await snapshotOf(l);
-        const o = findObject(s, object);
-        const r = await backend.objects.delete(o.id);
-        return text(
-          `Deleted "${o.name}" (${r.data.objectIds.length} object(s), ${r.data.connectionIds.length} connection(s)).`,
-        );
-      }),
-  );
-
-  server.registerTool(
     'create_connection',
     {
       title: 'Connect two objects',
-      description:
-        'Add a connection: `from` uses/calls `to`. Describe the purpose; put the protocol in technology.',
+      description: '`from` uses/calls `to`. Describe the purpose; put the protocol in technology.',
       inputSchema: {
         landscape: LANDSCAPE_ARG,
-        from: z.string().describe('Origin id, path or unique name'),
-        to: z.string().describe('Target id, path or unique name'),
+        from: z.string().describe('Path'),
+        to: z.string().describe('Path'),
         description: z.string().max(500).optional(),
         technology: z.string().max(200).optional(),
         direction: ConnectionDirectionSchema.optional(),
@@ -545,12 +610,12 @@ export function createArchlensMcpServer(
     ({ landscape: l, from, to, ...rest }) =>
       guard(async () => {
         const s = await snapshotOf(l);
-        const r = await backend.connections.create(s.landscape.id, {
+        await backend.connections.create(s.landscape.id, {
           originId: findObject(s, from).id,
           targetId: findObject(s, to).id,
           ...rest,
         });
-        return text(`Connected ${from} → ${to} (id: ${r.data.id}).`);
+        return text(`Connected ${from} -> ${to}.`);
       }),
   );
 
@@ -558,73 +623,67 @@ export function createArchlensMcpServer(
     'update_connection',
     {
       title: 'Update a connection',
-      description:
-        'Change the description, technology or direction of a connection (ids from get_object).',
+      description: 'Change the description, technology or direction of a connection.',
       inputSchema: {
-        connection_id: z.string(),
+        landscape: LANDSCAPE_ARG,
+        connection: z.string().describe('"From -> To" (paths) or id'),
         description: z.string().max(500).optional(),
         technology: z.string().max(200).optional(),
         direction: ConnectionDirectionSchema.optional(),
       },
     },
-    ({ connection_id, ...patch }) =>
+    ({ landscape: l, connection, ...patch }) =>
       guard(async () => {
+        const c = findConnection(await snapshotOf(l), connection);
         const input = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
-        await backend.connections.update(connection_id, input);
+        await backend.connections.update(c.id, input);
         return text('Connection updated.');
       }),
   );
 
   server.registerTool(
-    'delete_connection',
+    'delete',
     {
-      title: 'Delete a connection',
-      description: 'Delete a connection from the model (and from flows that use it).',
-      inputSchema: { connection_id: z.string() },
+      title: 'Delete something',
+      description:
+        'Delete an object (with its children, connections and diagrams), a connection (also from flows), an environment or a pipeline.',
+      inputSchema: {
+        landscape: LANDSCAPE_ARG,
+        kind: z.enum(['object', 'connection', 'environment', 'pipeline']),
+        ref: z
+          .string()
+          .describe('Object path; connection "From -> To"; environment or pipeline name; or an id'),
+      },
       annotations: { destructiveHint: true },
     },
-    ({ connection_id }) =>
+    ({ landscape: l, kind, ref }) =>
       guard(async () => {
-        await backend.connections.delete(connection_id);
-        return text('Connection deleted.');
+        const s = await snapshotOf(l);
+        if (kind === 'object') {
+          const o = findObject(s, ref);
+          const r = await backend.objects.delete(o.id);
+          return text(
+            `Deleted "${o.name}" (${r.data.objectIds.length} object(s), ${r.data.connectionIds.length} connection(s)).`,
+          );
+        }
+        if (kind === 'connection') {
+          await backend.connections.delete(findConnection(s, ref).id);
+          return text('Connection deleted.');
+        }
+        const list = kind === 'environment' ? s.environments : s.pipelines;
+        const item = list.find((x) => x.id === ref.trim() || norm(x.name) === norm(ref));
+        if (!item)
+          throw new Error(
+            `No ${kind} "${ref}". There are: ${list.map((x) => x.name).join(', ') || 'none'}`,
+          );
+        await (kind === 'environment' ? backend.environments : backend.pipelines).delete(item.id);
+        return text(`Deleted ${kind} ${item.name}.`);
       }),
   );
 
-  server.registerTool(
-    'delete_environment',
-    {
-      title: 'Delete an environment',
-      description: 'Delete an environment; pipeline stages stop deploying to it.',
-      inputSchema: { landscape: LANDSCAPE_ARG, name: z.string() },
-      annotations: { destructiveHint: true },
-    },
-    ({ landscape: l, name }) =>
-      guard(async () => {
-        const s = await snapshotOf(l);
-        const env = s.environments.find((e) => norm(e.name) === norm(name) || e.id === name);
-        if (!env) throw new Error(`No environment "${name}"`);
-        await backend.environments.delete(env.id);
-        return text(`Deleted environment ${env.name}.`);
-      }),
-  );
-
-  server.registerTool(
-    'delete_pipeline',
-    {
-      title: 'Delete a pipeline',
-      description: 'Delete a CI/CD pipeline.',
-      inputSchema: { landscape: LANDSCAPE_ARG, name: z.string() },
-      annotations: { destructiveHint: true },
-    },
-    ({ landscape: l, name }) =>
-      guard(async () => {
-        const s = await snapshotOf(l);
-        const p = s.pipelines.find((x) => norm(x.name) === norm(name) || x.id === name);
-        if (!p) throw new Error(`No pipeline "${name}"`);
-        await backend.pipelines.delete(p.id);
-        return text(`Deleted pipeline ${p.name}.`);
-      }),
-  );
+  // Advertise lean schemas: validation keywords and long $refs cost agents tokens on every turn
+  // and tell them nothing (the server still validates every call with the full schema).
+  leanToolSchema(server);
 
   // --- resources -----------------------------------------------------------
 

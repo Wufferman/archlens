@@ -309,11 +309,10 @@ function ConnectTab({ local }: { local: boolean }) {
       <p className="text-sm text-slate-500">
         MCP lets an AI agent read and update this model while it works in your codebase. Tools
         include <code>get_landscape_spec</code>, <code>sync_model</code> (declarative and
-        idempotent), <code>search_model</code>, <code>get_delivery</code>,{' '}
-        <code>get_infrastructure</code>, <code>analyze_impact</code>, <code>resilience_report</code>{' '}
-        and single-object edits. Prompts include <code>document_codebase</code>,{' '}
-        <code>update_delivery</code>, <code>map_infrastructure</code> and{' '}
-        <code>review_architecture</code>.
+        idempotent), <code>describe_landscape</code> (overview, delivery, infrastructure and
+        resilience views), <code>search_model</code>, <code>analyze_impact</code> and single-object
+        edits. Prompts include <code>document_codebase</code>, <code>update_delivery</code>,{' '}
+        <code>map_infrastructure</code> and <code>review_architecture</code>.
       </p>
       <CopyBlock label="MCP endpoint (Streamable HTTP)" text={url} testId="mcp-url" />
       <CopyBlock label="Claude Code" text={`claude mcp add --transport http ${name} ${url}`} />

@@ -103,3 +103,7 @@
 - **2026-12-05:** Fix: a change made between opening a landscape and its live stream connecting
   (e.g. an AI agent's first step) was never shown; the first connection now resyncs, and a
   background reload can no longer undo an edit applied while it was on its way.
+- **2026-12-05:** Leaner MCP: tool list 24,900 → 12,900 characters (22 → 15 tools, lean schemas),
+  paths instead of ids, compact JSON, `depth`/`scope` for big landscapes (a 650-object overview:
+  65,000 → 1,600 characters at depth 1), answer cap, `commit_message` on `sync_model`, and a
+  default landscape per connection: a typical agent edit goes from five calls to two.

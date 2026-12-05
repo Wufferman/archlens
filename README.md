@@ -236,10 +236,10 @@ archlens never calls an AI service itself. It gives your agent what it needs:
   claude mcp add --transport http archlens http://localhost:8080/mcp
   ```
 
-  Tools include `get_landscape_spec`, `sync_model` (declarative and idempotent, with dry runs),
-  `describe_landscape`, `search_model`, `get_delivery`, `get_infrastructure`, `analyze_impact`,
-  `resilience_report` and single-object edits. There are also
-  resources and prompts. A stdio server ships in the image (`node dist/mcp.js`).
+  Tools include `get_landscape_spec`, `sync_model` (declarative and idempotent, commits in the
+  same call), `describe_landscape` (overview, delivery, infrastructure and resilience views, with
+  depth and scope for big landscapes), `search_model`, `analyze_impact` and single-object edits,
+  all kept small to save agents' tokens. There are also resources and prompts. A stdio server ships in the image (`node dist/mcp.js`).
 
 Details: [docs/ai-and-mcp.md](docs/ai-and-mcp.md).
 

@@ -227,6 +227,21 @@ describe('REST API', () => {
       params: { name: 'list_landscapes', arguments: {} },
     });
     expect(call.json().result.content[0].text).toContain('id:');
+    // A default landscape for the connection: header or ?landscape=.
+    await app.inject({ method: 'POST', url: '/api/landscapes', payload: { name: 'Second' } });
+    const describe = { name: 'describe_landscape', arguments: { depth: 1 } };
+    const bare = await post({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: describe });
+    expect(bare.json().result.content[0].text).toMatch(/Several landscapes/);
+    const viaQuery = await app.inject({
+      method: 'POST',
+      url: '/mcp?landscape=Second',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      payload: { jsonrpc: '2.0', id: 5, method: 'tools/call', params: describe },
+    });
+    expect(viaQuery.json().result.content[0].text).toMatch(/^# Second/);
     expect((await app.inject({ method: 'GET', url: '/mcp' })).statusCode).toBe(405);
   });
 

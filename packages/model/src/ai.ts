@@ -66,43 +66,111 @@ function objectLine(o: ModelObject, depth: number, withIds: boolean) {
   return `${bullet(depth)}${bits.join(' ')}`;
 }
 
-/** Markdown overview: object tree, connections and delivery. */
+export interface OverviewOptions {
+  /** Show object ids (paths work everywhere, so ids are only needed by older clients). */
+  withIds?: boolean;
+  /** Only this object and what is inside it, and the connections that touch them. */
+  scopeId?: string;
+  /**
+   * Levels of nesting to show (1: top level only). Deeper objects are counted, and their
+   * connections are lifted to the deepest shown ancestor, like on a context diagram.
+   */
+  depth?: number;
+}
+
+/** Markdown overview: object tree, connections, and (for the whole landscape) delivery and hosts. */
 export function landscapeOverviewMarkdown(
   s: LandscapeSnapshot,
-  options: { withIds?: boolean } = {},
+  options: OverviewOptions = {},
 ): string {
   const withIds = options.withIds ?? false;
+  const depth = options.depth && options.depth > 0 ? options.depth : Infinity;
   const index = indexById(s.objects);
   const byName = (a: ModelObject, b: ModelObject) => a.name.localeCompare(b.name);
-  const lines: string[] = [`# ${s.landscape.name}`];
-  if (s.landscape.description) lines.push('', s.landscape.description);
-  if (withIds) lines.push('', `Landscape id: \`${s.landscape.id}\``);
-  lines.push('', `## Model (${s.objects.length} objects)`);
-  const walk = (parentId: string | null, depth: number) => {
-    for (const o of s.objects.filter((x) => (x.parentId ?? null) === parentId).sort(byName)) {
-      lines.push(objectLine(o, depth, withIds));
-      walk(o.id, depth + 1);
-    }
-  };
-  walk(null, 0);
-  if (!s.objects.length) lines.push('_empty_');
+  const scope = options.scopeId ? index.get(options.scopeId) : undefined;
+  const children = new Map<string | null, ModelObject[]>();
+  for (const o of s.objects) {
+    const k = o.parentId ?? null;
+    children.set(k, [...(children.get(k) ?? []), o]);
+  }
+  const countInside = (id: string): number =>
+    (children.get(id) ?? []).reduce((n, c) => n + 1 + countInside(c.id), 0);
   const pathOf = (id: string) => {
     const o = index.get(id);
     return o ? [...ancestorsOf(o.id, index).reverse(), o].map((x) => x.name).join('/') : id;
   };
-  lines.push('', `## Connections (${s.connections.length})`);
+
+  // Objects shown, and for every object the shown object that stands for it.
+  const shown = new Set<string>();
+  const lines: string[] = [`# ${s.landscape.name}${scope ? ` › ${pathOf(scope.id)}` : ''}`];
+  if (!scope && s.landscape.description) lines.push('', s.landscape.description);
+  if (withIds) lines.push('', `Landscape id: \`${s.landscape.id}\``);
+  const inScope = scope ? countInside(scope.id) + 1 : s.objects.length;
+  lines.push('', `## Model (${inScope} objects)`);
+  const line = (o: ModelObject, d: number) => {
+    let l = objectLine(o, d, withIds);
+    if (d + 1 >= depth) {
+      const n = countInside(o.id);
+      if (n) l += ` (+${n} inside)`;
+    }
+    return l;
+  };
+  const walk = (parentId: string | null, d: number) => {
+    for (const o of [...(children.get(parentId) ?? [])].sort(byName)) {
+      shown.add(o.id);
+      lines.push(line(o, d));
+      if (d + 1 < depth) walk(o.id, d + 1);
+    }
+  };
+  if (scope) {
+    shown.add(scope.id);
+    lines.push(line(scope, 0));
+    if (depth > 1) walk(scope.id, 1);
+  } else walk(null, 0);
+  if (!s.objects.length) lines.push('_empty_');
+
+  const insideScope = (id: string) =>
+    !scope || id === scope.id || ancestorsOf(id, index).some((a) => a.id === scope.id);
+  const visible = (id: string): string | null => {
+    if (shown.has(id)) return id;
+    const up = ancestorsOf(id, index).find((a) => shown.has(a.id));
+    return up?.id ?? null;
+  };
+  const conns = new Map<
+    string,
+    { from: string; to: string; arrow: string; extra: string; n: number }
+  >();
   for (const c of s.connections) {
+    if (scope && !insideScope(c.originId) && !insideScope(c.targetId)) continue;
+    // Outside the scope the far end is shown by its full path; inside, lifted to what is shown.
+    const from = insideScope(c.originId) ? visible(c.originId) : c.originId;
+    const to = insideScope(c.targetId) ? visible(c.targetId) : c.targetId;
+    if (!from || !to || from === to) continue;
     const arrow = c.direction === 'bidirectional' ? '↔' : c.direction === 'none' ? '—' : '→';
-    const extra = [c.description, c.technology && `[${c.technology}]`].filter(Boolean).join(' ');
+    const lifted = from !== c.originId || to !== c.targetId;
+    const extra = lifted
+      ? ''
+      : [c.description, c.technology && `[${c.technology}]`].filter(Boolean).join(' ');
+    const key = `${from}|${to}|${arrow}|${extra}`;
+    const e = conns.get(key);
+    if (e) e.n++;
+    else conns.set(key, { from, to, arrow, extra, n: 1 });
+  }
+  lines.push('', `## Connections (${conns.size})`);
+  for (const c of conns.values()) {
+    const times = c.n > 1 ? ` (${c.n} connections)` : '';
     lines.push(
-      `- ${pathOf(c.originId)} ${arrow} ${pathOf(c.targetId)}${extra ? `: ${extra}` : ''}`,
+      `- ${pathOf(c.from)} ${c.arrow} ${pathOf(c.to)}${c.extra ? `: ${c.extra}` : ''}${times}`,
     );
   }
-  if (!s.connections.length) lines.push('_none_');
-  if (s.environments.length || s.pipelines.length) {
-    lines.push('', deliveryMarkdown(computeDeliveryView(s), 3));
+  if (!conns.size) lines.push('_none_');
+  if (!scope && depth === Infinity) {
+    if (s.environments.length || s.pipelines.length)
+      lines.push('', deliveryMarkdown(computeDeliveryView(s), 3));
+    if (s.hosts.length) lines.push('', infrastructureMarkdown(s, 3));
+  } else if (s.environments.length || s.pipelines.length || s.hosts.length) {
+    lines.push('', '_Delivery and infrastructure: ask for the delivery or infrastructure view._');
   }
-  if (s.hosts.length) lines.push('', infrastructureMarkdown(s, 3));
   return lines.join('\n');
 }
 
@@ -295,9 +363,9 @@ export function buildAgentPrompt(o: PromptOptions): string {
       '',
       `Use the ${product} MCP tools:`,
       `- \`get_landscape_spec\` with landscape "${o.landscapeId ?? o.landscapeName}" to read the current model in sync format`,
-      '- `sync_model` with `dry_run: true` first, check the summary and warnings, then run it again without `dry_run`',
-      '- `describe_landscape`, `get_delivery` and `get_infrastructure` for a readable overview; `search_model` to find objects',
-      '- `analyze_impact` and `resilience_report` to see what breaks when a service or host fails',
+      '- `sync_model` to apply your changes; pass `commit_message` (one line) on the last call so the whole change becomes one history commit. Use `dry_run: true` first only with `prune`',
+      '- `describe_landscape` for a readable overview (`depth: 1` and `scope` on big landscapes; `view` for delivery, infrastructure or resilience); `search_model` and `get_object` to find things',
+      '- `analyze_impact` to see what breaks when a service or host fails',
       'The tool descriptions and the `archlens://docs/sync-format` resource explain the format.',
     );
     if (o.task === 'review_architecture') {

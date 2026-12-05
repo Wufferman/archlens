@@ -222,13 +222,14 @@ test('MCP endpoint answers through the web proxy', async ({ page, request }) => 
   await page.goto('./');
   const url = new URL('mcp', page.url()).toString();
   const headers = { accept: 'application/json, text/event-stream' };
+  // The landscape can be chosen once for the connection instead of on every call.
   const r = await request.post(url, {
-    headers,
+    headers: { ...headers, 'x-archlens-landscape': 'Webshop' },
     data: {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'get_delivery', arguments: { landscape: 'Webshop' } },
+      params: { name: 'describe_landscape', arguments: { view: 'delivery' } },
     },
   });
   expect(r.ok()).toBe(true);

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServices } from '@archlens/core';
+import { AGENT_AUTHOR } from '@archlens/model';
 import { MemoryRepository } from '@archlens/storage/node';
 import { createArchlensMcpServer, createHttpBackend } from '../src';
 
@@ -38,18 +39,14 @@ describe('archlens MCP server', () => {
       'list_landscapes',
       'describe_landscape',
       'get_landscape_spec',
-      'get_delivery',
-      'get_infrastructure',
       'analyze_impact',
-      'resilience_report',
       'search_model',
       'get_object',
       'sync_model',
       'create_object',
       'update_object',
-      'delete_object',
+      'delete',
       'create_connection',
-      'export_landscape',
     ])
       expect(tools).toContain(t);
     const sync = (await client.listTools()).tools.find((t) => t.name === 'sync_model')!;
@@ -107,7 +104,7 @@ describe('archlens MCP server', () => {
 
     const overview = (await call('describe_landscape', { landscape: 'shop' })).text;
     expect(overview).toContain('Shop/Web → Stripe: Charges cards [HTTPS]');
-    const delivery = (await call('get_delivery')).text;
+    const delivery = (await call('describe_landscape', { view: 'delivery' })).text;
     expect(delivery).toContain('Stripe [external] (https://api.stripe.com)');
     expect(delivery).toContain('Build › Release → Production');
     expect((await call('search_model', { query: 'postgres' })).text).toContain('Shop/DB');
@@ -148,7 +145,7 @@ describe('archlens MCP server', () => {
       (await call('update_object', { object: 'Api', name: 'API', technologies: ['Go'] })).text,
     ).toContain('API');
     expect((await call('get_object', { object: 'nope' })).isError).toBe(true);
-    expect((await call('delete_object', { object: 'Core' })).text).toMatch(/2 object/);
+    expect((await call('delete', { kind: 'object', ref: 'Core' })).text).toMatch(/2 object/);
     await call('create_landscape', { name: 'Two' });
     expect((await call('describe_landscape')).text).toMatch(/Several landscapes/);
     const prompt = await client.getPrompt({
@@ -162,8 +159,12 @@ describe('archlens MCP server', () => {
     const { call, svc } = ctx;
     await svc.landscapes.seedDemo();
     // The demo has two landscapes: tools say which one they mean.
-    expect((await call('get_infrastructure')).text).toMatch(/Several landscapes exist/);
-    const infra = (await call('get_infrastructure', { landscape: 'Webshop' })).text;
+    expect((await call('describe_landscape', { view: 'infrastructure' })).text).toMatch(
+      /Several landscapes exist/,
+    );
+    const infra = (
+      await call('describe_landscape', { landscape: 'Webshop', view: 'infrastructure' })
+    ).text;
     expect(infra).toContain('**NAS Docker** (container-runtime, Docker Compose)');
     const map = (await call('get_landscape_map')).text;
     expect(map).toContain('- Webshop / API → Back office / ERP: Sends paid orders [REST]');
@@ -180,9 +181,99 @@ describe('archlens MCP server', () => {
     expect(
       (await call('analyze_impact', { landscape: 'Webshop', target: 'nothing' })).isError,
     ).toBe(true);
-    const rep = (await call('resilience_report', { landscape: 'Webshop' })).text;
+    const rep = (await call('describe_landscape', { landscape: 'Webshop', view: 'resilience' }))
+      .text;
     expect(rep).toContain('## Single points of failure (worst first)');
     expect(rep).toContain('Message broker VM');
+  });
+
+  it('keeps definitions and answers small', async () => {
+    const { client, call, svc } = ctx;
+    const tools = (await client.listTools()).tools;
+    expect(tools).toHaveLength(15);
+    const sync = tools.find((t) => t.name === 'sync_model')!;
+    const schema = JSON.stringify(sync.inputSchema);
+    // Lean schemas: structure without validation-only keywords (the server still validates).
+    expect(schema).toContain('deployProvider');
+    expect(schema).not.toMatch(/maxLength|additionalProperties|"\$schema"/);
+    // Was 24,900 characters (22 tools, the format guide inlined, full validation schemas).
+    expect(JSON.stringify(tools).length).toBeLessThan(13_000);
+    await svc.landscapes.seedDemo();
+    const L = { landscape: 'Webshop' };
+    // Paths, not ids, unless asked for.
+    const overview = (await call('describe_landscape', L)).text;
+    expect(overview).not.toMatch(/`[0-9a-f-]{36}`/);
+    expect((await call('describe_landscape', { ...L, ids: true })).text).toMatch(/`[0-9a-f-]{36}`/);
+    // depth 1: the top level with counts, connections lifted to it.
+    const top = (await call('describe_landscape', { ...L, depth: 1 })).text;
+    expect(top).toContain('**Webshop** (system)');
+    expect(top).toMatch(/\(\+\d+ inside\)/);
+    expect(top).not.toContain('Order Service');
+    expect(top).toContain('Webshop → Payment Provider');
+    // scope: one object and what is inside it.
+    const api = (await call('describe_landscape', { ...L, scope: 'Webshop/API' })).text;
+    expect(api).toContain('# Webshop › Webshop/API');
+    expect(api).toContain('Order Service');
+    expect(api).not.toContain('**Customer**');
+    // Compact JSON without empty fields.
+    const obj = (await call('get_object', { ...L, object: 'Webshop/API' })).text;
+    expect(obj).not.toContain('\n');
+    expect(obj).not.toMatch(/createdAt|landscapeId|"tags":\[\]/);
+    expect(JSON.parse(obj).path).toBe('Webshop/API');
+    const spec = JSON.parse((await call('get_landscape_spec', { ...L, scope: 'Webshop' })).text);
+    expect(spec.systems.map((x: { name: string }) => x.name)).toEqual(['Webshop']);
+    expect(spec.connections.length).toBeGreaterThan(0);
+    expect((await call('get_landscape_spec', { ...L, scope: 'Nope' })).isError).toBe(true);
+  });
+
+  it('addresses connections by path, deletes anything with one tool', async () => {
+    const { call } = ctx;
+    await call('create_landscape', { name: 'C' });
+    await call('sync_model', {
+      spec: {
+        systems: [{ name: 'A' }, { name: 'B' }],
+        connections: [{ from: 'A', to: 'B', description: 'Uses' }],
+        environments: [{ name: 'Test' }],
+      },
+    });
+    expect(
+      (await call('update_connection', { connection: 'A -> B', technology: 'gRPC' })).text,
+    ).toBe('Connection updated.');
+    expect(JSON.parse((await call('get_object', { object: 'A' })).text).outgoing[0]).toEqual({
+      to: 'B',
+      description: 'Uses',
+      technology: 'gRPC',
+    });
+    expect((await call('delete', { kind: 'connection', ref: 'B -> A' })).isError).toBe(true);
+    expect((await call('delete', { kind: 'connection', ref: 'A → B' })).text).toBe(
+      'Connection deleted.',
+    );
+    expect((await call('delete', { kind: 'environment', ref: 'test' })).text).toContain('Test');
+    expect((await call('delete', { kind: 'pipeline', ref: 'x' })).text).toMatch(/No pipeline/);
+  });
+
+  it('applies and commits in one call; a default landscape saves naming it', async () => {
+    // As inside the archlens server: MCP calls are the AI agent's.
+    const svc = createServices(new MemoryRepository(), { author: () => AGENT_AUTHOR });
+    await svc.landscapes.seedDemo();
+    const server = createArchlensMcpServer({ ...svc }, { defaultLandscape: 'Webshop' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(a);
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    await client.connect(b);
+    const r = (await client.callTool({
+      name: 'sync_model',
+      arguments: {
+        spec: { systems: [{ name: 'Reviews', description: 'Customer reviews' }] },
+        commit_message: 'Add reviews',
+      },
+    })) as TextResult;
+    expect(r.isError).toBeFalsy();
+    expect(r.content[0]!.text).toMatch(/Applied 1 change/);
+    expect(r.content[0]!.text).toMatch(/Committed \w+ to Webshop: Add reviews/);
+    const landscape = (await svc.landscapes.list()).find((l) => l.name === 'Webshop')!;
+    const { commits } = await svc.history.list(landscape.id);
+    expect(commits[0]).toMatchObject({ message: 'Add reviews', authorName: 'AI agent' });
   });
 
   it('works against the REST API through the HTTP backend', async () => {

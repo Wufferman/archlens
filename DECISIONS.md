@@ -262,3 +262,19 @@ Format: date — decision — why — alternative considered.
   entrypoint rather than by a manifest generated in the page (blob/data manifests can't use a
   relative `start_url` and are ignored by some browsers). Playwright blocks service workers by
   default (they hide requests from `page.route`); one test opts in.
+- **2026-12-05: MCP surface designed for token cost and round trips.** Measured with
+  `bench:mcp`: the tool list cost about 8,000 tokens on every agent turn (`sync_model` alone
+  12,300 characters: the format guide inlined next to a schema saying the same) and answers
+  carried ids, pretty-printed JSON and timestamps. Calls took milliseconds; the time an agent
+  takes is its model turns. So: 22 tools became 15 (one `delete`, `describe_landscape` views,
+  no `export_landscape`, which could exceed a context window on its own); a short `sync_model`
+  description pointing to the guide resource; advertised schemas without validation-only
+  keywords, by wrapping the SDK's tools/list handler (the server still validates with the full
+  zod schema; if a future SDK moves the handler the full schema is served, nothing breaks);
+  paths instead of ids by default (every tool resolves paths; connections as "From -> To");
+  compact JSON without empty fields; `depth` and `scope` for big landscapes and a 50,000-char
+  answer cap with a hint. Fewer turns: `commit_message` on `sync_model` replaces the separate
+  `finish_change`, dry runs only with `prune`, and a per-connection default landscape (header,
+  query or env var). Alternatives: a separate lean zod schema per tool (two schemas to keep in
+  sync), dynamic tool loading (clients differ in support), MCP sessions to remember the landscape
+  (the endpoint is deliberately stateless).

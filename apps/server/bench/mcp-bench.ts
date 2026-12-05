@@ -75,6 +75,11 @@ async function main() {
   console.log(`\n## Fixed context cost`);
   console.log(`instructions: ${instr.length} chars ≈ ${tok(instr)} tok`);
   console.log(`tools/list: ${tools.length} tools, ${total.length} chars ≈ ${tok(total)} tok`);
+  // What a client typically puts in the model's context: name, description and input schema.
+  const seen = JSON.stringify(
+    tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema })),
+  );
+  console.log(`seen by the model: ${seen.length} chars ≈ ${tok(seen)} tok`);
   for (const t of [...tools]
     .sort((x, y) => JSON.stringify(y).length - JSON.stringify(x).length)
     .slice(0, 6))
@@ -94,15 +99,16 @@ async function main() {
     ['list_landscapes', {}],
     ['describe_landscape', { landscape: 'Webshop' }],
     ['get_landscape_spec', { landscape: 'Webshop' }],
-    ['export_landscape', { landscape: 'Webshop' }],
     ['get_object', { landscape: 'Webshop', object: 'Webshop' }],
     ['search_model', { landscape: 'Webshop', query: 'order' }],
-    ['get_delivery', { landscape: 'Webshop' }],
-    ['get_infrastructure', { landscape: 'Webshop' }],
-    ['resilience_report', { landscape: 'Webshop' }],
+    ['describe_landscape', { landscape: 'Webshop', view: 'delivery' }],
+    ['describe_landscape', { landscape: 'Webshop', view: 'infrastructure' }],
+    ['describe_landscape', { landscape: 'Webshop', view: 'resilience' }],
     ['describe_landscape', { landscape: 'Big' }],
+    ['describe_landscape', { landscape: 'Big', depth: 1 }],
+    ['describe_landscape', { landscape: 'Big', scope: 'System 3' }],
     ['get_landscape_spec', { landscape: 'Big' }],
-    ['export_landscape', { landscape: 'Big' }],
+    ['get_landscape_spec', { landscape: 'Big', scope: 'System 3' }],
     ['get_object', { landscape: 'Big', object: 'System 3/App 0' }],
     ['search_model', { landscape: 'Big', query: 'component 1' }],
   ];
@@ -121,8 +127,11 @@ async function main() {
     } catch {
       /* markdown */
     }
+    const label = Object.entries(args)
+      .map(([k, v]) => `${k}=${String(v)}`)
+      .join(' ');
     console.log(
-      `${name} ${args.landscape ?? ''}: ${out.length} chars ≈ ${tok(out)} tok${compact}, ${times[10]!.toFixed(2)} ms`,
+      `${name} ${label}: ${out.length} chars ≈ ${tok(out)} tok${compact}, ${times[10]!.toFixed(2)} ms`,
     );
   }
 
