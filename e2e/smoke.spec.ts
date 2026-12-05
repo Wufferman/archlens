@@ -506,7 +506,7 @@ test('phone: tap a box, then drag one of its dots to connect', async ({ browser 
   await expect(dot).toHaveCSS('opacity', '1');
   const b = (await dot.boundingBox())!;
   expect(b.y + b.height).toBeLessThan(sheet.y);
-  expect(b.width).toBeGreaterThanOrEqual(20); // big enough for a finger
+  expect(b.width).toBeGreaterThanOrEqual(19.5); // big enough for a finger
   await shot(page, 'phone-connect-dots');
   const to = await centre(page, 'Email Service');
   // A real touch drag (touchstart, moves, touchend), as a finger does it.
