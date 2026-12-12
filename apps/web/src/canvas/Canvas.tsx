@@ -28,6 +28,7 @@ import {
 import {
   childDiagramOf,
   computeDiagramView,
+  outsideEdgeIds,
   creatableTypes,
   descendantsOf,
   edgeForConnection,
@@ -35,7 +36,7 @@ import {
   type ObjectType,
   type ViewEdge,
 } from '@archlens/model';
-import { useStore } from '../store';
+import { setShowOutsideLines, useStore } from '../store';
 import { reportPresence } from '../lib/live';
 import { connectObjects, connectProblem, connectToNewObject } from '../lib/connect';
 import {
@@ -115,11 +116,34 @@ interface CanvasProps {
 }
 
 export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps) {
-  const view = useDiagramView(diagramId);
+  const fullView = useDiagramView(diagramId);
   const snapshot = useStore((s) => s.snapshot);
   const editingObjectId = useStore((s) => s.editingObjectId);
   const theme = useStore((s) => s.theme);
-  const highlight = useFlowHighlight(view);
+  const highlight = useFlowHighlight(fullView);
+  const selectedEdgeId = useStore((s) =>
+    s.selection?.kind === 'connection'
+      ? s.selection.id
+      : s.selection?.kind === 'lifted'
+        ? s.selection.edgeId
+        : null,
+  );
+  // Zoomed into a system or app, the lines between the boxes around it are about other systems:
+  // left out unless asked for. A line still shows while it is selected or a playing flow uses it.
+  const showOutside = useStore((s) => s.showOutsideLines);
+  const outside = useMemo(
+    () => (fullView && snapshot ? outsideEdgeIds(fullView, snapshot.objects) : new Set<string>()),
+    [fullView, snapshot],
+  );
+  const view = useMemo(() => {
+    if (!fullView || showOutside || !outside.size) return fullView;
+    const keep = (e: ViewEdge) =>
+      !outside.has(e.id) ||
+      e.id === selectedEdgeId ||
+      e.id === highlight?.edgeId ||
+      !!highlight?.stepNumbers.has(e.id);
+    return { ...fullView, edges: fullView.edges.filter(keep) };
+  }, [fullView, showOutside, outside, selectedEdgeId, highlight]);
   // The box under the pointer, or else the selected one: its lines stand out and the other
   // lines fade (with a selection, the boxes it doesn't talk to fade too).
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -257,13 +281,6 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
     [boundary, nodes],
   );
 
-  const selectedEdgeId = useStore((s) =>
-    s.selection?.kind === 'connection'
-      ? s.selection.id
-      : s.selection?.kind === 'lifted'
-        ? s.selection.edgeId
-        : null,
-  );
   // Lines going the same way from or to a box share a trunk next to it (see bundles.ts). Worked
   // out from where the boxes are now, so it follows a box being dragged; keyed on the geometry
   // alone, so a selection change doesn't redo it.
@@ -595,6 +612,32 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
           nodeBorderRadius={6}
         />
       </ReactFlow>
+      {view.scope && outside.size > 0 && (
+        // Above the zoom buttons: says what is left out, and brings it back.
+        <button
+          type="button"
+          className="absolute bottom-[8.5rem] left-[15px] z-10 max-w-[calc(100%-30px)] xl:bottom-[15px] xl:left-[56px] xl:max-w-[calc(50%-200px)] rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-left text-xs text-slate-600 shadow-sm backdrop-blur hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-300"
+          onClick={() => setShowOutsideLines(!showOutside)}
+          aria-pressed={showOutside}
+          title={
+            showOutside
+              ? `Hide the lines that don't touch ${view.scope.name}`
+              : `${outside.size} lines between the systems around ${view.scope.name} are hidden`
+          }
+          data-testid="outside-lines-toggle"
+        >
+          {showOutside ? (
+            <>Hide lines that don't touch {view.scope.name}</>
+          ) : (
+            <>
+              Lines to {view.scope.name} only ·{' '}
+              <span className="font-medium text-brand-700 dark:text-brand-300">
+                show {outside.size} more
+              </span>
+            </>
+          )}
+        </button>
+      )}
       {dropMenu && (
         <div
           className="absolute z-20 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900"

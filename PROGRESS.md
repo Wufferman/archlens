@@ -129,3 +129,5 @@
   outside boxes. Untouched Retail Group demos in browsers are renewed.
 - **2026-12-12:** Edge bundling on the canvas: lines going the same way from or to a box share a
   trunk next to it, so busy hubs show a few trunks instead of a fan of lines.
+- **2026-12-12:** Zoomed into a system or app, lines between the systems around it are hidden by
+  default, with a pill to show them (remembered per browser).

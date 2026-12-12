@@ -695,6 +695,29 @@ test('demo: reset restores the seed', async ({ page }) => {
   await expect(node(page, 'Changed')).toHaveCount(0);
 });
 
+test('zoomed into a system, lines between the systems around it are hidden until asked for', async ({
+  page,
+}) => {
+  test.skip(test.info().project.name !== 'demo', 'the large demo landscape is in the demo');
+  await page.goto('./#/landscapes');
+  await page.getByText('Retail Group', { exact: true }).first().click();
+  await zoomInto(page, 'E-commerce Platform');
+  const toggle = page.getByTestId('outside-lines-toggle');
+  await expect(toggle).toContainText('Lines to E-commerce Platform only');
+  const edges = page.locator('.react-flow__edge');
+  const fewer = await edges.count();
+  await toggle.click();
+  await expect(toggle).toContainText("Hide lines that don't touch E-commerce Platform");
+  await expect.poll(() => edges.count()).toBeGreaterThan(fewer);
+  // The choice is remembered.
+  await page.reload();
+  await expect(page.getByTestId('outside-lines-toggle')).toContainText('Hide lines', {
+    timeout: 20_000,
+  });
+  await page.getByTestId('outside-lines-toggle').click();
+  await expect.poll(() => edges.count()).toBe(fewer);
+});
+
 test('phone: every page fits the screen, actions fold into a menu, panels become sheets', async ({
   page,
 }) => {

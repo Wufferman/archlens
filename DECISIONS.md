@@ -353,3 +353,11 @@ Format: date — decision — why — alternative considered.
   boxes are, so it follows dragging and needs nothing stored. Lines bent by hand are left alone.
   Alternatives: orthogonal routing (a router in the browser and many more corners) or merging
   lines into one (loses the labels and which connection is which).
+- **2026-12-12: Zoomed into a system, lines that don't touch it are hidden by default.** On a
+  system or app diagram, a line between two boxes outside the scope says how the neighbours talk
+  to each other, which is the parent diagram's subject. They are left out unless the person asks
+  for them with the pill next to the zoom buttons, which also says how many are hidden; the
+  choice is remembered in the browser. A hidden line still shows while it is selected (from the
+  side panel) or a playing flow reaches it. A display preference, not part of the model: nothing
+  is stored per diagram and exports show what is on screen. Alternative: per-diagram hiding as
+  stored data, which only works for direct connections and would need setting on every diagram.

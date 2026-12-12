@@ -7,6 +7,7 @@ import {
   ENTERPRISE_LAYOUT,
   indexById,
   integrityProblems,
+  outsideEdgeIds,
 } from '../src';
 
 const snapshot = buildEnterpriseLandscape();
@@ -83,5 +84,26 @@ describe('Retail Group demo landscape', () => {
         expect(out, `${name(b.id)} sits inside the ${view.scope.name} frame`).toBe(true);
       }
     }
+  });
+
+  it('tells the lines between two outside boxes from the lines that touch the scope', () => {
+    const d = snapshot.diagrams.find(
+      (x) => x.scopeObjectId && name(x.scopeObjectId) === 'E-commerce Platform',
+    )!;
+    const view = computeDiagramView(snapshot, d.id)!;
+    const outside = outsideEdgeIds(view, snapshot.objects);
+    const inside = new Set([
+      d.scopeObjectId!,
+      ...descendantsOf(d.scopeObjectId!, snapshot.objects).map((o) => o.id),
+    ]);
+    expect(outside.size).toBeGreaterThan(0);
+    expect(outside.size).toBeLessThan(view.edges.length);
+    for (const e of view.edges)
+      expect(outside.has(e.id)).toBe(!inside.has(e.originId) && !inside.has(e.targetId));
+    // The context diagram has no scope, so nothing is outside it.
+    const context = snapshot.diagrams.find((x) => !x.scopeObjectId)!;
+    expect(outsideEdgeIds(computeDiagramView(snapshot, context.id)!, snapshot.objects).size).toBe(
+      0,
+    );
   });
 });

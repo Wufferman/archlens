@@ -40,6 +40,11 @@ interface State {
   /** Last diagram opened, so the Diagrams tab returns to it from the delivery view. */
   lastDiagramId: string | null;
   theme: 'light' | 'dark';
+  /**
+   * On a diagram zoomed into a system or app, also draw the lines between the boxes around it
+   * (off by default: they are about other systems, and clutter the one being looked at).
+   */
+  showOutsideLines: boolean;
   /** The one-time "buy me a coffee" card (see components/Support). */
   supportNudge: boolean;
   /** Signed-in user when the server requires sign-in (null otherwise, and in the demo). */
@@ -73,6 +78,7 @@ export const useStore = create<State>(() => ({
   focusConnectionId: null,
   lastDiagramId: null,
   theme: initialTheme(),
+  showOutsideLines: initialShowOutsideLines(),
   supportNudge: false,
   user: null,
   access: null,
@@ -91,6 +97,23 @@ function initialTheme(): 'light' | 'dark' {
     /* storage unavailable */
   }
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function initialShowOutsideLines(): boolean {
+  try {
+    return localStorage.getItem('archlens-outside-lines') === 'shown';
+  } catch {
+    return false;
+  }
+}
+
+export function setShowOutsideLines(show: boolean) {
+  useStore.setState({ showOutsideLines: show });
+  try {
+    localStorage.setItem('archlens-outside-lines', show ? 'shown' : 'hidden');
+  } catch {
+    /* ignore */
+  }
 }
 
 export function setTheme(theme: 'light' | 'dark') {
