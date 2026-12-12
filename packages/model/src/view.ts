@@ -1,4 +1,4 @@
-import { ancestorsOf, indexById, type ObjectIndex } from './rules';
+import { ancestorsOf, descendantsOf, indexById, type ObjectIndex } from './rules';
 import type {
   Connection,
   ConnectionDirection,
@@ -177,6 +177,21 @@ export function computeDiagramView(
   }
   const scope = diagram.scopeObjectId ? (index.get(diagram.scopeObjectId) ?? null) : null;
   return { diagram, scope, nodes, edges };
+}
+
+/**
+ * On a diagram zoomed into a system or app, the lines between two boxes outside it: they show
+ * how its neighbours talk to each other, not to it. Empty on a diagram without a scope.
+ */
+export function outsideEdgeIds(view: DiagramView, objects: readonly ModelObject[]): Set<string> {
+  if (!view.scope) return new Set();
+  const inside = new Set([
+    view.scope.id,
+    ...descendantsOf(view.scope.id, objects).map((o) => o.id),
+  ]);
+  return new Set(
+    view.edges.filter((e) => !inside.has(e.originId) && !inside.has(e.targetId)).map((e) => e.id),
+  );
 }
 
 /** The edge on a view that carries `connectionId` (directly or lifted), if any. */

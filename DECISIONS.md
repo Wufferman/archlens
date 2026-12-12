@@ -329,3 +329,35 @@ Format: date — decision — why — alternative considered.
   the three images cannot drift; whichever process exits takes the container down for Docker to
   restart, and SIGTERM reaches both. Alternative: serving the static UI from Fastify, which
   would duplicate the caching, SPA fallback, manifest and branding rules nginx already has.
+- **2026-12-12: The Retail Group layout is optimised offline for straight lines, and stored.**
+  The canvas draws connections as near-straight lines between box borders, so what makes a big
+  diagram readable is few crossings and no line running through a box. ELK's layered layout
+  optimises for its own routed edges, which archlens doesn't draw: on the context diagram it
+  spread the boxes wide and still left 170+ straight-line crossings. `pnpm layout:demo` places
+  boxes on a grid and runs simulated annealing on length, lines through boxes and crossings (a
+  scope's own parts stay inside its frame, outside boxes around it), then writes the positions to
+  `demo-enterprise-layout.ts`. Seeding stays instant and deterministic, and a test fails if the
+  model and the stored layout drift apart. The seed's layered layout remains the fallback for any
+  diagram the file doesn't cover.
+- **2026-12-12: Focus instead of fewer lines.** Hovering a box draws its lines stronger and fades
+  the others; selecting one also fades boxes it doesn't talk to. Labels are hidden below 45 %
+  zoom (unreadable there, and they cover other lines) except on focused lines and flow steps.
+  Hover only touches the lines, never the boxes, so it can't rebuild them mid-gesture.
+  Alternative: hiding lifted lines on scope diagrams, which would change what lifting means.
+- **2026-12-12: Lines going the same way share a trunk.** At a busy box, lines of the same kind
+  that leave the same side within 60° of each other run together for the last stretch (at most
+  130 px, and never into another box) and fan out beyond it. Lines in both directions can share
+  a trunk; each keeps its own arrowhead, and the two lines of a pair part only in the middle,
+  where their labels are. Every line is still drawn whole, so hover, selection and flow
+  playback still pick out one line from end to end. Worked out on the canvas from where the
+  boxes are, so it follows dragging and needs nothing stored. Lines bent by hand are left alone.
+  Alternatives: orthogonal routing (a router in the browser and many more corners) or merging
+  lines into one (loses the labels and which connection is which).
+- **2026-12-12: Zoomed into a system, lines that don't touch it are hidden by default.** On a
+  system or app diagram, a line between two boxes outside the scope says how the neighbours talk
+  to each other, which is the parent diagram's subject. They are left out unless the person asks
+  for them with the pill next to the zoom buttons, which also says how many are hidden; the
+  choice is remembered in the browser. A hidden line still shows while it is selected (from the
+  side panel) or a playing flow reaches it. A display preference, not part of the model: nothing
+  is stored per diagram and exports show what is on screen. Alternative: per-diagram hiding as
+  stored data, which only works for direct connections and would need setting on every diagram.

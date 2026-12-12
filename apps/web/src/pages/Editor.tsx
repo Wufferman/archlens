@@ -108,7 +108,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
   const layout = async () => {
     if (!view?.nodes.length) return;
     try {
-      const moves = await autoLayout(view);
+      const moves = await autoLayout(view, snapshot.objects);
       await movePlacements(diagramId, moves);
       setTimeout(() => rf.fitView({ padding: 0.18, duration: 400, maxZoom: 1.1 }), 60);
     } catch (e) {

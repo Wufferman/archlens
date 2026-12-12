@@ -14,6 +14,7 @@ import {
 import type { ViewEdge } from '@archlens/model';
 import { useStore } from '../store';
 import { setConnectionBend } from '../actions';
+import type { BundleJoints } from '../lib/bundles';
 
 export type ConnectionEdgeData = {
   view: ViewEdge;
@@ -27,6 +28,10 @@ export type ConnectionEdgeData = {
   editable?: boolean;
   /** The connection is selected in the app. */
   active?: boolean;
+  /** The line belongs to the box that is selected or under the pointer: drawn stronger. */
+  focused?: boolean;
+  /** Where the line joins the trunk it shares with lines going the same way (see bundles.ts). */
+  joints?: BundleJoints;
 };
 export type ConnectionFlowEdge = Edge<ConnectionEdgeData, 'connection'>;
 
@@ -34,6 +39,11 @@ export type ConnectionFlowEdge = Edge<ConnectionEdgeData, 'connection'>;
 const LANE_GAP = 46;
 /** A drag that ends this close to the straight line straightens it. */
 const SNAP = 10;
+/**
+ * Below this zoom a label's text is too small to read, so labels are left out (they only cover
+ * other lines), except on lines that are selected, focused or part of a playing flow.
+ */
+const LABEL_MIN_ZOOM = 0.45;
 
 type Pt = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -64,10 +74,11 @@ function borderPoint(a: Box, p: Pt): Pt & { pos: Position } {
  * the user, or to keep it apart from other lines between the same boxes), a curve through
  * `mid + offset`, which is where the label sits.
  */
-function geometry(a: Box, b: Box, offset: Pt | null) {
+function geometry(a: Box, b: Box, offset: Pt | null, joints?: BundleJoints, lane = 0) {
   const ca = centre(a);
   const cb = centre(b);
   const mid = { x: (ca.x + cb.x) / 2, y: (ca.y + cb.y) / 2 };
+  if (!offset && joints && (joints.start || joints.end)) return bundled(a, b, joints, mid, lane);
   if (!offset) {
     const p1 = borderPoint(a, cb);
     const p2 = borderPoint(b, ca);
@@ -88,6 +99,42 @@ function geometry(a: Box, b: Box, offset: Pt | null) {
   // Quadratic curve whose halfway point is `through`.
   const c = { x: 2 * through.x - (p1.x + p2.x) / 2, y: 2 * through.y - (p1.y + p2.y) / 2 };
   return { path: `M ${p1.x},${p1.y} Q ${c.x},${c.y} ${p2.x},${p2.y}`, label: through, mid };
+}
+
+const unit = (p: Pt, q: Pt): Pt => {
+  const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+  return { x: (q.x - p.x) / len, y: (q.y - p.y) / len };
+};
+
+/**
+ * A line that shares a trunk at one or both ends: straight along each trunk, and a smooth curve
+ * in between that leaves and enters the trunks in their own direction. The label sits halfway
+ * along the curve, the part that is the line's own.
+ */
+function bundled(a: Box, b: Box, j: BundleJoints, mid: Pt, lane: number) {
+  const p1 = borderPoint(a, j.start ?? j.end ?? centre(b));
+  const p2 = borderPoint(b, j.end ?? j.start ?? centre(a));
+  const s = j.start ?? p1;
+  const e = j.end ?? p2;
+  const k = Math.hypot(e.x - s.x, e.y - s.y) * 0.35;
+  const ds = j.start ? unit(p1, s) : unit(s, e);
+  const de = j.end ? unit(e, p2) : unit(s, e);
+  // Lines between the same two boxes share the trunks and part in the middle, each in its lane.
+  const across = unit(centre(a), centre(b));
+  // Close boxes get a narrower parting, so the curve never loops back on itself.
+  const push = lane * Math.min(LANE_GAP * (4 / 3), k * 0.8);
+  const c1 = { x: s.x + ds.x * k - across.y * push, y: s.y + ds.y * k + across.x * push };
+  const c2 = { x: e.x - de.x * k - across.y * push, y: e.y - de.y * k + across.x * push };
+  const path =
+    `M ${p1.x},${p1.y}` +
+    (j.start ? ` L ${s.x},${s.y}` : '') +
+    ` C ${c1.x},${c1.y} ${c2.x},${c2.y} ${e.x},${e.y}` +
+    (j.end ? ` L ${p2.x},${p2.y}` : '');
+  const label = {
+    x: (s.x + 3 * c1.x + 3 * c2.x + e.x) / 8,
+    y: (s.y + 3 * c1.y + 3 * c2.y + e.y) / 8,
+  };
+  return { path, label, mid };
 }
 
 /** Offset that puts a line in its lane, across the direction from `a` to `b`. */
@@ -120,9 +167,12 @@ function ConnectionEdgeInner({
   if (!s || !t || !data) return null;
   const a = box(s);
   const b = box(t);
-  const offset = dragged ?? data.view.bend ?? laneOffset(a, b, data.lane ?? 0);
-  const { path, label, mid } = geometry(a, b, offset);
+  // A line on a trunk takes its lane in the middle of the curve instead (see `bundled`).
+  const offset =
+    dragged ?? data.view.bend ?? (data.joints ? null : laneOffset(a, b, data.lane ?? 0));
+  const { path, label, mid } = geometry(a, b, offset, data.joints, data.lane ?? 0);
   const selected = flowSelected || !!data.active;
+  const emphasised = selected || !!data.focused;
   const lifted = data.view.kind === 'lifted';
   const editable = !!data.editable && !!data.diagramId;
 
@@ -181,11 +231,17 @@ function ConnectionEdgeInner({
 
   const stroke = data.highlighted
     ? 'var(--brand)'
-    : selected
+    : emphasised
       ? 'color-mix(in oklab, var(--brand) 85%, white)'
       : 'var(--edge-color)';
-  const width = data.highlighted ? 3 : selected ? 2.25 : 1.5;
-  const hasLabel = !!(data.view.label || data.view.technology || data.stepNumber);
+  const width = data.highlighted ? 3 : emphasised ? 2.25 : 1.5;
+  const readable =
+    zoom >= LABEL_MIN_ZOOM ||
+    emphasised ||
+    data.highlighted ||
+    data.stepNumber !== undefined ||
+    !!dragged;
+  const hasLabel = readable && !!(data.view.label || data.view.technology || data.stepNumber);
   return (
     <>
       <BaseEdge
@@ -214,8 +270,8 @@ function ConnectionEdgeInner({
               transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
               opacity: data.dimmed ? 0.25 : 1,
               pointerEvents: 'all',
-              // The selected line's label stays on top of labels it overlaps.
-              zIndex: selected || dragged ? 1 : undefined,
+              // The selected or focused line's label stays on top of labels it overlaps.
+              zIndex: emphasised || dragged ? 1 : undefined,
             }}
             title={editable ? 'Drag to move the line, double-click to reset it' : undefined}
             data-testid={`edge-label-${data.view.label}`}

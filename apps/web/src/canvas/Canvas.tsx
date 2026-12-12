@@ -28,6 +28,7 @@ import {
 import {
   childDiagramOf,
   computeDiagramView,
+  outsideEdgeIds,
   creatableTypes,
   descendantsOf,
   edgeForConnection,
@@ -35,7 +36,7 @@ import {
   type ObjectType,
   type ViewEdge,
 } from '@archlens/model';
-import { useStore } from '../store';
+import { setShowOutsideLines, useStore } from '../store';
 import { reportPresence } from '../lib/live';
 import { connectObjects, connectProblem, connectToNewObject } from '../lib/connect';
 import {
@@ -48,6 +49,7 @@ import { ObjectNode, type ObjectFlowNode } from './ObjectNode';
 import { BoundaryNode, type BoundaryFlowNode } from './BoundaryNode';
 import { ConnectionEdge, type ConnectionFlowEdge } from './ConnectionEdge';
 import { TYPE_COLORS, TYPE_LABELS } from '../lib/c4';
+import { bundleEdges, type BundleBox, type BundleJoints } from '../lib/bundles';
 
 const nodeTypes = { object: ObjectNode, boundary: BoundaryNode };
 const edgeTypes = { connection: ConnectionEdge };
@@ -114,11 +116,66 @@ interface CanvasProps {
 }
 
 export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps) {
-  const view = useDiagramView(diagramId);
+  const fullView = useDiagramView(diagramId);
   const snapshot = useStore((s) => s.snapshot);
   const editingObjectId = useStore((s) => s.editingObjectId);
   const theme = useStore((s) => s.theme);
-  const highlight = useFlowHighlight(view);
+  const highlight = useFlowHighlight(fullView);
+  const selectedEdgeId = useStore((s) =>
+    s.selection?.kind === 'connection'
+      ? s.selection.id
+      : s.selection?.kind === 'lifted'
+        ? s.selection.edgeId
+        : null,
+  );
+  // Zoomed into a system or app, the lines between the boxes around it are about other systems:
+  // left out unless asked for. A line still shows while it is selected or a playing flow uses it.
+  const showOutside = useStore((s) => s.showOutsideLines);
+  const outside = useMemo(
+    () => (fullView && snapshot ? outsideEdgeIds(fullView, snapshot.objects) : new Set<string>()),
+    [fullView, snapshot],
+  );
+  const view = useMemo(() => {
+    if (!fullView || showOutside || !outside.size) return fullView;
+    const keep = (e: ViewEdge) =>
+      !outside.has(e.id) ||
+      e.id === selectedEdgeId ||
+      e.id === highlight?.edgeId ||
+      !!highlight?.stepNumbers.has(e.id);
+    return { ...fullView, edges: fullView.edges.filter(keep) };
+  }, [fullView, showOutside, outside, selectedEdgeId, highlight]);
+  // The box under the pointer, or else the selected one: its lines stand out and the other
+  // lines fade (with a selection, the boxes it doesn't talk to fade too).
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const selectedObjectId = useStore((s) =>
+    s.selection?.kind === 'object' ? s.selection.id : null,
+  );
+  const focusOf = useCallback(
+    (id: string | null) => {
+      // A playing flow decides what stands out.
+      if (!view || !id || highlight || !view.nodes.some((n) => n.object.id === id)) return null;
+      const edgeIds = new Set<string>();
+      const nodeIds = new Set([id]);
+      for (const e of view.edges) {
+        if (e.originId !== id && e.targetId !== id) continue;
+        edgeIds.add(e.id);
+        nodeIds.add(e.originId);
+        nodeIds.add(e.targetId);
+      }
+      return { edgeIds, nodeIds };
+    },
+    [view, highlight],
+  );
+  const focus = useMemo(
+    () => focusOf(hoveredId ?? selectedObjectId),
+    [focusOf, hoveredId, selectedObjectId],
+  );
+  // Boxes only fade for a selection: on hover they would flicker as the pointer moves, and
+  // the boxes are left alone so a hover never rebuilds them.
+  const fadedBoxes = useMemo(
+    () => focusOf(selectedObjectId)?.nodeIds ?? null,
+    [focusOf, selectedObjectId],
+  );
   const rf = useReactFlow();
   // The canvas zoom, for things that keep their size on screen (the connect dots).
   const zoom = useFlowStore((s) => s.transform[2]);
@@ -176,7 +233,9 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
             object,
             hasChildDiagram: !!childDiagramOf(object.id, snapshot.diagrams),
             readOnly,
-            dimmed: !!highlight && !highlight.nodeIds.has(object.id),
+            dimmed:
+              (!!highlight && !highlight.nodeIds.has(object.id)) ||
+              (!!fadedBoxes && !fadedBoxes.has(object.id)),
             highlighted: !!highlight?.nodeIds.has(object.id),
             editing: editingObjectId === object.id && !readOnly,
             onRename: (name) => {
@@ -190,7 +249,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
       });
       return objectNodes;
     });
-  }, [view, snapshot, readOnly, highlight, editingObjectId, zoomInto]);
+  }, [view, snapshot, readOnly, highlight, fadedBoxes, editingObjectId, zoomInto]);
 
   // Scope boundary (e.g. the system frame on an App diagram), sized around its inner objects.
   const boundary = useMemo<BoundaryFlowNode | null>(() => {
@@ -222,13 +281,35 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
     [boundary, nodes],
   );
 
-  const selectedEdgeId = useStore((s) =>
-    s.selection?.kind === 'connection'
-      ? s.selection.id
-      : s.selection?.kind === 'lifted'
-        ? s.selection.edgeId
-        : null,
-  );
+  // Lines going the same way from or to a box share a trunk next to it (see bundles.ts). Worked
+  // out from where the boxes are now, so it follows a box being dragged; keyed on the geometry
+  // alone, so a selection change doesn't redo it.
+  const geometryKey = nodes
+    .map(
+      (n) =>
+        `${n.id}:${Math.round(n.position.x)},${Math.round(n.position.y)},${n.measured?.width ?? n.width},${n.measured?.height ?? n.height}`,
+    )
+    .join(';');
+  const joints = useMemo(() => {
+    if (!view) return new Map<string, BundleJoints>();
+    const boxes = new Map<string, BundleBox>();
+    for (const n of nodes)
+      boxes.set(n.id, {
+        x: n.position.x,
+        y: n.position.y,
+        w: n.measured?.width ?? n.width ?? 0,
+        h: n.measured?.height ?? n.height ?? 0,
+      });
+    // Lines bent by hand keep their own shape.
+    return bundleEdges(
+      boxes,
+      view.edges
+        .filter((e) => !e.bend)
+        .map((e) => ({ id: e.id, from: e.originId, to: e.targetId, kind: e.kind })),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `nodes` is read through geometryKey
+  }, [view, geometryKey]);
+
   const edges = useMemo<ConnectionFlowEdge[]>(() => {
     if (!view) return [];
     // Lines between the same two boxes (either direction) would be drawn on top of each other:
@@ -262,10 +343,12 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         markerStart: e.direction === 'bidirectional' ? marker : undefined,
         data: {
           view: e,
-          dimmed: !!highlight && !hl,
+          dimmed: (!!highlight && !hl) || (!!focus && !focus.edgeIds.has(e.id)),
           highlighted: hl,
+          focused: !!focus?.edgeIds.has(e.id),
           stepNumber: highlight?.stepNumbers.get(e.id),
           lane: laneOf(e),
+          joints: joints.get(e.id),
           diagramId,
           editable: !readOnly && e.kind === 'direct',
           // From the app's selection (also set from the side panel), not React Flow's own: feeding
@@ -274,7 +357,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         },
       };
     });
-  }, [view, highlight, diagramId, readOnly, selectedEdgeId]);
+  }, [view, highlight, focus, joints, diagramId, readOnly, selectedEdgeId]);
 
   const flushMoves = useCallback(() => {
     const moves = [...pendingMoves.current.values()];
@@ -482,6 +565,8 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeDragStop={onNodeDragStop}
+        onNodeMouseEnter={(_, n) => n.type === 'object' && setHoveredId(n.id)}
+        onNodeMouseLeave={() => setHoveredId(null)}
         onConnect={onConnect}
         onConnectEnd={onConnectEnd}
         isValidConnection={isValidConnection}
@@ -527,6 +612,32 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
           nodeBorderRadius={6}
         />
       </ReactFlow>
+      {view.scope && outside.size > 0 && (
+        // Above the zoom buttons: says what is left out, and brings it back.
+        <button
+          type="button"
+          className="absolute bottom-[8.5rem] left-[15px] z-10 max-w-[calc(100%-30px)] xl:bottom-[15px] xl:left-[56px] xl:max-w-[calc(50%-200px)] rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-left text-xs text-slate-600 shadow-sm backdrop-blur hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-300"
+          onClick={() => setShowOutsideLines(!showOutside)}
+          aria-pressed={showOutside}
+          title={
+            showOutside
+              ? `Hide the lines that don't touch ${view.scope.name}`
+              : `${outside.size} lines between the systems around ${view.scope.name} are hidden`
+          }
+          data-testid="outside-lines-toggle"
+        >
+          {showOutside ? (
+            <>Hide lines that don't touch {view.scope.name}</>
+          ) : (
+            <>
+              Lines to {view.scope.name} only ·{' '}
+              <span className="font-medium text-brand-700 dark:text-brand-300">
+                show {outside.size} more
+              </span>
+            </>
+          )}
+        </button>
+      )}
       {dropMenu && (
         <div
           className="absolute z-20 w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900"

@@ -15,3 +15,4 @@ export * from './impact';
 export * from './map';
 export * from './access';
 export * from './history';
+export * from './demo-enterprise-layout';

@@ -1,4 +1,5 @@
 import { SnapshotBuilder } from './fixtures';
+import { ENTERPRISE_LAYOUT } from './demo-enterprise-layout';
 import { DEFAULT_NODE_SIZE } from './rules';
 import type { Connection, Diagram, Environment, LandscapeSnapshot, ModelObject } from './schemas';
 
@@ -11,7 +12,13 @@ export const DEMO_ENTERPRISE_NAME = 'Retail Group';
  * view and infrastructure with real single points of failure). Diagrams are laid out
  * automatically, so the data below is the whole definition.
  */
-export function buildEnterpriseLandscape(): LandscapeSnapshot {
+export function buildEnterpriseLandscape(
+  options: {
+    /** false: ignore the stored positions (the layout generator starts from scratch). */
+    storedLayout?: boolean;
+  } = {},
+): LandscapeSnapshot {
+  const useStored = options.storedLayout ?? true;
   const b = new SnapshotBuilder(
     DEMO_ENTERPRISE_NAME,
     'Demo landscape: a large retail group with online, mobile and store sales, ' +
@@ -70,72 +77,120 @@ export function buildEnterpriseLandscape(): LandscapeSnapshot {
 
   // --- Diagrams: the context diagram and one per system and app ------------
   const all = b.snapshot.objects;
-  layoutDiagram(b, b.rootDiagram, null, all, b.snapshot.connections);
+  layoutDiagram(b, b.rootDiagram, null, all, b.snapshot.connections, useStored);
   for (const o of all) {
     if (o.type !== 'system' && o.type !== 'app') continue;
     if (!all.some((c) => c.parentId === o.id)) continue; // external systems: nothing inside
-    layoutDiagram(b, b.diagramOf(o), o, all, b.snapshot.connections);
+    layoutDiagram(b, b.diagramOf(o), o, all, b.snapshot.connections, useStored);
   }
 
   // --- Flows ---------------------------------------------------------------
+  // Each step starts where an earlier step arrived, so a flow reads as one path on its diagram.
+  const ecommerce = b.diagramOf(obj('E-commerce Platform'));
   b.flow(
     b.rootDiagram,
-    'Online order, from checkout to delivery',
+    'Online order, from checkout to the door',
     [
-      [conn('Online Customer', 'Storefront Web'), 'The customer checks out on the website'],
-      [conn('Storefront Web', 'API Gateway'), 'The storefront calls the public API'],
-      [conn('Checkout Service', 'Tax Engine'), 'Checkout asks the tax engine for VAT'],
-      [
-        conn('Payment Gateway', 'Card Processor'),
-        'The payment is authorised by the card processor',
-      ],
-      [conn('Checkout Service', 'Order API'), 'Checkout hands the paid basket to order management'],
+      [conn('Online Customer', 'Storefront Web'), 'The customer checks out in the webshop'],
+      [conn('Tax Client', 'Tax Engine'), 'Checkout asks the tax engine for the VAT'],
+      [conn('Payment Client', 'Payment Gateway'), 'Checkout asks Payments to authorise the card'],
+      [conn('Payment Gateway', 'Card Processor'), 'The card processor authorises the payment'],
+      [conn('Order Submitter', 'Order API'), 'Checkout hands the paid basket to Order Management'],
       [conn('Order Orchestrator', 'Inventory Service'), 'Stock is reserved in a warehouse'],
-      [conn('Order Orchestrator', 'Shipping Service'), 'A shipment is booked'],
-      [conn('Carrier Integration', 'Parcel Carriers'), 'The carrier gets the shipping label'],
-      [
-        conn('Notification Router', 'Email Delivery Provider'),
-        'The customer is told it is on its way',
-      ],
+      [conn('Order Orchestrator', 'Shipping Service'), 'Fulfilment books a shipment'],
+      [conn('Carrier Integration', 'Parcel Carriers'), 'The carrier gets the label and the parcel'],
+      [conn('Parcel Carriers', 'Courier'), 'A courier is assigned'],
+      [conn('Courier', 'Online Customer'), 'The parcel arrives'],
     ],
-    'The happy path for an online order across seven systems.',
+    'The happy path of an online order, system by system.',
   );
+  b.flow(
+    b.rootDiagram,
+    'Order confirmation email',
+    [
+      [conn('Order Events', 'Event Bus'), 'Order Management shares OrderConfirmed on the bus'],
+      [conn('Event Bus', 'Notification Router'), 'The bus delivers it to Notifications'],
+      [
+        conn('Notification Router', 'Customer Profile Service'),
+        'Notifications checks consent and language',
+      ],
+      [conn('Notification Router', 'Email Delivery Provider'), 'The email is sent'],
+      [conn('Email Delivery Provider', 'Online Customer'), 'The customer reads it'],
+    ],
+    'How one business event becomes a message to the customer.',
+  );
+  b.flow(
+    b.rootDiagram,
+    'Store sale updates the website',
+    [
+      [conn('Store Associate', 'POS Terminal App'), 'A sale is rung up at the till'],
+      [conn('Store Sync Service', 'Integration Hub'), 'The store sends its sales every minute'],
+      [conn('Integration Hub', 'Inventory Service'), 'Stock levels are updated'],
+      [conn('Inventory Service', 'Event Bus'), 'Inventory publishes StockChanged'],
+      [conn('Event Bus', 'Search Indexer'), 'The webshop shows the new availability'],
+    ],
+    'A sale in a physical store changes what the website shows within minutes.',
+  );
+  b.flow(
+    b.rootDiagram,
+    'Return and refund',
+    [
+      [conn('Online Customer', 'Mobile App'), 'The customer starts a return in the app'],
+      [conn('Mobile App', 'Mobile BFF'), 'The app calls its backend'],
+      [conn('Mobile BFF', 'API Gateway'), 'The backend calls the public API'],
+      [conn('API Gateway', 'Returns Service'), 'The return is registered'],
+      [conn('Returns Service', 'Carrier Integration'), 'A return label is created'],
+      [conn('Carrier Integration', 'Parcel Carriers'), 'The carrier gets the label'],
+      [conn('Parcel Carriers', 'Courier'), 'A courier picks the parcel up'],
+      [conn('Courier', 'Warehouse Operator'), 'The parcel reaches the warehouse'],
+      [conn('Warehouse Operator', 'Returns Service'), 'It is inspected and approved'],
+      [conn('Returns Service', 'Refund Service'), 'Payments is asked to refund'],
+      [conn('Refund Service', 'Card Processor'), 'The money goes back to the card'],
+    ],
+    'From "I want to return this" to money back on the card.',
+  );
+  b.flow(
+    ecommerce,
+    'Checkout inside the webshop',
+    [
+      [conn('Online Customer', 'Storefront Web'), 'The customer clicks "Pay"'],
+      [conn('Storefront Web', 'API Gateway'), 'The storefront calls the public API'],
+      [conn('API Gateway', 'Checkout Controller'), 'The gateway routes it to Checkout'],
+      [conn('Basket Validator', 'Cart Service'), 'Checkout reads the basket'],
+      [conn('Cart Service', 'Pricing Engine'), 'The basket is priced'],
+      [conn('Basket Validator', 'Inventory Service'), 'Checkout checks stock'],
+      [conn('Payment Client', 'Payment Gateway'), 'The card is authorised'],
+      [conn('Order Submitter', 'Order API'), 'The order is created'],
+    ],
+    'Which parts of the webshop a checkout touches, and where it leaves the webshop.',
+  );
+  b.flow(b.diagramOf(obj('Checkout Service')), 'Checkout, step by step', [
+    [conn('API Gateway', 'Checkout Controller'), 'The checkout request arrives'],
+    [conn('Checkout Controller', 'Basket Validator'), 'The basket is validated'],
+    [conn('Basket Validator', 'Cart Service'), 'It reads the basket'],
+    [conn('Basket Validator', 'Tax Client'), 'It adds the taxes'],
+    [conn('Tax Client', 'Tax Engine'), 'The tax engine calculates the VAT'],
+    [conn('Checkout Controller', 'Payment Client'), 'The payment is started'],
+    [conn('Payment Client', 'Payment Gateway'), 'Payments authorises the card'],
+    [conn('Checkout Controller', 'Order Submitter'), 'The order is submitted'],
+    [conn('Order Submitter', 'Order API'), 'Order Management takes over'],
+  ]);
   b.flow(
     b.diagramOf(obj('Order Management')),
     'Order saga',
     [
-      [conn('Order API', 'Order Orchestrator'), 'The API starts a saga for the new order'],
+      [conn('Order Submitter', 'Order API'), 'Checkout creates the order'],
+      [conn('Order API', 'Order Orchestrator'), 'The API starts a saga for it'],
       [conn('Order Orchestrator', 'Order DB'), 'The order is stored as "accepted"'],
       [conn('Order Orchestrator', 'Inventory Service'), 'Stock is reserved'],
       [conn('Order Orchestrator', 'Payment Gateway'), 'The authorised payment is captured'],
       [conn('Order Orchestrator', 'Shipping Service'), 'A shipment is booked'],
       [conn('Order Orchestrator', 'Order Events'), 'OrderConfirmed is published'],
-      [conn('Invoice Generator', 'Order Events'), 'The invoice generator picks it up'],
+      [conn('Order Events', 'Invoice Generator'), 'The invoice generator receives it'],
       [conn('Invoice Generator', 'Document Store'), 'The PDF invoice is stored'],
     ],
-    'How the orchestrator coordinates stock, payment and shipping, and compensates on failure.',
+    'How the orchestrator coordinates stock, payment and shipping.',
   );
-  b.flow(
-    b.rootDiagram,
-    'Store sale updates stock everywhere',
-    [
-      [conn('Store Associate', 'POS Terminal App'), 'A sale is rung up at the till'],
-      [conn('POS Terminal App', 'Store Sync Service'), 'The sale is queued locally'],
-      [conn('Store Sync Service', 'Integration Hub'), 'It is sent to head office every minute'],
-      [conn('Integration Hub', 'Inventory Service'), 'Stock levels are updated'],
-      [conn('Inventory Service', 'Event Bus'), 'StockChanged is published'],
-      [conn('Search Indexer', 'Event Bus'), 'Search updates availability on the website'],
-    ],
-    'A sale in a physical store changes what the website shows within minutes.',
-  );
-  b.flow(b.rootDiagram, 'Return and refund', [
-    [conn('Online Customer', 'Mobile App'), 'The customer starts a return in the app'],
-    [conn('Mobile BFF', 'Returns Service'), 'The return is registered'],
-    [conn('Returns Service', 'Carrier Integration'), 'A return label is created'],
-    [conn('Warehouse Operator', 'Inventory Service'), 'The parcel is received and checked'],
-    [conn('Returns Service', 'Refund Service'), 'The refund is approved'],
-    [conn('Refund Service', 'Card Processor'), 'The money goes back to the card'],
-  ]);
 
   // --- Delivery: environments, pipelines and deployments -------------------
   const dev = b.environment('Development', 'One namespace per team, deployed on every merge.');
@@ -777,8 +832,14 @@ const SYSTEMS: SystemDef[] = [
 ];
 
 /** [from, to, description, technology] */
+/**
+ * [from, to, description, technology]. The website, the apps, the tills and the service desk
+ * reach the domains through the API gateway, and domains tell each other what happened through
+ * the event bus (drawn from the bus to whoever it delivers to): direct calls between domains are
+ * kept to the few that a checkout or an order really needs.
+ */
 const CONNECTIONS: [string, string, string, string][] = [
-  // Customers and staff
+  // People
   ['Online Customer', 'Storefront Web', 'Browses and buys', 'HTTPS'],
   ['Online Customer', 'Mobile App', 'Shops on the go', 'iOS / Android'],
   ['Online Customer', 'Help Centre', 'Looks for help, contacts support', 'HTTPS'],
@@ -786,6 +847,7 @@ const CONNECTIONS: [string, string, string, string][] = [
   ['Store Associate', 'POS Terminal App', 'Sells and handles returns', 'Touch screen'],
   ['Warehouse Operator', 'Inventory Service', 'Books goods in and out', 'Handheld scanner'],
   ['Warehouse Operator', 'Shipping Service', 'Prints labels, closes parcels', 'HTTPS'],
+  ['Warehouse Operator', 'Returns Service', 'Records inspected returns', 'Handheld scanner'],
   ['Customer Service Agent', 'Agent Desktop', 'Handles tickets and chats', 'HTTPS'],
   ['Marketing Manager', 'Campaign Manager', 'Plans campaigns', 'HTTPS'],
   ['Merchandiser', 'Product API', 'Maintains products and images', 'Back-office UI'],
@@ -797,6 +859,7 @@ const CONNECTIONS: [string, string, string, string][] = [
   ['Supplier', 'Supplier Portal', 'Confirms purchase orders', 'HTTPS'],
   ['Parcel Carriers', 'Courier', 'Assigns deliveries', 'Driver app'],
   ['Courier', 'Online Customer', 'Delivers parcels', 'In person'],
+  ['Courier', 'Warehouse Operator', 'Brings returned parcels', 'In person'],
 
   // Identity
   ['Storefront Web', 'Auth Service', 'Signs customers in', 'OIDC'],
@@ -806,28 +869,32 @@ const CONNECTIONS: [string, string, string, string][] = [
   ['Auth Service', 'Session Cache', 'Stores sessions', 'RESP'],
   ['Customer Profile Service', 'Identity DB', 'Reads and writes profiles', 'SQL'],
   ['Customer Profile Service', 'Address Validation', 'Validates addresses', 'HTTPS'],
-  ['Customer Profile Service', 'Event Bus', 'Publishes ConsentChanged', 'Kafka'],
   ['Staff Directory Sync', 'Corporate Directory', 'Reads staff and groups', 'SCIM'],
   ['Staff Directory Sync', 'Auth Service', 'Provisions staff accounts', 'Admin API'],
 
-  // Storefront and mobile
+  // Channels: the website and the apps
   ['Storefront Web', 'API Gateway', 'Calls the shop APIs', 'JSON/HTTPS'],
   ['Storefront Web', 'Media Library', 'Loads images', 'HTTPS via CDN'],
   ['Storefront Web', 'Event Collector', 'Sends click events', 'HTTPS'],
+  ['Mobile BFF', 'Event Collector', 'Forwards app events', 'HTTPS'],
   ['Mobile App', 'Mobile BFF', 'Calls', 'GraphQL'],
   ['Mobile App', 'Remote Config', 'Reads feature flags', 'HTTPS'],
-  ['Mobile App', 'Event Collector', 'Sends app events', 'HTTPS'],
   ['Mobile BFF', 'API Gateway', 'Calls the shop APIs', 'JSON/HTTPS'],
-  ['Mobile BFF', 'Returns Service', 'Registers returns', 'JSON/HTTPS'],
-  ['Mobile BFF', 'Loyalty API', 'Shows the member card and points', 'JSON/HTTPS'],
-  ['Mobile BFF', 'Tracking API', 'Shows parcel status', 'JSON/HTTPS'],
+
+  // The API gateway routes every outside call to its domain
+  ['API Gateway', 'Auth Service', 'Validates tokens', 'JWKS'],
   ['API Gateway', 'Catalogue Controller', 'Routes product requests', 'HTTP'],
   ['API Gateway', 'Search Service', 'Routes search', 'HTTP'],
+  ['API Gateway', 'Recommendation Service', 'Routes recommendations', 'HTTP'],
   ['API Gateway', 'Cart Service', 'Routes basket calls', 'HTTP'],
   ['API Gateway', 'Checkout Controller', 'Routes checkout', 'HTTP'],
   ['API Gateway', 'Customer Profile Service', 'Routes account calls', 'HTTP'],
-  ['API Gateway', 'Recommendation Service', 'Routes recommendations', 'HTTP'],
-  ['API Gateway', 'Auth Service', 'Validates tokens', 'JWKS'],
+  ['API Gateway', 'Order API', 'Routes order lookups', 'HTTP'],
+  ['API Gateway', 'Returns Service', 'Routes returns', 'HTTP'],
+  ['API Gateway', 'Tracking API', 'Routes parcel tracking', 'HTTP'],
+  ['API Gateway', 'Loyalty API', 'Routes member cards and points', 'HTTP'],
+  ['API Gateway', 'Payment Gateway', 'Routes in-store card payments', 'HTTP'],
+  ['API Gateway', 'Refund Service', 'Routes goodwill refunds', 'HTTP'],
 
   // Product API inside
   ['Catalogue Controller', 'Product Repository', 'Reads products', 'In-process'],
@@ -835,36 +902,33 @@ const CONNECTIONS: [string, string, string, string][] = [
   ['Catalogue Controller', 'Media Resolver', 'Adds image URLs', 'In-process'],
   ['Catalogue Controller', 'Pricing Engine', 'Gets prices', 'gRPC'],
   ['Product Repository', 'Product DB', 'Reads and writes', 'SQL'],
+  ['Product Repository', 'Event Bus', 'Publishes ProductChanged', 'Kafka'],
   ['Availability Resolver', 'Inventory Service', 'Gets stock per location', 'gRPC'],
   ['Media Resolver', 'Media Library', 'Lists media', 'Blob API'],
-  ['Product Repository', 'Event Bus', 'Publishes ProductChanged', 'Kafka'],
 
-  // Search, pricing, recommendations, cart
+  // Search, pricing, recommendations, basket
   ['Search Service', 'Search Index', 'Queries', 'HTTP'],
-  ['Search Indexer', 'Event Bus', 'Consumes ProductChanged, StockChanged, PriceChanged', 'Kafka'],
+  ['Event Bus', 'Search Indexer', 'Delivers product, price and stock changes', 'Kafka'],
   ['Search Indexer', 'Search Index', 'Writes documents', 'HTTP'],
   ['Pricing Engine', 'Loyalty API', 'Gets member prices', 'gRPC'],
   ['Pricing Engine', 'Event Bus', 'Publishes PriceChanged', 'Kafka'],
-  ['Recommendation Service', 'Feature Store', 'Reads features', 'gRPC'],
   ['Recommendation Service', 'Search Service', 'Fetches candidates', 'HTTP'],
+  ['Recommendation Service', 'Feature Store', 'Reads features', 'gRPC'],
   ['Cart Service', 'Cart Cache', 'Stores baskets', 'RESP'],
   ['Cart Service', 'Pricing Engine', 'Prices the basket', 'gRPC'],
 
   // Checkout inside
-  ['Checkout Controller', 'Basket Validator', 'Validates', 'In-process'],
-  ['Checkout Controller', 'Delivery Options', 'Gets options', 'In-process'],
-  ['Checkout Controller', 'Payment Client', 'Starts payment', 'In-process'],
-  ['Checkout Controller', 'Order Submitter', 'Submits', 'In-process'],
+  ['Checkout Controller', 'Basket Validator', 'Validates the basket', 'In-process'],
+  ['Checkout Controller', 'Delivery Options', 'Gets delivery options', 'In-process'],
+  ['Checkout Controller', 'Payment Client', 'Starts the payment', 'In-process'],
+  ['Checkout Controller', 'Order Submitter', 'Submits the order', 'In-process'],
   ['Basket Validator', 'Cart Service', 'Reads the basket', 'gRPC'],
   ['Basket Validator', 'Inventory Service', 'Checks stock', 'gRPC'],
   ['Basket Validator', 'Tax Client', 'Adds taxes', 'In-process'],
   ['Tax Client', 'Tax Engine', 'Calculates VAT', 'HTTPS'],
   ['Delivery Options', 'Shipping Service', 'Gets slots and pickup points', 'gRPC'],
-  ['Payment Client', 'Payment Gateway', 'Authorises', 'gRPC'],
+  ['Payment Client', 'Payment Gateway', 'Authorises the payment', 'gRPC'],
   ['Order Submitter', 'Order API', 'Creates the order', 'JSON/HTTPS'],
-  // Lifted equivalents of the component connections, used by the context-level flow
-  ['Checkout Service', 'Tax Engine', 'Calculates VAT', 'HTTPS'],
-  ['Checkout Service', 'Order API', 'Creates the order', 'JSON/HTTPS'],
 
   // Orders
   ['Order API', 'Order Orchestrator', 'Starts the order saga', 'Temporal'],
@@ -873,41 +937,40 @@ const CONNECTIONS: [string, string, string, string][] = [
   ['Order Orchestrator', 'Inventory Service', 'Reserves and releases stock', 'gRPC'],
   ['Order Orchestrator', 'Payment Gateway', 'Captures or voids', 'gRPC'],
   ['Order Orchestrator', 'Shipping Service', 'Books shipments', 'gRPC'],
-  ['Order Orchestrator', 'Order Events', 'Publishes order events', 'Kafka'],
   ['Order Orchestrator', 'Points Engine', 'Earns points', 'gRPC'],
-  ['Saga Coordinator', 'Status Tracker', 'Reports progress', 'In-process'],
+  ['Order Orchestrator', 'Order Events', 'Publishes order events', 'Kafka'],
   ['Saga Coordinator', 'Split Shipment Planner', 'Plans shipments', 'In-process'],
+  ['Saga Coordinator', 'Status Tracker', 'Reports progress', 'In-process'],
   ['Saga Coordinator', 'Compensation Handler', 'Rolls back on failure', 'In-process'],
-  ['Status Tracker', 'Order DB', 'Writes status', 'SQL'],
   ['Split Shipment Planner', 'Inventory Service', 'Finds stock per location', 'gRPC'],
+  ['Status Tracker', 'Order DB', 'Writes status', 'SQL'],
   ['Compensation Handler', 'Payment Gateway', 'Voids payments', 'gRPC'],
+  ['Order Events', 'Invoice Generator', 'Delivers OrderConfirmed', 'Kafka'],
+  ['Invoice Generator', 'Document Store', 'Stores PDF invoices', 'Blob API'],
+  ['Order Events', 'Event Bus', 'Mirrored to the shared bus', 'MirrorMaker'],
   ['Returns Service', 'Order DB', 'Records returns', 'SQL'],
   ['Returns Service', 'Carrier Integration', 'Creates return labels', 'gRPC'],
   ['Returns Service', 'Refund Service', 'Approves refunds', 'gRPC'],
-  ['Invoice Generator', 'Order Events', 'Consumes OrderConfirmed', 'Kafka'],
-  ['Invoice Generator', 'Document Store', 'Stores PDFs', 'Blob API'],
-  ['Order Events', 'Event Bus', 'Mirrored to the shared bus', 'MirrorMaker'],
 
   // Payments
   ['Payment Gateway', 'Fraud Detection', 'Scores the payment', 'gRPC'],
   ['Payment Gateway', 'Card Processor', 'Authorises and captures', 'HTTPS'],
   ['Payment Gateway', 'Buy Now Pay Later', 'Creates instalment plans', 'HTTPS'],
   ['Payment Gateway', 'Ledger DB', 'Records payments', 'SQL'],
-  ['Fraud Detection', 'Feature Store', 'Reads risk features', 'gRPC'],
-  ['Refund Service', 'Card Processor', 'Refunds', 'HTTPS'],
+  ['Refund Service', 'Card Processor', 'Refunds to the card', 'HTTPS'],
   ['Refund Service', 'Ledger DB', 'Records refunds', 'SQL'],
-  ['Settlement Reconciler', 'Bank', 'Reads statements', 'SFTP'],
   ['Settlement Reconciler', 'Card Processor', 'Downloads settlement reports', 'SFTP'],
+  ['Settlement Reconciler', 'Bank', 'Reads statements', 'SFTP'],
   ['Settlement Reconciler', 'Ledger DB', 'Matches payouts', 'SQL'],
 
   // Inventory and suppliers
   ['Inventory Service', 'Inventory DB', 'Reads and writes stock', 'SQL'],
   ['Inventory Service', 'Event Bus', 'Publishes StockChanged', 'Kafka'],
-  ['Replenishment Planner', 'Forecasting', 'Reads the demand forecast', 'SQL'],
+  ['Supplier Portal', 'Inventory Service', 'Announces deliveries', 'REST'],
   ['Replenishment Planner', 'Inventory Service', 'Reads stock', 'gRPC'],
+  ['Replenishment Planner', 'Forecasting', 'Reads the demand forecast', 'SQL'],
   ['Replenishment Planner', 'EDI Connector', 'Sends purchase orders', 'File drop'],
   ['EDI Connector', 'Supplier', 'Exchanges orders and invoices', 'EDIFACT/AS2'],
-  ['Supplier Portal', 'Inventory Service', 'Announces deliveries', 'REST'],
 
   // Fulfilment
   ['Shipping Service', 'Shipment DB', 'Stores shipments', 'SQL'],
@@ -920,22 +983,18 @@ const CONNECTIONS: [string, string, string, string][] = [
   // Stores
   ['POS Terminal App', 'Store Sync Service', 'Queues sales', 'Local HTTP'],
   ['POS Terminal App', 'Store DB', 'Reads prices and stock', 'SQLite'],
-  ['POS Terminal App', 'Payment Gateway', 'Card payments at the till', 'HTTPS'],
-  ['POS Terminal App', 'Loyalty API', 'Scans member cards', 'HTTPS'],
+  ['POS Terminal App', 'API Gateway', 'Card payments and member cards', 'HTTPS'],
   ['Store Sync Service', 'Store DB', 'Syncs', 'SQLite'],
   ['Store Sync Service', 'Integration Hub', 'Sends sales, gets prices and stock', 'HTTPS batch'],
   ['Integration Hub', 'Inventory Service', 'Updates stock from store sales', 'REST'],
-  ['Integration Hub', 'Pricing Engine', 'Exports store prices', 'REST'],
+  ['Integration Hub', 'Pricing Engine', 'Reads store prices', 'REST'],
   ['Integration Hub', 'Order API', 'Click & collect orders', 'REST'],
   ['Integration Hub', 'Data Lake', 'Nightly extracts', 'Parquet'],
 
   // Customer service
   ['Agent Desktop', 'Ticket DB', 'Reads and writes tickets', 'SQL'],
-  ['Agent Desktop', 'Order API', 'Looks up orders', 'JSON/HTTPS'],
-  ['Agent Desktop', 'Tracking API', 'Looks up parcels', 'JSON/HTTPS'],
-  ['Agent Desktop', 'Refund Service', 'Issues goodwill refunds', 'JSON/HTTPS'],
-  ['Agent Desktop', 'Customer Profile Service', 'Looks up customers', 'JSON/HTTPS'],
-  ['Chatbot', 'Order API', 'Answers order questions', 'JSON/HTTPS'],
+  ['Agent Desktop', 'API Gateway', 'Looks up orders, parcels, customers; refunds', 'JSON/HTTPS'],
+  ['Chatbot', 'API Gateway', 'Answers order questions', 'JSON/HTTPS'],
   ['Chatbot', 'Agent Desktop', 'Hands over to an agent', 'WebSocket'],
   ['Help Centre', 'Ticket DB', 'Creates tickets from forms', 'SQL'],
 
@@ -944,34 +1003,36 @@ const CONNECTIONS: [string, string, string, string][] = [
   ['Points Engine', 'Loyalty DB', 'Books points', 'SQL'],
   ['Points Engine', 'Event Bus', 'Publishes TierChanged', 'Kafka'],
 
-  // Marketing and notifications
+  // Marketing
   ['Campaign Manager', 'Marketing DB', 'Stores campaigns', 'SQL'],
   ['Campaign Manager', 'Segmentation Service', 'Selects an audience', 'REST'],
+  ['Campaign Manager', 'Pricing Engine', 'Creates promotions', 'REST'],
   ['Campaign Manager', 'Notification Router', 'Sends campaign messages', 'REST'],
   ['Campaign Manager', 'Ad Platforms', 'Uploads audiences and budgets', 'HTTPS'],
-  ['Campaign Manager', 'Pricing Engine', 'Creates promotions', 'REST'],
-  ['Segmentation Service', 'Data Warehouse', 'Reads purchase history', 'SQL'],
   ['Segmentation Service', 'Marketing DB', 'Stores audiences', 'SQL'],
-  ['Notification Router', 'Event Bus', 'Consumes order, parcel and tier events', 'Kafka'],
+  ['Segmentation Service', 'Data Warehouse', 'Reads purchase history', 'SQL'],
+
+  // Notifications
+  ['Event Bus', 'Notification Router', 'Delivers order, parcel and tier events', 'Kafka'],
   ['Notification Router', 'Customer Profile Service', 'Checks consent and language', 'gRPC'],
-  ['Notification Router', 'Template Service', 'Renders messages', 'gRPC'],
+  ['Notification Router', 'Template Service', 'Renders the message', 'gRPC'],
   ['Notification Router', 'Notification Queue', 'Queues messages', 'Kafka'],
   ['Notification Router', 'Email Delivery Provider', 'Sends email', 'SMTP'],
   ['Notification Router', 'SMS Gateway', 'Sends SMS', 'HTTPS'],
   ['Notification Router', 'Push Services', 'Sends push messages', 'HTTP/2'],
   ['Email Delivery Provider', 'Online Customer', 'Delivers email', 'SMTP'],
+  ['SMS Gateway', 'Online Customer', 'Delivers text messages', 'SMS'],
   ['Push Services', 'Mobile App', 'Delivers push messages', 'APNs / FCM'],
 
   // Data platform
-  ['Event Collector', 'Event Bus', 'Publishes click events', 'Kafka'],
-  ['Stream Processor', 'Event Bus', 'Consumes every business event', 'Kafka'],
+  ['Event Collector', 'Stream Processor', 'Forwards click and app events', 'HTTP'],
+  ['Event Bus', 'Stream Processor', 'Delivers every business event', 'Kafka'],
   ['Stream Processor', 'Data Lake', 'Writes enriched events', 'Parquet'],
   ['Stream Processor', 'Feature Store', 'Updates real-time features', 'gRPC'],
   ['Data Lake', 'Data Warehouse', 'Loaded every hour', 'Snowpipe'],
   ['BI Dashboards', 'Data Warehouse', 'Queries', 'SQL'],
   ['Forecasting', 'Data Warehouse', 'Reads sales history', 'SQL'],
   ['Forecasting', 'Feature Store', 'Writes forecasts', 'gRPC'],
-  ['Settlement Reconciler', 'Data Lake', 'Exports reconciled payments', 'Parquet'],
 ];
 
 // ---------------------------------------------------------------------------
@@ -984,8 +1045,10 @@ const GAP_Y = 60;
 const FRAME_GAP = 120;
 
 /**
- * Places what a diagram shows (the scope's children, plus whatever outside them they talk to,
- * lifted to the level of the diagram) in layers from left to right, following the direction of
+ * Places what a diagram shows. Uses the positions stored by `pnpm layout:demo` when they
+ * cover exactly what the diagram shows; otherwise (the model changed since `pnpm layout:demo`)
+ * falls back to a simple layout of what the diagram shows (the scope's children, plus whatever
+ * outside them they talk to, lifted to the level of the diagram) in layers from left to right, following the direction of
  * the connections, and orders each layer to keep lines short.
  */
 function layoutDiagram(
@@ -994,6 +1057,7 @@ function layoutDiagram(
   scope: ModelObject | null,
   objects: readonly ModelObject[],
   connections: readonly Connection[],
+  useStored: boolean,
 ): void {
   const byId = new Map(objects.map((o) => [o.id, o]));
   const chain = (o: ModelObject): ModelObject[] => {
@@ -1039,6 +1103,14 @@ function layoutDiagram(
     nodes.set(a.id, a);
     nodes.set(t.id, t);
     edges.add(`${a.id} ${t.id}`);
+  }
+
+  // Positions optimised for readability by `pnpm layout:demo`, when they still fit.
+  const stored = useStored ? ENTERPRISE_LAYOUT[scope?.name ?? ''] : undefined;
+  const names = [...nodes.values()].map((o) => o.name);
+  if (stored && names.length === Object.keys(stored).length && names.every((n) => stored[n])) {
+    for (const o of nodes.values()) b.place(diagram, o, ...stored[o.name]!);
+    return;
   }
 
   const ids = [...nodes.keys()];
