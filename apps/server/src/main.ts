@@ -11,7 +11,8 @@ import { buildApp } from './app';
 import { loadServerConfig } from './config';
 import { createLogger } from './observability/logging';
 
-const VERSION = process.env.npm_package_version ?? '0.1.0';
+// Release images set ARCHLENS_VERSION (the git tag); `pnpm dev` has the package version.
+const VERSION = process.env.ARCHLENS_VERSION || process.env.npm_package_version || '0.1.0';
 
 async function main() {
   let config;

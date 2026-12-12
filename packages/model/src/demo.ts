@@ -1,6 +1,7 @@
 import { SnapshotBuilder } from './fixtures';
 import type { LandscapeLink, LandscapeSnapshot, ModelObject } from './schemas';
 import { nowIso, uuidv7 } from './ids';
+import { buildEnterpriseLandscape } from './demo-enterprise';
 
 export const DEMO_LANDSCAPE_NAME = 'Webshop';
 
@@ -349,10 +350,14 @@ function linkBetween(
   return link;
 }
 
-/** Everything the demo starts with: the webshop and the back office, linked both ways. */
+/**
+ * Everything the demo starts with: the webshop and the back office, linked both ways, and a
+ * large retail group landscape that shows archlens on a complex model.
+ */
 export function buildDemoWorkspace(): LandscapeSnapshot[] {
   const shop = buildDemoLandscape();
   const office = buildDemoBackOffice();
+  const group = buildEnterpriseLandscape();
   const find = (s: LandscapeSnapshot, name: string) => s.objects.find((o) => o.name === name)!;
   linkBetween(shop, find(shop, 'API'), office, find(office, 'ERP'), 'Sends paid orders', 'REST');
   linkBetween(
@@ -363,5 +368,13 @@ export function buildDemoWorkspace(): LandscapeSnapshot[] {
     'Updates stock levels',
     'Webhook',
   );
-  return [shop, office];
+  linkBetween(
+    group,
+    find(group, 'Settlement Reconciler'),
+    office,
+    find(office, 'ERP'),
+    'Books reconciled payments',
+    'REST',
+  );
+  return [shop, office, group];
 }

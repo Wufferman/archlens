@@ -33,8 +33,35 @@ describe('LocalClient (demo mode)', () => {
   it('seeds the webshop demo on first open', async () => {
     const c = await LocalClient.open(dbName());
     const list = await c.landscapes.list();
-    expect(list.map((l) => l.name)).toEqual(['Webshop', 'Back office']);
+    expect(list.map((l) => l.name)).toEqual(['Webshop', 'Back office', 'Retail Group']);
     expect((await c.info()).driver).toBe('indexeddb');
+  });
+
+  it('adds the large demo landscape once to a demo saved before it existed', async () => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    } as Storage;
+    try {
+      const name = dbName();
+      let c = await LocalClient.open(name);
+      // An older demo: seeded without the retail group, and never offered it.
+      const group = (await c.landscapes.list()).find((l) => l.name === 'Retail Group')!;
+      await c.landscapes.delete(group.id);
+      store.clear();
+      c = await LocalClient.open(name);
+      const names = (await c.landscapes.list()).map((l) => l.name);
+      expect(names).toEqual(['Webshop', 'Back office', 'Retail Group']);
+      // Deleted on purpose afterwards: it stays deleted.
+      const again = (await c.landscapes.list()).find((l) => l.name === 'Retail Group')!;
+      await c.landscapes.delete(again.id);
+      c = await LocalClient.open(name);
+      expect((await c.landscapes.list()).map((l) => l.name)).toEqual(['Webshop', 'Back office']);
+    } finally {
+      // @ts-expect-error test-only global
+      delete globalThis.localStorage;
+    }
   });
 
   it('keeps edits across a reload and resets to the seed', async () => {
@@ -47,7 +74,7 @@ describe('LocalClient (demo mode)', () => {
     c = await LocalClient.open(name); // simulates a page reload
     const again = await c.landscapes.snapshot(l!.id);
     expect(again.objects.find((o) => o.id === customer.id)!.name).toBe('Shopper');
-    expect(await c.landscapes.list()).toHaveLength(2); // not seeded twice
+    expect(await c.landscapes.list()).toHaveLength(3); // not seeded twice
     await c.resetDemo(name);
     const [fresh] = await c.landscapes.list();
     const reset = await c.landscapes.snapshot(fresh!.id);

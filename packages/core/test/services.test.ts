@@ -493,6 +493,10 @@ describe('seedDemoIfEmpty', () => {
     const svc = createServices(new MemoryRepository());
     expect(await svc.landscapes.seedDemoIfEmpty()).not.toBeNull();
     expect(await svc.landscapes.seedDemoIfEmpty()).toBeNull();
-    expect((await svc.landscapes.list()).map((l) => l.name)).toEqual(['Webshop', 'Back office']);
+    expect((await svc.landscapes.list()).map((l) => l.name)).toEqual([
+      'Webshop',
+      'Back office',
+      'Retail Group',
+    ]);
   });
 });
