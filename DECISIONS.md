@@ -344,3 +344,12 @@ Format: date — decision — why — alternative considered.
   zoom (unreadable there, and they cover other lines) except on focused lines and flow steps.
   Hover only touches the lines, never the boxes, so it can't rebuild them mid-gesture.
   Alternative: hiding lifted lines on scope diagrams, which would change what lifting means.
+- **2026-12-12: Lines going the same way share a trunk.** At a busy box, lines of the same kind
+  that leave the same side within 60° of each other run together for the last stretch (at most
+  130 px, and never into another box) and fan out beyond it. Lines in both directions can share
+  a trunk; each keeps its own arrowhead, and the two lines of a pair part only in the middle,
+  where their labels are. Every line is still drawn whole, so hover, selection and flow
+  playback still pick out one line from end to end. Worked out on the canvas from where the
+  boxes are, so it follows dragging and needs nothing stored. Lines bent by hand are left alone.
+  Alternatives: orthogonal routing (a router in the browser and many more corners) or merging
+  lines into one (loses the labels and which connection is which).

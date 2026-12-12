@@ -127,3 +127,5 @@
   it in step. The canvas highlights the lines of the box under the pointer or selected, and hides
   labels when zoomed out too far to read them. The Layout button keeps a scope's frame free of
   outside boxes. Untouched Retail Group demos in browsers are renewed.
+- **2026-12-12:** Edge bundling on the canvas: lines going the same way from or to a box share a
+  trunk next to it, so busy hubs show a few trunks instead of a fan of lines.

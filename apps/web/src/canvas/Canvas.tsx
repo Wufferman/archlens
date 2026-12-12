@@ -48,6 +48,7 @@ import { ObjectNode, type ObjectFlowNode } from './ObjectNode';
 import { BoundaryNode, type BoundaryFlowNode } from './BoundaryNode';
 import { ConnectionEdge, type ConnectionFlowEdge } from './ConnectionEdge';
 import { TYPE_COLORS, TYPE_LABELS } from '../lib/c4';
+import { bundleEdges, type BundleBox, type BundleJoints } from '../lib/bundles';
 
 const nodeTypes = { object: ObjectNode, boundary: BoundaryNode };
 const edgeTypes = { connection: ConnectionEdge };
@@ -263,6 +264,35 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         ? s.selection.edgeId
         : null,
   );
+  // Lines going the same way from or to a box share a trunk next to it (see bundles.ts). Worked
+  // out from where the boxes are now, so it follows a box being dragged; keyed on the geometry
+  // alone, so a selection change doesn't redo it.
+  const geometryKey = nodes
+    .map(
+      (n) =>
+        `${n.id}:${Math.round(n.position.x)},${Math.round(n.position.y)},${n.measured?.width ?? n.width},${n.measured?.height ?? n.height}`,
+    )
+    .join(';');
+  const joints = useMemo(() => {
+    if (!view) return new Map<string, BundleJoints>();
+    const boxes = new Map<string, BundleBox>();
+    for (const n of nodes)
+      boxes.set(n.id, {
+        x: n.position.x,
+        y: n.position.y,
+        w: n.measured?.width ?? n.width ?? 0,
+        h: n.measured?.height ?? n.height ?? 0,
+      });
+    // Lines bent by hand keep their own shape.
+    return bundleEdges(
+      boxes,
+      view.edges
+        .filter((e) => !e.bend)
+        .map((e) => ({ id: e.id, from: e.originId, to: e.targetId, kind: e.kind })),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `nodes` is read through geometryKey
+  }, [view, geometryKey]);
+
   const edges = useMemo<ConnectionFlowEdge[]>(() => {
     if (!view) return [];
     // Lines between the same two boxes (either direction) would be drawn on top of each other:
@@ -301,6 +331,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
           focused: !!focus?.edgeIds.has(e.id),
           stepNumber: highlight?.stepNumbers.get(e.id),
           lane: laneOf(e),
+          joints: joints.get(e.id),
           diagramId,
           editable: !readOnly && e.kind === 'direct',
           // From the app's selection (also set from the side panel), not React Flow's own: feeding
@@ -309,7 +340,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         },
       };
     });
-  }, [view, highlight, focus, diagramId, readOnly, selectedEdgeId]);
+  }, [view, highlight, focus, joints, diagramId, readOnly, selectedEdgeId]);
 
   const flushMoves = useCallback(() => {
     const moves = [...pendingMoves.current.values()];
