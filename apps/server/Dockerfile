@@ -29,7 +29,10 @@ RUN --mount=type=secret,id=ca,required=false \
  && pnpm --filter @archlens/server deploy --prod --legacy /out
 
 FROM ${NODE_IMAGE} AS runtime
+# Reported by /api/health; the publish workflow sets it to the release (or branch) name.
+ARG ARCHLENS_VERSION=""
 ENV NODE_ENV=production \
+    ARCHLENS_VERSION=${ARCHLENS_VERSION} \
     PORT=3000 \
     ARCHLENS_URL=http://127.0.0.1:3000 \
     DB_SQLITE_PATH=/data/archlens.db

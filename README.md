@@ -1,7 +1,9 @@
 # archlens
 
 **[▶ Try the live demo](https://wufferman.github.io/archlens/)**. It runs entirely in your
-browser; nothing to install, and nothing leaves your machine.
+browser; nothing to install, and nothing leaves your machine. Besides a small webshop, the demo
+has **Retail Group**, a large landscape (25 systems, 116 objects, 160+ connections, 70 diagrams,
+six environments, 26 pipelines and 25 hosts) to see how archlens handles a complex one.
 
 archlens is an open-source, self-hosted tool for interactive [C4](https://c4model.com)
 architecture models, an alternative to IcePanel. The **model is the source of truth**: diagrams
@@ -19,6 +21,10 @@ code over MCP.
 | ![App diagram](docs/screenshots/full-stack-app-diagram.png)       | ![Delivery](docs/screenshots/full-stack-delivery.png)         |
 | **Infrastructure: what runs where, and what if it fails**         | **AI assistant: paste an agent's answer, preview, apply**     |
 | ![Infrastructure](docs/screenshots/full-stack-infrastructure.png) | ![AI assistant](docs/screenshots/full-stack-ai-assistant.png) |
+
+A complex landscape: one system of the demo's Retail Group, with what calls it and what it calls.
+
+![A large landscape: the E-commerce Platform of the Retail Group demo](docs/screenshots/retail-group-app-diagram.png)
 
 ## Features
 
@@ -86,14 +92,25 @@ code over MCP.
 
 ## Quick start
 
+No clone needed: one container with the server and the web UI.
+
+```bash
+docker run -d --name archlens -p 8080:8080 -v archlens-data:/data ghcr.io/wufferman/archlens:latest
+```
+
+Open <http://localhost:8080>. With no configuration, archlens stores everything in SQLite on the
+`archlens-data` volume and seeds the demo landscapes on first start (`-e SEED_DEMO=false` to start
+empty). Every setting below works as an `-e` variable, for example
+`-e DATABASE_URL=postgres://…` for your own database. Pin a release (such as `:0.1.0`, see
+[Releases](https://github.com/Wufferman/archlens/releases)) instead of `latest` in production.
+
+Or build and run it from the repository:
+
 ```bash
 git clone https://github.com/Wufferman/archlens.git
 cd archlens
 docker compose up --build
 ```
-
-Open <http://localhost:8080>. With no configuration, archlens stores everything in SQLite on the
-`archlens-data` volume and seeds a demo landscape on first start.
 
 To run against another database, start its profile. The server finds it automatically:
 
@@ -109,17 +126,24 @@ docker compose --profile mongodb up --build
 
 ### Published images
 
-Every push to `main` builds both images for **linux/amd64** and **linux/arm64** (ARM NAS boxes,
-Raspberry Pi, Apple silicon) and publishes them to the GitHub Container Registry:
+Every push to `main` and every release builds the images for **linux/amd64** and
+**linux/arm64** (ARM NAS boxes, Raspberry Pi, Apple silicon) and publishes them to the GitHub
+Container Registry:
 
-- `ghcr.io/wufferman/archlens-server`
-- `ghcr.io/wufferman/archlens-web`
+| Image                               | What                                                       |
+| ----------------------------------- | ---------------------------------------------------------- |
+| `ghcr.io/wufferman/archlens`        | All-in-one: server and web UI in one container, port 8080  |
+| `ghcr.io/wufferman/archlens-server` | API server only (port 3000)                                |
+| `ghcr.io/wufferman/archlens-web`    | Web UI only (nginx, port 80, proxies `/api` to the server) |
 
-Tags: `latest` and `main` are the newest `main`, `sha-<commit>` is one exact build, and a release
-tagged `v1.2.3` also gets `1.2.3` and `1.2`.
+Tags: `latest` and `main` are the newest `main`, `sha-<commit>` is one exact build, `stable` is
+the newest release, and a release tagged `v1.2.3` also gets `1.2.3` and `1.2` (and `1` from
+1.0 on). Each [GitHub Release](https://github.com/Wufferman/archlens/releases) lists its pull
+commands and has `docker-compose.yml` and `env.example` attached.
 
-To run them without cloning the repository, download `docker-compose.yml` and create a `.env`
-next to it:
+The all-in-one image is the simplest (see [Quick start](#quick-start)). To run the server and the
+web UI as separate containers instead, or with a database container, download
+`docker-compose.yml` and create a `.env` next to it:
 
 ```bash
 ARCHLENS_SERVER_IMAGE=ghcr.io/wufferman/archlens-server
@@ -134,6 +158,19 @@ docker compose pull && docker compose up -d
 The database profiles work the same way (`docker compose --profile postgres up -d`). To upgrade,
 pull again and restart: the server backs up the database and migrates it at startup (see
 [UPGRADING.md](UPGRADING.md)). Pin a release tag instead of `latest` in production.
+
+### Releasing
+
+Push a version tag, or create a release with a new `v…` tag on GitHub:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The [Publish Docker images](.github/workflows/docker-publish.yml) workflow builds and pushes all
+three images with that version, then creates the GitHub Release with the pull commands, the
+changes since the previous release and the compose files. A tag with a suffix (`v0.1.0-rc.1`)
+becomes a pre-release and does not move `stable`. `/api/health` reports the version.
 
 ### Development
 

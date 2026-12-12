@@ -114,3 +114,10 @@
 - **2026-12-05:** Monitoring: Prometheus `/metrics` behind its own bearer token or basic auth,
   logs shipped to Grafana Loki and/or OpenTelemetry with secrets redacted, `monitoring` compose
   profile with Prometheus, Loki and a provisioned Grafana dashboard.
+- **2026-12-12:** Large demo landscape "Retail Group" (25 systems, 116 objects, 164 connections,
+  72 diagrams laid out automatically, flows, 6 environments, 26 pipelines, 381 deployments, 25
+  hosts with real single points of failure), seeded next to the webshop and added once to demos
+  saved in a browser before it existed.
+- **2026-12-12:** All-in-one image `ghcr.io/<owner>/archlens` (server + nginx, one `docker run`,
+  non-root, port 8080), and releases: a `v*` tag publishes all three images with its version
+  (`stable`, `1.2.3`, `1.2`) and creates a GitHub Release with pull commands and compose files.

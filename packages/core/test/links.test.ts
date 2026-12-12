@@ -36,9 +36,12 @@ describe('links between landscapes', () => {
     });
     expect(office.links[0]!.targetLandscapeName).toBe('Webshop');
     const map = buildLandscapeMap(await svc.workspace());
-    expect(map.nodes.map((n) => n.name).sort()).toEqual(['Back office', 'Webshop']);
-    expect(map.edges).toHaveLength(2);
-    const toOffice = map.edges.find((e) => e.toKey === localKey(office.landscape.id))!;
+    expect(map.nodes.map((n) => n.name).sort()).toEqual(['Back office', 'Retail Group', 'Webshop']);
+    // Webshop -> Back office, Back office -> Webshop, Retail Group -> Back office.
+    expect(map.edges).toHaveLength(3);
+    const toOffice = map.edges.find(
+      (e) => e.toKey === localKey(office.landscape.id) && e.fromKey === localKey(shop.landscape.id),
+    )!;
     expect(toOffice.links[0]).toMatchObject({
       fromName: 'API',
       toName: 'ERP',

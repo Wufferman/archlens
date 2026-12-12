@@ -14,7 +14,12 @@ import {
   type Repository,
 } from '@archlens/storage/browser';
 import { OUTDATED_EVENT } from '../lib/events';
-import type { Permission } from '@archlens/model';
+import {
+  buildEnterpriseLandscape,
+  DEMO_ENTERPRISE_NAME,
+  toExportDocument,
+  type Permission,
+} from '@archlens/model';
 import type { LiveTransport, LocalDataClient } from './client';
 import { CLIENT_ID, savedDisplayName } from '../lib/client-id';
 
@@ -153,6 +158,7 @@ export class LocalClient implements LocalDataClient {
     client.svc = createServices(repo, { onChange: client.broadcast, author: guestAuthor });
     client.bind();
     await client.svc.landscapes.seedDemoIfEmpty();
+    await addLaterDemoLandscapes(client.svc, name);
     return client;
   }
 
@@ -171,6 +177,32 @@ export class LocalClient implements LocalDataClient {
     this.svc = createServices(repo, { onChange: this.broadcast, author: guestAuthor });
     await this.svc.landscapes.seedDemoIfEmpty();
     this.bind();
+  }
+}
+
+/**
+ * A demo saved in this browser before the large "Retail Group" landscape existed gets it once,
+ * without having to reset the demo. Remembered per browser, so deleting it keeps it deleted.
+ */
+async function addLaterDemoLandscapes(svc: Services, dbName: string): Promise<void> {
+  const key = `archlens-demo-extras:${dbName}`;
+  let added: string[] = [];
+  try {
+    added = JSON.parse(globalThis.localStorage?.getItem(key) ?? '[]');
+  } catch {
+    // No storage (private mode): the check below still keeps it from being added twice.
+  }
+  if (added.includes(DEMO_ENTERPRISE_NAME)) return;
+  const existing = await svc.landscapes.list();
+  if (!existing.some((l) => l.name === DEMO_ENTERPRISE_NAME)) {
+    const snapshot = buildEnterpriseLandscape();
+    snapshot.links = []; // its link points at the back office as seeded today, not this one
+    await svc.landscapes.import(toExportDocument(snapshot));
+  }
+  try {
+    globalThis.localStorage?.setItem(key, JSON.stringify([...added, DEMO_ENTERPRISE_NAME]));
+  } catch {
+    // Not remembered: harmless, see above.
   }
 }
 

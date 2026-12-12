@@ -317,3 +317,15 @@ Format: date — decision — why — alternative considered.
   stderr. Redaction happens before any destination. The `monitoring` compose profile is a
   starting point bound to localhost; Prometheus gets the token through a file written by its
   entrypoint because its config can't read environment variables.
+- **2026-12-12: The large demo landscape is data plus an automatic layout.** Seventy diagrams
+  placed by hand would be thousands of coordinates nobody maintains. A small layered layout in
+  the seed (longest path from left to right, barycentre ordering, tall columns dealt over
+  narrower ones; on a system or app diagram the parts in the middle with callers on the left and
+  dependencies on the right, so the scope's frame holds only its own parts) keeps the definition
+  to the model itself. Alternative: running ELK at seed time (it lives in the web app, not in the
+  model package that the server and the browser share).
+- **2026-12-12: All-in-one image runs the server and nginx side by side under a bash
+  supervisor.** It reuses the web image's nginx configuration and branding script unchanged, so
+  the three images cannot drift; whichever process exits takes the container down for Docker to
+  restart, and SIGTERM reaches both. Alternative: serving the static UI from Fastify, which
+  would duplicate the caching, SPA fallback, manifest and branding rules nginx already has.
