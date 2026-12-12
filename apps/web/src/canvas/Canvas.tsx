@@ -119,6 +119,38 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
   const editingObjectId = useStore((s) => s.editingObjectId);
   const theme = useStore((s) => s.theme);
   const highlight = useFlowHighlight(view);
+  // The box under the pointer, or else the selected one: its lines stand out and the other
+  // lines fade (with a selection, the boxes it doesn't talk to fade too).
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const selectedObjectId = useStore((s) =>
+    s.selection?.kind === 'object' ? s.selection.id : null,
+  );
+  const focusOf = useCallback(
+    (id: string | null) => {
+      // A playing flow decides what stands out.
+      if (!view || !id || highlight || !view.nodes.some((n) => n.object.id === id)) return null;
+      const edgeIds = new Set<string>();
+      const nodeIds = new Set([id]);
+      for (const e of view.edges) {
+        if (e.originId !== id && e.targetId !== id) continue;
+        edgeIds.add(e.id);
+        nodeIds.add(e.originId);
+        nodeIds.add(e.targetId);
+      }
+      return { edgeIds, nodeIds };
+    },
+    [view, highlight],
+  );
+  const focus = useMemo(
+    () => focusOf(hoveredId ?? selectedObjectId),
+    [focusOf, hoveredId, selectedObjectId],
+  );
+  // Boxes only fade for a selection: on hover they would flicker as the pointer moves, and
+  // the boxes are left alone so a hover never rebuilds them.
+  const fadedBoxes = useMemo(
+    () => focusOf(selectedObjectId)?.nodeIds ?? null,
+    [focusOf, selectedObjectId],
+  );
   const rf = useReactFlow();
   // The canvas zoom, for things that keep their size on screen (the connect dots).
   const zoom = useFlowStore((s) => s.transform[2]);
@@ -176,7 +208,9 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
             object,
             hasChildDiagram: !!childDiagramOf(object.id, snapshot.diagrams),
             readOnly,
-            dimmed: !!highlight && !highlight.nodeIds.has(object.id),
+            dimmed:
+              (!!highlight && !highlight.nodeIds.has(object.id)) ||
+              (!!fadedBoxes && !fadedBoxes.has(object.id)),
             highlighted: !!highlight?.nodeIds.has(object.id),
             editing: editingObjectId === object.id && !readOnly,
             onRename: (name) => {
@@ -190,7 +224,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
       });
       return objectNodes;
     });
-  }, [view, snapshot, readOnly, highlight, editingObjectId, zoomInto]);
+  }, [view, snapshot, readOnly, highlight, fadedBoxes, editingObjectId, zoomInto]);
 
   // Scope boundary (e.g. the system frame on an App diagram), sized around its inner objects.
   const boundary = useMemo<BoundaryFlowNode | null>(() => {
@@ -262,8 +296,9 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         markerStart: e.direction === 'bidirectional' ? marker : undefined,
         data: {
           view: e,
-          dimmed: !!highlight && !hl,
+          dimmed: (!!highlight && !hl) || (!!focus && !focus.edgeIds.has(e.id)),
           highlighted: hl,
+          focused: !!focus?.edgeIds.has(e.id),
           stepNumber: highlight?.stepNumbers.get(e.id),
           lane: laneOf(e),
           diagramId,
@@ -274,7 +309,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         },
       };
     });
-  }, [view, highlight, diagramId, readOnly, selectedEdgeId]);
+  }, [view, highlight, focus, diagramId, readOnly, selectedEdgeId]);
 
   const flushMoves = useCallback(() => {
     const moves = [...pendingMoves.current.values()];
@@ -482,6 +517,8 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeDragStop={onNodeDragStop}
+        onNodeMouseEnter={(_, n) => n.type === 'object' && setHoveredId(n.id)}
+        onNodeMouseLeave={() => setHoveredId(null)}
         onConnect={onConnect}
         onConnectEnd={onConnectEnd}
         isValidConnection={isValidConnection}

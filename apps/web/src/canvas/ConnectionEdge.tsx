@@ -27,6 +27,8 @@ export type ConnectionEdgeData = {
   editable?: boolean;
   /** The connection is selected in the app. */
   active?: boolean;
+  /** The line belongs to the box that is selected or under the pointer: drawn stronger. */
+  focused?: boolean;
 };
 export type ConnectionFlowEdge = Edge<ConnectionEdgeData, 'connection'>;
 
@@ -34,6 +36,11 @@ export type ConnectionFlowEdge = Edge<ConnectionEdgeData, 'connection'>;
 const LANE_GAP = 46;
 /** A drag that ends this close to the straight line straightens it. */
 const SNAP = 10;
+/**
+ * Below this zoom a label's text is too small to read, so labels are left out (they only cover
+ * other lines), except on lines that are selected, focused or part of a playing flow.
+ */
+const LABEL_MIN_ZOOM = 0.45;
 
 type Pt = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -123,6 +130,7 @@ function ConnectionEdgeInner({
   const offset = dragged ?? data.view.bend ?? laneOffset(a, b, data.lane ?? 0);
   const { path, label, mid } = geometry(a, b, offset);
   const selected = flowSelected || !!data.active;
+  const emphasised = selected || !!data.focused;
   const lifted = data.view.kind === 'lifted';
   const editable = !!data.editable && !!data.diagramId;
 
@@ -181,11 +189,17 @@ function ConnectionEdgeInner({
 
   const stroke = data.highlighted
     ? 'var(--brand)'
-    : selected
+    : emphasised
       ? 'color-mix(in oklab, var(--brand) 85%, white)'
       : 'var(--edge-color)';
-  const width = data.highlighted ? 3 : selected ? 2.25 : 1.5;
-  const hasLabel = !!(data.view.label || data.view.technology || data.stepNumber);
+  const width = data.highlighted ? 3 : emphasised ? 2.25 : 1.5;
+  const readable =
+    zoom >= LABEL_MIN_ZOOM ||
+    emphasised ||
+    data.highlighted ||
+    data.stepNumber !== undefined ||
+    !!dragged;
+  const hasLabel = readable && !!(data.view.label || data.view.technology || data.stepNumber);
   return (
     <>
       <BaseEdge
@@ -214,8 +228,8 @@ function ConnectionEdgeInner({
               transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
               opacity: data.dimmed ? 0.25 : 1,
               pointerEvents: 'all',
-              // The selected line's label stays on top of labels it overlaps.
-              zIndex: selected || dragged ? 1 : undefined,
+              // The selected or focused line's label stays on top of labels it overlaps.
+              zIndex: emphasised || dragged ? 1 : undefined,
             }}
             title={editable ? 'Drag to move the line, double-click to reset it' : undefined}
             data-testid={`edge-label-${data.view.label}`}

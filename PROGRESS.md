@@ -121,3 +121,9 @@
 - **2026-12-12:** All-in-one image `ghcr.io/<owner>/archlens` (server + nginx, one `docker run`,
   non-root, port 8080), and releases: a `v*` tag publishes all three images with its version
   (`stable`, `1.2.3`, `1.2`) and creates a GitHub Release with pull commands and compose files.
+- **2026-12-12:** Retail Group demo made readable: connections tidied into tiers (channels go
+  through the API gateway, events through the event bus), every flow a continuous path, and a
+  stored layout from a crossing-minimising optimiser (`pnpm layout:demo`), with a test that keeps
+  it in step. The canvas highlights the lines of the box under the pointer or selected, and hides
+  labels when zoomed out too far to read them. The Layout button keeps a scope's frame free of
+  outside boxes. Untouched Retail Group demos in browsers are renewed.

@@ -64,6 +64,40 @@ describe('LocalClient (demo mode)', () => {
     }
   });
 
+  it('renews an untouched Retail Group from an older release, and keeps an edited one', async () => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    } as Storage;
+    const olderRelease = () =>
+      store.set(`archlens-demo-extras:${name}`, JSON.stringify(['Retail Group']));
+    const group = async () => (await c.landscapes.list()).find((l) => l.name === 'Retail Group')!;
+    const name = dbName();
+    let c = await LocalClient.open(name);
+    try {
+      const old = await group();
+      olderRelease();
+      c = await LocalClient.open(name);
+      const renewed = await group();
+      expect(renewed.id).not.toBe(old.id);
+      // Still linked to this browser's back office.
+      const office = (await c.landscapes.list()).find((l) => l.name === 'Back office')!;
+      const links = (await c.landscapes.snapshot(renewed.id)).links;
+      expect(links.map((l) => l.targetLandscapeId)).toEqual([office.id]);
+
+      // Edited since: left alone.
+      const s = await c.landscapes.snapshot(renewed.id);
+      await c.objects.update(s.objects.find((o) => o.name === 'Bank')!.id, { name: 'My bank' });
+      olderRelease();
+      c = await LocalClient.open(name);
+      expect((await group()).id).toBe(renewed.id);
+    } finally {
+      // @ts-expect-error test-only global
+      delete globalThis.localStorage;
+    }
+  });
+
   it('keeps edits across a reload and resets to the seed', async () => {
     const name = dbName();
     let c = await LocalClient.open(name);

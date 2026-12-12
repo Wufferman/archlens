@@ -15,7 +15,8 @@ import {
 } from '@archlens/storage/browser';
 import { OUTDATED_EVENT } from '../lib/events';
 import {
-  buildEnterpriseLandscape,
+  buildDemoWorkspace,
+  DEMO_BACK_OFFICE_NAME,
   DEMO_ENTERPRISE_NAME,
   toExportDocument,
   type Permission,
@@ -180,30 +181,59 @@ export class LocalClient implements LocalDataClient {
   }
 }
 
+/** Bump when the Retail Group demo changes enough that untouched copies should be renewed. */
+const ENTERPRISE_RELEASE = `${DEMO_ENTERPRISE_NAME}@2`;
+
 /**
- * A demo saved in this browser before the large "Retail Group" landscape existed gets it once,
- * without having to reset the demo. Remembered per browser, so deleting it keeps it deleted.
+ * Keeps the large "Retail Group" landscape of a demo saved in this browser up to date, without
+ * a reset: a demo saved before it existed gets it once, and a copy from an older release that
+ * nobody has edited is replaced by the current one. Edited copies are left alone, and one that
+ * was deleted stays deleted. Remembered per browser.
  */
 async function addLaterDemoLandscapes(svc: Services, dbName: string): Promise<void> {
   const key = `archlens-demo-extras:${dbName}`;
-  let added: string[] = [];
+  let done: string[] = [];
   try {
-    added = JSON.parse(globalThis.localStorage?.getItem(key) ?? '[]');
+    done = JSON.parse(globalThis.localStorage?.getItem(key) ?? '[]');
   } catch {
-    // No storage (private mode): the check below still keeps it from being added twice.
+    // No storage (private mode): the checks below still keep it from being added twice.
   }
-  if (added.includes(DEMO_ENTERPRISE_NAME)) return;
-  const existing = await svc.landscapes.list();
-  if (!existing.some((l) => l.name === DEMO_ENTERPRISE_NAME)) {
-    const snapshot = buildEnterpriseLandscape();
-    snapshot.links = []; // its link points at the back office as seeded today, not this one
-    await svc.landscapes.import(toExportDocument(snapshot));
+  if (done.includes(ENTERPRISE_RELEASE)) return;
+  const landscapes = await svc.landscapes.list();
+  const current = landscapes.find((l) => l.name === DEMO_ENTERPRISE_NAME);
+  const offeredBefore = done.includes(DEMO_ENTERPRISE_NAME);
+  if (current && offeredBefore) {
+    // From an older release. Untouched means nothing but the commit that created it.
+    const { commits } = await svc.history.list(current.id, { limit: 2 });
+    if (commits.length <= 1) {
+      await svc.landscapes.delete(current.id);
+      await importEnterprise(svc, landscapes);
+    }
+  } else if (!current && !offeredBefore) {
+    await importEnterprise(svc, landscapes);
   }
   try {
-    globalThis.localStorage?.setItem(key, JSON.stringify([...added, DEMO_ENTERPRISE_NAME]));
+    globalThis.localStorage?.setItem(
+      key,
+      JSON.stringify([...new Set([...done, DEMO_ENTERPRISE_NAME, ENTERPRISE_RELEASE])]),
+    );
   } catch {
     // Not remembered: harmless, see above.
   }
+}
+
+/** Import the Retail Group, linked to this browser's own back office when it still has one. */
+async function importEnterprise(svc: Services, landscapes: { id: string; name: string }[]) {
+  const group = buildDemoWorkspace().find((s) => s.landscape.name === DEMO_ENTERPRISE_NAME)!;
+  const office = landscapes.find((l) => l.name === DEMO_BACK_OFFICE_NAME);
+  const erp = office
+    ? (await svc.landscapes.snapshot(office.id)).objects.find((o) => o.name === 'ERP')
+    : undefined;
+  group.links =
+    office && erp
+      ? group.links.map((l) => ({ ...l, targetLandscapeId: office.id, targetObjectId: erp.id }))
+      : [];
+  await svc.landscapes.import(toExportDocument(group));
 }
 
 /** In the demo, changes are by whoever uses this browser (the name others see). */

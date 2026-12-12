@@ -2,7 +2,7 @@
 
 **[▶ Try the live demo](https://wufferman.github.io/archlens/)**. It runs entirely in your
 browser; nothing to install, and nothing leaves your machine. Besides a small webshop, the demo
-has **Retail Group**, a large landscape (25 systems, 116 objects, 160+ connections, 70 diagrams,
+has **Retail Group**, a large landscape (25 systems, 116 objects, 160+ connections, 72 diagrams,
 six environments, 26 pipelines and 25 hosts) to see how archlens handles a complex one.
 
 archlens is an open-source, self-hosted tool for interactive [C4](https://c4model.com)

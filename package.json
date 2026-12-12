@@ -17,7 +17,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "test:e2e": "playwright test",
-    "seed": "pnpm --filter @archlens/server seed"
+    "seed": "pnpm --filter @archlens/server seed",
+    "layout:demo": "pnpm --filter @archlens/server exec tsx ../../packages/model/scripts/layout-enterprise-demo.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

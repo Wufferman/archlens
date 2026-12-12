@@ -329,3 +329,18 @@ Format: date — decision — why — alternative considered.
   the three images cannot drift; whichever process exits takes the container down for Docker to
   restart, and SIGTERM reaches both. Alternative: serving the static UI from Fastify, which
   would duplicate the caching, SPA fallback, manifest and branding rules nginx already has.
+- **2026-12-12: The Retail Group layout is optimised offline for straight lines, and stored.**
+  The canvas draws connections as near-straight lines between box borders, so what makes a big
+  diagram readable is few crossings and no line running through a box. ELK's layered layout
+  optimises for its own routed edges, which archlens doesn't draw: on the context diagram it
+  spread the boxes wide and still left 170+ straight-line crossings. `pnpm layout:demo` places
+  boxes on a grid and runs simulated annealing on length, lines through boxes and crossings (a
+  scope's own parts stay inside its frame, outside boxes around it), then writes the positions to
+  `demo-enterprise-layout.ts`. Seeding stays instant and deterministic, and a test fails if the
+  model and the stored layout drift apart. The seed's layered layout remains the fallback for any
+  diagram the file doesn't cover.
+- **2026-12-12: Focus instead of fewer lines.** Hovering a box draws its lines stronger and fades
+  the others; selecting one also fades boxes it doesn't talk to. Labels are hidden below 45 %
+  zoom (unreadable there, and they cover other lines) except on focused lines and flow steps.
+  Hover only touches the lines, never the boxes, so it can't rebuild them mid-gesture.
+  Alternative: hiding lifted lines on scope diagrams, which would change what lifting means.
