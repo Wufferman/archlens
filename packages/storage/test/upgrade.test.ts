@@ -278,6 +278,68 @@ describe('upgrading installed databases', () => {
     await repo.close();
   });
 
+  it('objects from before 0009 are not bound to code, and a binding round-trips', async () => {
+    const dir = tmp();
+    const path = join(dir, 'archlens.db');
+    copyFileSync(new URL('./fixtures/sqlite-0008_connection_bends.db', import.meta.url), path);
+    const repo = await openSqlite(path);
+    await prepareDatabase(repo, { autoMigrate: true, backupDir: join(dir, 'backups') });
+    const id = (await repo.landscapes.list())[0]!.id;
+    const objects = await repo.objects.list(id);
+    expect(
+      objects.every((o) => JSON.stringify(o.source) === '{"repo":"","ref":"","path":""}'),
+    ).toBe(true);
+    const bound = {
+      ...objects[0]!,
+      source: { repo: 'https://github.com/acme/shop', ref: 'main', path: 'api' },
+    };
+    await repo.objects.update(bound);
+    expect((await repo.objects.get(bound.id))?.source).toEqual(bound.source);
+    await repo.close();
+  });
+
+  it('upgrades a version-8 browser database: objects are not bound to code', async () => {
+    const name = `v8-${Date.now()}`;
+    const stores = [
+      'landscapes',
+      'objects',
+      'connections',
+      'diagrams',
+      'diagramObjects',
+      'diagramConnections',
+      'flows',
+      'environments',
+      'pipelines',
+      'deployments',
+      'hosts',
+      'landscapeLinks',
+      'peers',
+      'settings',
+      'commits',
+    ];
+    const old = await openDB(name, 8, {
+      upgrade(d) {
+        for (const n of stores) {
+          const st = d.createObjectStore(n, { keyPath: 'id' });
+          if (!['landscapes', 'peers', 'settings'].includes(n))
+            st.createIndex('landscapeId', 'landscapeId');
+        }
+      },
+    });
+    const s = buildDemoLandscape();
+    const { source: _, ...legacy } = s.objects[0]!;
+    const tx = old.transaction(['landscapes', 'objects'], 'readwrite');
+    await tx.objectStore('landscapes').put(s.landscape);
+    await tx.objectStore('objects').put(legacy);
+    await tx.done;
+    old.close();
+    const repo = await IndexedDbRepository.open(name);
+    expect(await repo.objects.list(s.landscape.id)).toEqual([
+      { ...legacy, source: { repo: '', ref: '', path: '' } },
+    ]);
+    await repo.close();
+  });
+
   it('browser storage refuses a database written by a newer version instead of wiping it', async () => {
     const name = `future-${Date.now()}`;
     const db = await openDB(name, 99, {

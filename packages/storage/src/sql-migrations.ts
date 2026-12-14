@@ -365,6 +365,20 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
       }
     },
   },
+  {
+    // archlens 0.9: an object can point at its code (repository, branch, folder). A nullable
+    // text column (MySQL cannot give TEXT a default); NULL reads as "not bound". Idempotent.
+    name: '0009_object_sources',
+    async up(db) {
+      const tables = await db.introspection.getTables();
+      const table = tables.find((t) => t.name === 'model_objects');
+      if (table?.columns.some((c) => c.name === 'code_source')) return;
+      await db.schema
+        .alterTable('model_objects')
+        .addColumn('code_source', sql.raw(columnType('json')) as any)
+        .execute();
+    },
+  },
   // Append new migrations here.
 ];
 

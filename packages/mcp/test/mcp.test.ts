@@ -197,7 +197,8 @@ describe('archlens MCP server', () => {
     expect(schema).toContain('deployProvider');
     expect(schema).not.toMatch(/maxLength|additionalProperties|"\$schema"/);
     // Was 24,900 characters (22 tools, the format guide inlined, full validation schemas).
-    expect(JSON.stringify(tools).length).toBeLessThan(13_000);
+    // 12,900 before `source` (where an object's code is) joined the sync spec (+450).
+    expect(JSON.stringify(tools).length).toBeLessThan(13_500);
     await svc.landscapes.seedDemo();
     const L = { landscape: 'Webshop' };
     // Paths, not ids, unless asked for.

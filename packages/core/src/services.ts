@@ -9,6 +9,7 @@ import {
   CreateObjectInputSchema,
   CreatePlacementInputSchema,
   DEFAULT_NODE_SIZE,
+  EMPTY_SOURCE,
   defaultParentForNewObject,
   descendantsOf,
   DiagramConnectionSchema,
@@ -383,6 +384,7 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
           external: op.fields.external ?? false,
           links: op.fields.links ?? [],
           tags: op.fields.tags ?? [],
+          source: op.fields.source ?? { ...EMPTY_SOURCE },
           createdAt: now,
           updatedAt: now,
         };
@@ -972,6 +974,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
           external: v.external ?? false,
           links: v.links ?? [],
           tags: v.tags ?? [],
+          source: v.source ?? { ...EMPTY_SOURCE },
           createdAt: now,
           updatedAt: now,
         };

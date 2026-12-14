@@ -33,6 +33,24 @@ export const LandscapeSchema = z.object({
 });
 export type Landscape = z.infer<typeof LandscapeSchema>;
 
+/**
+ * Where an object's code lives: a repository (URL, or owner/name on GitHub), a branch or tag
+ * (empty: the repository's default branch) and a folder inside it (empty: the whole repository).
+ * An empty `repo` means not bound; the object then uses its parent's binding, if any.
+ */
+export const SourceSchema = z.object({
+  repo: z.string().trim().max(2000).default(''),
+  ref: z.string().trim().max(255).default(''),
+  path: z
+    .string()
+    .trim()
+    .max(1000)
+    .default('')
+    .transform((p) => p.replace(/^\/+|\/+$/g, '')),
+});
+export type Source = z.infer<typeof SourceSchema>;
+export const EMPTY_SOURCE: Source = { repo: '', ref: '', path: '' };
+
 export const ModelObjectSchema = z.object({
   id: IdSchema,
   landscapeId: IdSchema,
@@ -44,6 +62,7 @@ export const ModelObjectSchema = z.object({
   external: z.boolean().default(false),
   links: z.array(LinkSchema).max(30).default([]),
   tags: z.array(Tag).max(30).default([]),
+  source: SourceSchema.default(EMPTY_SOURCE),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -322,7 +341,7 @@ export const LandscapeSnapshotSchema = z.object({
 export type LandscapeSnapshot = z.infer<typeof LandscapeSnapshotSchema>;
 
 export const EXPORT_FORMAT = 'archlens.landscape';
-export const EXPORT_VERSION = 6;
+export const EXPORT_VERSION = 7;
 
 export const ExportDocumentSchema = LandscapeSnapshotSchema.extend({
   format: z.literal(EXPORT_FORMAT),
@@ -367,6 +386,7 @@ export const CreateObjectInputSchema = z.object({
   external: z.boolean().optional(),
   links: z.array(LinkSchema).max(30).optional(),
   tags: z.array(Tag).max(30).optional(),
+  source: SourceSchema.optional(),
   /** Optionally place the new object on a diagram in the same operation. */
   placement: PlacementInputSchema.extend({ id: IdSchema.optional() }).optional(),
 });
@@ -381,6 +401,7 @@ export const UpdateObjectInputSchema = z
     external: z.boolean(),
     links: z.array(LinkSchema).max(30),
     tags: z.array(Tag).max(30),
+    source: SourceSchema,
   })
   .partial()
   .strict();

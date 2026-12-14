@@ -20,6 +20,10 @@ Object types and nesting:
     or a CLI. Use \`type: "store"\` for databases, queues, buckets and caches.
     - **components** (inside an app): major modules or packages within one app
 
+Any object can say where its code is with \`source\`: \`{ "repo": "https://github.com/acme/shop",
+"ref": "main", "path": "services/api" }\` (\`ref\` and \`path\` optional). Parts inside it use the
+same repository unless they set their own, so binding the system or app is usually enough.
+
 References use paths: \`"System"\`, \`"System/App"\`, \`"System/App/Component"\`. A unique name on its
 own also works.
 

@@ -21,6 +21,8 @@ export interface ColumnSpec {
   field: string;
   column: string;
   kind: ColumnKind;
+  /** JSON columns: the value when the row has none (default `[]`). */
+  empty?: unknown;
 }
 
 export interface EntitySpec {
@@ -31,11 +33,15 @@ export interface EntitySpec {
   indexes: string[];
 }
 
-const c = (field: string, kind: ColumnKind, column?: string): ColumnSpec => ({
+const c = (field: string, kind: ColumnKind, column?: string, empty?: unknown): ColumnSpec => ({
   field,
   kind,
   column: column ?? field.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`),
+  ...(empty !== undefined ? { empty } : {}),
 });
+
+/** An object's code binding when it has none (rows from before migration 0009 have NULL). */
+export const EMPTY_SOURCE_VALUE = { repo: '', ref: '', path: '' };
 
 const scoped = [c('id', 'id'), c('landscapeId', 'ref')];
 const times = [c('createdAt', 'time'), c('updatedAt', 'time')];
@@ -60,6 +66,7 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
       c('external', 'bool', 'is_external'),
       c('links', 'json'),
       c('tags', 'json'),
+      c('source', 'json', 'code_source', EMPTY_SOURCE_VALUE),
       ...times,
     ],
     indexes: ['landscape_id', 'parent_id'],
@@ -258,7 +265,7 @@ export function toRow(spec: EntitySpec, entity: object): Record<string, unknown>
     switch (col.kind) {
       case 'json':
       case 'longJson':
-        row[col.column] = JSON.stringify(v ?? []);
+        row[col.column] = JSON.stringify(v ?? col.empty ?? []);
         break;
       case 'bool':
         row[col.column] = v ? 1 : 0;
@@ -284,7 +291,10 @@ export function fromRow<T>(spec: EntitySpec, row: Record<string, unknown>): T {
     switch (col.kind) {
       case 'json':
       case 'longJson':
-        e[col.field] = typeof v === 'string' ? JSON.parse(v) : (v ?? []);
+        e[col.field] =
+          typeof v === 'string'
+            ? JSON.parse(v)
+            : (v ?? (col.empty !== undefined ? structuredClone(col.empty) : []));
         break;
       case 'bool':
         e[col.field] = v === true || v === 1 || v === '1';
