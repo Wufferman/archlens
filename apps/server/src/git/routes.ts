@@ -170,7 +170,9 @@ export function registerGit(
   const fail = (reply: FastifyReply, e: unknown) => {
     if (!(e instanceof GitError)) throw e;
     const status = e.status === 0 ? 502 : e.status >= 500 ? 502 : e.status === 401 ? 403 : e.status;
-    return reply.status(status).send({ error: 'GIT', message: e.message, needsAuth: e.needsAuth });
+    return reply
+      .status(status)
+      .send({ error: 'GIT', message: e.message, details: { needsAuth: e.needsAuth } });
   };
   const need = (v: string | undefined, what: string) => {
     if (!v) throw new GitError(`${what} is required`, 400);

@@ -1,4 +1,4 @@
-import type { LiveEvent, PresenceLocation, Services } from '@archlens/core';
+import type { GitClient, LiveEvent, PresenceLocation, Services } from '@archlens/core';
 import type {
   CatalogLandscape,
   LandscapeLink,
@@ -104,6 +104,8 @@ export interface DataClient {
   history: Services['history'];
   /** Every landscape and the links between them, with what connected instances share. */
   map(): Promise<MapData>;
+  /** Code on GitHub/Gitea: READMEs, files, commits, scanning code into the model. */
+  git: GitClient;
   /** Connections to other instances; absent in the browser-only demo. */
   federation?: FederationClient;
   /** Users, roles and sharing; absent in the browser-only demo. */

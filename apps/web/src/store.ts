@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { applyChanges, removedRecords, type ChangeSet, type MutationResult } from '@archlens/core';
 import { can, isModelError, type LandscapeSnapshot, type Permission } from '@archlens/model';
 import type { AccessInfo, DataClient } from './data/client';
-import type { PresencePeer } from '@archlens/core';
+import type { CodeActivity, PresencePeer } from '@archlens/core';
 
 export type Selection =
   | { kind: 'object'; id: string }
@@ -63,6 +63,8 @@ interface State {
   agentEditing: { step: number; total: number } | null;
   /** Objects and connections that just changed live (id → when), briefly highlighted. */
   flash: Record<string, number>;
+  /** Pushes to the code of objects in this landscape (from Git webhooks), per object. */
+  codeActivity: CodeActivity;
 }
 
 export const useStore = create<State>(() => ({
@@ -88,6 +90,7 @@ export const useStore = create<State>(() => ({
   updateAvailable: false,
   peers: [],
   me: null,
+  codeActivity: {},
   agentEditing: null,
   flash: {},
 }));
@@ -168,13 +171,27 @@ export async function loadLandscape(landscapeId: string, opts: { quiet?: boolean
     useStore.setState({
       snapshot,
       loading: false,
-      ...(switching ? { undoStack: [], redoStack: [], selection: null, flowPlay: null } : {}),
+      ...(switching
+        ? { undoStack: [], redoStack: [], selection: null, flowPlay: null, codeActivity: {} }
+        : {}),
     });
+    void loadCodeActivity(landscapeId);
   } catch (e) {
     // A background refresh that fails keeps what is on screen (a signed-out session is
     // handled by the client, which shows the sign-in page).
     if (opts.quiet) return;
     useStore.setState({ loading: false, loadError: errorMessage(e) });
+  }
+}
+
+/** Which objects' code changed (webhooks); quietly nothing when the server cannot say. */
+export async function loadCodeActivity(landscapeId: string) {
+  try {
+    const codeActivity = await client().git.activity(landscapeId);
+    if (useStore.getState().snapshot?.landscape.id === landscapeId)
+      useStore.setState({ codeActivity });
+  } catch {
+    /* older server, or no permission: no badges */
   }
 }
 

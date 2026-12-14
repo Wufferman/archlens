@@ -1,5 +1,8 @@
 import { devices, expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
+// @ts-expect-error plain JavaScript test helper
+import { githubAnswer } from './mock-github.mjs';
 
 mkdirSync('docs/screenshots', { recursive: true });
 test.describe.configure({ mode: 'serial' });
@@ -592,6 +595,92 @@ test('plays a flow step by step', async ({ page }) => {
   await shot(page, 'flow');
   await page.getByRole('button', { name: 'Previous step' }).click();
   await expect(page.getByTestId('flow-player')).toContainText('step 1 of 4');
+});
+
+test('code: link a box to GitHub, read it, and scan it into components', async ({ page }) => {
+  if (test.info().project.name === 'demo')
+    // The demo calls GitHub from the browser; the full stack's server uses the mock API itself.
+    await page.route('https://api.github.com/**', (route) => {
+      const { status, body } = githubAnswer(new URL(route.request().url()).pathname);
+      return route.fulfill({
+        status,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(body),
+      });
+    });
+  await openHome(page);
+  await zoomInto(page, 'Webshop');
+  await node(page, 'API').click();
+  const panel = page.getByTestId('code-section');
+  // The demo's pipeline already suggests a repository; point the API at its folder instead.
+  await expect(panel).toContainText('from pipeline Backend CI/CD');
+  await panel.getByTestId('edit-code').click();
+  await panel
+    .getByLabel('Repository link')
+    .fill('https://github.com/acme/webshop/tree/main/services/api');
+  await panel.getByRole('button', { name: 'Save' }).click();
+  await expect(panel.getByTestId('code-link')).toContainText('acme/webshop / services/api');
+  await expect(node(page, 'API').getByTestId('code-badge')).toBeVisible();
+
+  await panel.getByTestId('view-code').click();
+  const viewer = page.getByTestId('code-viewer');
+  await expect(viewer.getByTestId('markdown')).toContainText('Serves the shop.');
+  await expect(viewer.getByTestId('markdown').locator('li')).toHaveCount(2);
+  await shot(page, 'code-viewer');
+  await viewer.getByRole('tab', { name: 'Files' }).click();
+  await viewer.getByTestId('code-files').getByRole('button', { name: 'package.json' }).click();
+  await expect(viewer.getByTestId('code-file')).toContainText('"fastify"');
+  await viewer.getByRole('tab', { name: 'Commits' }).click();
+  await expect(viewer.getByTestId('code-commits')).toContainText('Add the catalog');
+  await page.keyboard.press('Escape');
+
+  await panel.getByTestId('scan-code').click();
+  const plan = page.getByTestId('scan-plan');
+  // The existing Catalog component is matched to its folder; the rest is new.
+  await expect(plan).toContainText('~ component Webshop/API/Catalog: source', { timeout: 20_000 });
+  await expect(plan).toContainText('+ component Webshop/API/Payments');
+  await expect(plan).toContainText('+ connection Webshop/API → Webshop/Order DB (DATABASE_URL)');
+  await expect(plan).toContainText('Webshop/API/Payments → Webshop/API/Orders');
+  await page.getByText(/Why: what was found/).click();
+  await expect(page.getByTestId('scan-dialog')).toContainText('services/api/package.json');
+  await shot(page, 'code-scan');
+  await page.getByTestId('scan-apply').click();
+  await expect(page.getByText(/Applied \d+ change\(s\) from the code/)).toBeVisible();
+  await zoomInto(page, 'API');
+  await expect(node(page, 'Payments')).toBeVisible();
+  await expect(node(page, 'Catalog').getByTestId('code-badge')).toBeVisible();
+
+  if (test.info().project.name === 'demo') return; // webhooks need a server
+  // A push to the API's folder: its box shows that the code changed.
+  const payload = JSON.stringify({
+    ref: 'refs/heads/main',
+    after: 'feedface',
+    repository: { html_url: 'https://github.com/acme/webshop', default_branch: 'main' },
+    head_commit: { message: 'Add Redis cache', author: { name: 'Bob' } },
+    commits: [
+      { added: ['services/api/src/cache/redis.ts'], modified: ['services/api/package.json'] },
+    ],
+  });
+  const signature = createHmac('sha256', 'e2e-webhook-secret-0123456789')
+    .update(payload)
+    .digest('hex');
+  const hook = await page.request.post(new URL('/api/git/webhook', page.url()).toString(), {
+    data: payload,
+    headers: {
+      'content-type': 'application/json',
+      'x-github-event': 'push',
+      'x-hub-signature-256': `sha256=${signature}`,
+    },
+  });
+  expect(hook.status(), await hook.text()).toBe(200);
+  await page.getByTestId('breadcrumbs').getByRole('button', { name: 'Webshop' }).click();
+  await page.reload();
+  await expect(node(page, 'API').getByTestId('code-changed')).toBeVisible({ timeout: 20_000 });
+  await node(page, 'API').click();
+  await expect(page.getByTestId('code-push')).toContainText('Add Redis cache');
+  await page.getByTestId('code-push').getByRole('button', { name: 'Mark as seen' }).click();
+  await expect(node(page, 'API').getByTestId('code-changed')).toHaveCount(0);
 });
 
 test('UML views follow what is on screen and are derived from the model', async ({ page }) => {

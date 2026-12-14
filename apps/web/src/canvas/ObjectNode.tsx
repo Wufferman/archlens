@@ -34,6 +34,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
   const peers = usePeersOn(o.id);
   // Just added or changed live by an AI agent: highlight it for a moment.
   const flashing = useStore((s) => !!s.flash[o.id]);
+  const push = useStore((s) => s.codeActivity[o.id]);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (data.editing) {
@@ -102,6 +103,22 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             {TYPE_LABELS[o.type]}
             {o.external && (
               <span className="text-slate-400 normal-case tracking-normal">· external</span>
+            )}
+            {o.source?.repo && (
+              <span
+                className="ml-auto font-mono normal-case tracking-normal text-slate-400"
+                title={`Code: ${o.source.repo}${o.source.path ? ` / ${o.source.path}` : ''}`}
+                data-testid="code-badge"
+              >
+                {'</>'}
+              </span>
+            )}
+            {push && (
+              <span
+                className={`${o.source?.repo ? '' : 'ml-auto '}h-2 w-2 rounded-full ${push.structural ? 'bg-amber-500' : 'bg-sky-500'}`}
+                title={`Code changed: ${push.message || push.sha.slice(0, 7)}${push.author ? ` (${push.author})` : ''}${push.structural ? ' · rescan suggested' : ''}`}
+                data-testid="code-changed"
+              />
             )}
           </div>
           {data.editing ? (
