@@ -1,6 +1,10 @@
 # Proposal: GitHub and Gitea integration
 
-Status: **draft for discussion** (nothing here is built yet).
+Status: **built** (2026-12-14), with these differences from the draft below: the binding is a
+`source` field on objects rather than its own record, the scanner reads selected files through
+the REST APIs instead of a tarball, webhooks flag changes rather than rescanning, and the items
+in step 5 plus GitLab and PR comments are still open (see IDEAS.md). The user-facing guide is
+[docs/git-integration.md](../git-integration.md).
 
 Goal: every system, app and component in a landscape knows **where its code is**. People can
 **read that code from the side panel** with their own GitHub or Gitea access, and archlens

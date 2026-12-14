@@ -111,7 +111,14 @@ export interface GitApi {
   tree(ref: string): Promise<{ sha: string; files: GitTreeEntry[]; truncated: boolean }>;
 }
 
-const enc = (p: string) => p.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+/** A repository path for a URL. `.` and `..` are refused: fetch would resolve them and the
+ * request could reach other API endpoints with the caller's token. */
+const enc = (p: string) => {
+  const parts = p.split('/').filter(Boolean);
+  if (parts.some((s) => s === '.' || s === '..' || s.includes('\\')))
+    throw new GitError('Invalid path', 400);
+  return parts.map(encodeURIComponent).join('/');
+};
 
 function decodeBase64(b64: string): Uint8Array {
   const bin = atob(b64.replace(/\s/g, ''));
@@ -143,7 +150,9 @@ export function gitApi(
   token?: string,
   fetchFn: typeof fetch = fetch,
 ): GitApi {
-  const root = `${host.apiUrl}/repos/${enc(repo.owner)}/${encodeURIComponent(repo.name)}`;
+  if (!repo.owner || !repo.name || [repo.owner, repo.name].some((x) => /^\.{1,2}$|[/\\]/.test(x)))
+    throw new GitError('Invalid repository', 400);
+  const root = `${host.apiUrl}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (host.kind === 'github') {
     headers.Accept = 'application/vnd.github+json';

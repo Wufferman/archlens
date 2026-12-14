@@ -380,3 +380,36 @@ Format: date — decision — why — alternative considered.
   (sequences) text for wikis and docs. Alternatives: storing UML diagrams as their own
   editable records (a second source of truth) or rendering with PlantUML/Mermaid libraries
   (large bundles, and no click-through to the model).
+- **2026-12-14: Code links live on the objects; code is read live and never stored.** Each
+  object has a `source` (`repo`, `ref`, `path`), inherited by its children, with a pipeline's
+  repository as a one-click suggestion (`resolveSource`). It is model data, so it travels with
+  exports (format 7), history, sync and MCP; a separate binding table (as first proposed) would
+  have needed its own sync, export and history paths for one string triple. File contents,
+  commits and pull requests are fetched from GitHub/Gitea on demand through one small adapter
+  (`packages/core/src/git.ts`, plain `fetch`, so the browser demo reuses it for public GitHub)
+  and cached in memory for a minute, keyed by token. Requests go only to configured hosts.
+- **2026-12-14: Code is read with the person's own access.** archlens roles are not repository
+  permissions. People connect their GitHub/Gitea account (OAuth with PKCE; GitHub Apps
+  recommended), and the token lives in an AES-256-GCM-encrypted HttpOnly cookie, never in the
+  database. An instance token is lent for reading only when sign-in is off or an admin opts in
+  (`GIT_SHARE_INSTANCE_TOKEN`); scans may always use it, since they return names and paths, not
+  code. Alternative: storing tokens server-side per user, which needs a user table and key
+  management that archlens otherwise avoids.
+- **2026-12-14: The scanner proposes a sync spec; people apply it.** Deterministic detectors
+  (manifests, Dockerfiles, compose, Kubernetes, configuration URLs, OpenAPI, CI workflows,
+  CODEOWNERS, code folders and imports) produce facts with file:line evidence
+  (`packages/core/src/scan.ts`), and `proposeFromScan` turns them into the existing sync format,
+  matched to the model by bound folder, then by normalised name, then by host name across the
+  landscape. The existing preview/apply flow, one-commit history and live playback do the rest,
+  so a scan can never change the model silently. A proposal only adds and fills in (no prune),
+  keeps existing names and merges technologies, so manual edits always win. Only the files that
+  matter are read (by name from the tree listing, plus up to 12 small code files per component
+  folder), not a clone or tarball, so it works the same against GitHub's and Gitea's REST APIs
+  and from the browser. Components come from code folders (only with at least two code files)
+  and their connections from imports; AI is not needed, and the existing ✦ AI prompt and MCP
+  remain the way to name and describe things further.
+- **2026-12-14: Webhooks flag code changes; they don't rescan.** A signed push marks the objects
+  whose own folder it touched (setting `git:activity:<landscape>`), with "structural" set when
+  manifests, Dockerfiles, compose files or workflows changed. People decide whether to scan.
+  Rescanning on every push would spend API quota on every commit and could only propose, not
+  apply, anyway.

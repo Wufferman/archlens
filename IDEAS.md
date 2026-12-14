@@ -4,6 +4,12 @@
 - Per-landscape permissions and custom roles; groups from the identity provider (OIDC claims) mapped to roles; audit log of model changes.
 - Structurizr DSL import; Mermaid/Structurizr export.
 - A GitHub Action that runs `sync` from the repository on every merge and comments drift on PRs.
+- Code integration, next steps (see docs/git-integration.md): GitLab and Bitbucket adapters;
+  pull request comments with what a PR changes in the model; a cross-repository alias index
+  (service, topic and package names) so connections are found across repositories; messaging
+  topics as async connections; AsyncAPI and `.proto` contracts as interfaces; Terraform/Bicep
+  for hosts and managed stores; opt-in auto-apply of high-confidence scan results on push;
+  syntax highlighting in the code viewer.
 - Health/status overlays on the delivery view from a monitoring endpoint (opt-in, self-hosted).
 - Explicit per-connection settings for the failure analysis (sync/async, criticality, timeouts,
   retries, circuit breakers) instead of the technology-name heuristic.

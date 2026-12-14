@@ -51,6 +51,11 @@ A complex landscape: one system of the demo's Retail Group, with what calls it a
   playing flow → its sequence, a system → its components, Infrastructure → deployment). Without
   a flow, the order is inferred by following the connections. Export as SVG, PNG, PlantUML or
   Mermaid.
+- **Code from GitHub and Gitea.** Link any box to its repository folder (or let a pipeline
+  suggest it), read the README, files, commits and pull requests in the app with your own
+  GitHub/Gitea access, and **scan the code** into a preview of the apps, stores, components and
+  connections it finds, each with the file and line that says so. Push webhooks mark boxes whose
+  code changed. See [docs/git-integration.md](docs/git-integration.md).
 - **Delivery view.** Where the code is stored, the pipelines and their stages, the environments
   they deploy to, what runs in each environment and which services it talks to (derived from the
   model, so it stays correct as the model changes).
@@ -300,6 +305,13 @@ archlens never calls an AI service itself. It gives your agent what it needs:
   all kept small to save agents' tokens. There are also resources and prompts. A stdio server ships in the image (`node dist/mcp.js`).
 
 Details: [docs/ai-and-mcp.md](docs/ai-and-mcp.md).
+
+## Code (GitHub and Gitea)
+
+Public GitHub repositories work out of the box. For private ones, set `GITHUB_TOKEN` (or
+`GITEA_URL` + `GITEA_TOKEN`), or let people connect their own accounts with an OAuth/GitHub App
+(`GITHUB_CLIENT_ID`/`_SECRET`, `GITEA_CLIENT_ID`/`_SECRET`). `GIT_WEBHOOK_SECRET` turns on push
+webhooks. Details: [docs/git-integration.md](docs/git-integration.md).
 
 ## Authentication
 

@@ -140,7 +140,7 @@ export function createGitService(opts: GitServiceOptions): GitService {
       name: found.ref.name,
       ref: found.ref.ref,
       path: found.ref.path,
-      key: `${token ? token.slice(-12) : 'anon'}|${found.host.id}|${found.ref.owner}/${found.ref.name}`,
+      key: `${token ? `t:${token}` : 'anon'}|${found.host.id}|${found.ref.owner}/${found.ref.name}`,
     };
   };
   const cached = <T>(repo: string, what: string, load: (api: GitApi) => Promise<T>) => {

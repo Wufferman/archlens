@@ -172,6 +172,16 @@ describe('GitHub adapter', () => {
   });
 });
 
+describe('paths', () => {
+  it('refuses dot segments, which would let a request leave the repository', async () => {
+    const { fn, calls } = fake({});
+    const api = gitApi(GITHUB_COM, { owner: 'a', name: 'b' }, 'tok', fn);
+    await expect(api.file('', '../../../user')).rejects.toMatchObject({ status: 400 });
+    await expect(api.list('', 'src/./x')).rejects.toMatchObject({ status: 400 });
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('Gitea adapter', () => {
   const host = giteaHost('https://git.example.com');
   it('uses token auth and limit parameters', async () => {

@@ -38,6 +38,10 @@
 - [x] Links between landscapes and a landscape map (UI, REST, MCP `get_landscape_map`, export v5)
 - [x] Connected instances: key exchange, discovery of each other's landscapes, close from
       either side
+- [x] Code from GitHub and Gitea: source links on objects (inherited, pipeline suggestions;
+      migration 0009, export v7, sync and MCP), code viewer with the person's own account
+      (encrypted cookie), scanner proposing apps, stores, components and connections with
+      evidence, signed push webhooks marking changed boxes
 - [x] Pushed to GitHub (`claude/fervent-gauss-rs1fml`)
 
 ## Status (2026-12-03)
@@ -137,3 +141,7 @@
   (environment's hosts, artifacts, communication paths) diagrams; a UML tab that opens the view
   matching what is on screen and maps back to the C4 diagram; SVG, PNG, PlantUML and Mermaid
   export.
+- **2026-12-14:** GitHub/Gitea integration: link boxes to repository folders, read READMEs,
+  files, commits and pull requests in the app, connect accounts (OAuth + PKCE), scan code into
+  a sync proposal with file:line evidence, and push webhooks that mark boxes whose code changed
+  (migration 0009, export v7). See docs/git-integration.md.
