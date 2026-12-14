@@ -41,6 +41,8 @@ const PUBLIC = [
   /^\/api\/auth(\/|$)/,
   // Other archlens instances: they authenticate with the secret from our connection key.
   /^\/api\/federation\/peer\//,
+  // Git push webhooks: they prove themselves with GIT_WEBHOOK_SECRET.
+  /^\/api\/git\/webhook$/,
 ];
 
 // --- cookies (tiny, to avoid a plugin for two cookies) -------------------------------------------
@@ -54,7 +56,7 @@ export function readCookie(req: FastifyRequest, name: string): string | undefine
   return undefined;
 }
 
-function setCookie(
+export function setCookie(
   reply: FastifyReply,
   name: string,
   value: string,
@@ -80,11 +82,11 @@ function origin(req: FastifyRequest, cfg: AuthConfig): string {
   return `${req.protocol}://${req.host}`;
 }
 
-function baseUrl(req: FastifyRequest, cfg: AuthConfig): string {
+export function baseUrl(req: FastifyRequest, cfg: AuthConfig): string {
   return cfg.publicUrl ?? origin(req, cfg);
 }
 
-const isSecure = (req: FastifyRequest, cfg: AuthConfig) =>
+export const isSecure = (req: FastifyRequest, cfg: AuthConfig) =>
   (cfg.publicUrl ?? `${req.protocol}:`).startsWith('https:');
 
 /** Only same-site relative paths, never `//evil.test` or absolute URLs. */

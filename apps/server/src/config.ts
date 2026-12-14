@@ -8,6 +8,7 @@ import {
   type ServerDriver,
 } from '@archlens/storage/node';
 import { loadAuthConfig, type AuthConfig } from './auth/config';
+import { loadGitConfig, type GitConfig } from './git/config';
 import {
   loadLogShippingConfig,
   loadMetricsConfig,
@@ -55,6 +56,8 @@ export interface ServerConfig {
   instanceName: string;
   /** PUBLIC_URL, whether or not sign-in is on (connected instances call us there). */
   publicUrl?: string;
+  /** GitHub and Gitea: reading code, connected accounts, webhooks. */
+  git: GitConfig;
   /** Ship logs to Grafana Loki and/or an OpenTelemetry endpoint (besides stdout). */
   logShipping: LogShippingConfig;
   /** Prometheus metrics at /metrics, only with credentials (null: no endpoint). */
@@ -94,6 +97,7 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     auth,
     instanceName: parsed.data.INSTANCE_NAME ?? parsed.data.BRAND_NAME ?? 'archlens',
     publicUrl: parsed.data.PUBLIC_URL,
+    git: loadGitConfig(cleaned, { signInEnabled: auth.enabled }),
     logShipping: loadLogShippingConfig(cleaned, readFile),
     metrics: loadMetricsConfig(cleaned, readFile),
   };

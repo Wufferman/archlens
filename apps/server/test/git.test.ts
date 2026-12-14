@@ -1,0 +1,298 @@
+import { createHmac } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { MemoryRepository } from '@archlens/storage/node';
+import { buildApp } from '../src/app';
+import { DISABLED_AUTH, loadAuthConfig } from '../src/auth/config';
+import { loadGitConfig } from '../src/git/config';
+import { openToken, sealToken } from '../src/git/routes';
+
+const WEBHOOK_SECRET = 'w'.repeat(32);
+
+/** A fake GitHub: records requests, answers a tiny repository. */
+function fakeGitHub() {
+  const calls: { url: string; auth?: string; body?: string }[] = [];
+  const files: Record<string, string> = {
+    'README.md': '# Shop\n',
+    'docker-compose.yml':
+      'services:\n  api:\n    build: ./api\n    environment:\n      DATABASE_URL: postgres://db/x\n  db:\n    image: postgres:16\n',
+    'api/package.json': JSON.stringify({ name: 'api', scripts: { start: 'node .' } }),
+  };
+  const fetchFn = (async (input: string | URL, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    calls.push({ url: url.toString(), auth: headers.Authorization, body: init.body?.toString() });
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    if (url.pathname === '/login/oauth/access_token')
+      return json({ access_token: 'user-token', expires_in: 28800, refresh_token: 'r1' });
+    const p = url.pathname.replace('/repos/acme/shop', '');
+    if (p === '')
+      return json({
+        default_branch: 'main',
+        private: false,
+        description: 'Shop',
+        html_url: 'https://github.com/acme/shop',
+      });
+    if (p === '/contents/' || p === '/contents')
+      return json(
+        Object.keys(files)
+          .filter((f) => !f.includes('/'))
+          .map((f) => ({ name: f, path: f, type: 'file', size: 9, sha: 's' })),
+      );
+    if (p.startsWith('/contents/')) {
+      const path = decodeURIComponent(p.slice('/contents/'.length));
+      if (!(path in files)) return json({ message: 'Not Found' }, 404);
+      return json({
+        path,
+        size: files[path]!.length,
+        sha: 's',
+        content: Buffer.from(files[path]!).toString('base64'),
+      });
+    }
+    if (p === '/commits')
+      return json([
+        {
+          sha: 'abc123',
+          html_url: 'u',
+          commit: { message: 'Hello', author: { name: 'Ada', date: '2026-01-01' } },
+        },
+      ]);
+    if (p === '/git/trees/abc123')
+      return json({
+        sha: 't',
+        truncated: false,
+        tree: Object.keys(files).map((path) => ({ path, type: 'blob', size: 10 })),
+      });
+    return json({ message: 'Not Found' }, 404);
+  }) as typeof fetch;
+  return { calls, fetchFn };
+}
+
+async function setup(env: Record<string, string> = {}, authEnv?: Record<string, string>) {
+  const gh = fakeGitHub();
+  const auth = authEnv ? loadAuthConfig(authEnv, () => '') : DISABLED_AUTH;
+  const git = loadGitConfig(
+    { GIT_WEBHOOK_SECRET: WEBHOOK_SECRET, ...env },
+    { signInEnabled: auth.enabled },
+  );
+  const repo = new MemoryRepository({ driver: 'memory' });
+  await repo.migrate();
+  const built = buildApp(repo, { auth, git, fetch: gh.fetchFn });
+  await built.app.ready();
+  const { data } = await built.services.landscapes.create({ name: 'Shop' });
+  const sys = await built.services.objects.create(data.landscape.id, {
+    type: 'system',
+    name: 'Shop',
+    source: { repo: 'https://github.com/acme/shop', ref: '', path: '' },
+  });
+  return { ...built, gh, git, landscapeId: data.landscape.id, systemId: sys.data.object.id };
+}
+
+describe('git config', () => {
+  it('has public GitHub by default and adds Gitea when configured', () => {
+    const c = loadGitConfig({}, { signInEnabled: false });
+    expect(c.hosts.map((h) => h.id)).toEqual(['github']);
+    expect(c.shareInstanceToken).toBe(true);
+    const g = loadGitConfig(
+      {
+        GITEA_URL: 'https://git.acme.test/',
+        GITEA_CLIENT_ID: 'id',
+        GITEA_CLIENT_SECRET: 's',
+        GITHUB_ENABLED: 'false',
+      },
+      { signInEnabled: true },
+    );
+    expect(g.hosts).toEqual([
+      expect.objectContaining({
+        id: 'gitea',
+        apiUrl: 'https://git.acme.test/api/v1',
+        oauth: expect.objectContaining({ clientId: 'id' }),
+      }),
+    ]);
+    expect(g.shareInstanceToken).toBe(false);
+    expect(() => loadGitConfig({ GITHUB_CLIENT_ID: 'x' }, { signInEnabled: false })).toThrow(
+      /go together/,
+    );
+    expect(
+      loadGitConfig({ GITHUB_URL: 'https://ghe.acme.test' }, { signInEnabled: false }).hosts[0]!
+        .apiUrl,
+    ).toBe('https://ghe.acme.test/api/v3');
+  });
+
+  it('seals tokens so the browser cannot read or change them', () => {
+    const key = Buffer.alloc(32, 7);
+    const sealed = sealToken(
+      { token: 'secret-token', exp: Math.floor(Date.now() / 1000) + 60 },
+      key,
+    );
+    expect(sealed).not.toContain('secret');
+    expect(openToken(sealed, key)?.token).toBe('secret-token');
+    expect(openToken(sealed, Buffer.alloc(32, 8))).toBeNull();
+    expect(openToken(`${sealed.slice(0, -2)}AA`, key)).toBeNull();
+    expect(openToken(sealToken({ token: 't', exp: 1 }, key), key)).toBeNull();
+  });
+});
+
+describe('git routes', () => {
+  it('reads repositories, READMEs and commits through configured hosts only', async () => {
+    const { app, gh } = await setup({ GITHUB_TOKEN: 'instance-token' });
+    const hosts = await app.inject({ url: '/api/git/hosts' });
+    expect(hosts.json()).toEqual([
+      expect.objectContaining({ id: 'github', connected: false, canConnect: false }),
+    ]);
+    const readme = await app.inject({ url: '/api/git/readme?repo=acme/shop&ref=main&path=' });
+    expect(readme.statusCode).toBe(200);
+    expect(readme.json().text).toBe('# Shop\n');
+    // Sign-in is off, so the instance token is shared.
+    expect(gh.calls.at(-1)!.auth).toBe('Bearer instance-token');
+    const commits = await app.inject({
+      url: '/api/git/commits?repo=https://github.com/acme/shop&path=api',
+    });
+    expect(commits.json()[0]).toMatchObject({ sha: 'abc123', author: 'Ada' });
+    const missing = await app.inject({ url: '/api/git/file?repo=acme/shop&path=nope.txt' });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({ error: 'GIT' });
+    const elsewhere = await app.inject({ url: '/api/git/repo?repo=https://evil.test/a/b' });
+    expect(elsewhere.statusCode).toBe(400);
+    expect(gh.calls.some((c) => c.url.includes('evil.test'))).toBe(false);
+  });
+
+  it('does not lend the instance token for reading code when told not to', async () => {
+    const { app, gh } = await setup({
+      GITHUB_TOKEN: 'instance-token',
+      GIT_SHARE_INSTANCE_TOKEN: 'false',
+    });
+    await app.inject({ url: '/api/git/repo?repo=acme/shop' });
+    expect(gh.calls.at(-1)!.auth).toBeUndefined();
+  });
+
+  it('connects an account with OAuth and reads with the person’s token', async () => {
+    const { app, gh } = await setup({ GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' });
+    const start = await app.inject({ url: '/api/git/connect/github?returnTo=/l/x' });
+    expect(start.statusCode).toBe(302);
+    const to = new URL(start.headers.location as string);
+    expect(to.origin + to.pathname).toBe('https://github.com/login/oauth/authorize');
+    expect(to.searchParams.get('scope')).toBe('repo');
+    const flow = String(start.headers['set-cookie']).split(';')[0]!;
+    const back = await app.inject({
+      url: `/api/git/callback/github?code=c1&state=${to.searchParams.get('state')}`,
+      headers: { cookie: flow },
+    });
+    expect(back.statusCode).toBe(302);
+    expect(back.headers.location).toBe('/l/x?git_connected=github');
+    const exchange = gh.calls.find((c) => c.url.endsWith('/login/oauth/access_token'))!;
+    expect(exchange.body).toContain('code_verifier=');
+    const cookies = ([] as string[]).concat(back.headers['set-cookie'] as string[]);
+    const tokenCookie = cookies.find((c) => c.startsWith('archlens_git_github='))!;
+    expect(tokenCookie).toContain('HttpOnly');
+    expect(tokenCookie).not.toContain('user-token');
+    const cookie = tokenCookie.split(';')[0]!;
+    const hosts = await app.inject({ url: '/api/git/hosts', headers: { cookie } });
+    expect(hosts.json()[0]).toMatchObject({ connected: true, canConnect: true });
+    await app.inject({ url: '/api/git/repo?repo=acme/shop', headers: { cookie } });
+    expect(gh.calls.at(-1)!.auth).toBe('Bearer user-token');
+
+    // A forged state is refused.
+    const bad = await app.inject({
+      url: '/api/git/callback/github?code=c1&state=nope',
+      headers: { cookie: flow },
+    });
+    expect(bad.headers.location).toContain('git_error=');
+  });
+
+  it('scans a bound system into a proposal', async () => {
+    const { app, landscapeId, systemId } = await setup();
+    const r = await app.inject({
+      method: 'POST',
+      url: `/api/landscapes/${landscapeId}/scan`,
+      payload: { objectId: systemId },
+    });
+    expect(r.statusCode).toBe(200);
+    const p = r.json();
+    expect(p.sha).toBe('abc123');
+    expect(p.spec.systems[0].apps.map((a: { name: string }) => a.name).sort()).toEqual([
+      'API',
+      'DB',
+    ]);
+    expect(p.spec.connections).toEqual([
+      expect.objectContaining({ from: 'Shop/API', to: 'Shop/DB', technology: 'PostgreSQL' }),
+    ]);
+  });
+
+  it('flags objects whose code a signed push touched', async () => {
+    const { app, services, landscapeId, systemId } = await setup();
+    const api = await services.objects.create(landscapeId, {
+      type: 'app',
+      name: 'API',
+      parentId: systemId,
+      source: { repo: 'https://github.com/acme/shop', ref: '', path: 'api' },
+    });
+    const payload = JSON.stringify({
+      ref: 'refs/heads/main',
+      after: 'def456',
+      repository: { html_url: 'https://github.com/acme/shop', default_branch: 'main' },
+      head_commit: {
+        message: 'Add Redis\n\nbody',
+        author: { name: 'Bob' },
+        timestamp: '2026-02-02T00:00:00Z',
+      },
+      commits: [{ added: ['api/redis.ts'], modified: ['api/package.json'], removed: [] }],
+    });
+    const sig = `sha256=${createHmac('sha256', WEBHOOK_SECRET).update(payload).digest('hex')}`;
+    const headers = { 'content-type': 'application/json', 'x-github-event': 'push' };
+    const forged = await app.inject({
+      method: 'POST',
+      url: '/api/git/webhook',
+      payload,
+      headers: { ...headers, 'x-hub-signature-256': 'sha256=00' },
+    });
+    expect(forged.statusCode).toBe(401);
+    const ok = await app.inject({
+      method: 'POST',
+      url: '/api/git/webhook',
+      payload,
+      headers: { ...headers, 'x-hub-signature-256': sig },
+    });
+    expect(ok.json()).toMatchObject({ ok: true, flagged: 2 }); // the system (whole repo) and the API
+    const activity = (
+      await app.inject({ url: `/api/landscapes/${landscapeId}/code-activity` })
+    ).json();
+    expect(activity[api.data.object.id]).toMatchObject({
+      sha: 'def456',
+      message: 'Add Redis',
+      files: 2,
+      structural: true,
+    });
+    await app.inject({
+      method: 'DELETE',
+      url: `/api/landscapes/${landscapeId}/code-activity/${api.data.object.id}`,
+    });
+    const after = (
+      await app.inject({ url: `/api/landscapes/${landscapeId}/code-activity` })
+    ).json();
+    expect(after[api.data.object.id]).toBeUndefined();
+    expect(after[systemId]).toBeDefined();
+  });
+
+  it('keeps code behind sign-in but lets webhooks through', async () => {
+    const { app } = await setup(
+      {},
+      {
+        AUTH_USERS: 'a@acme.test:scrypt$16384$8$1$c2FsdA$aGFzaA',
+        AUTH_SESSION_SECRET: 's'.repeat(40),
+      },
+    );
+    expect((await app.inject({ url: '/api/git/repo?repo=acme/shop' })).statusCode).toBe(401);
+    const hook = await app.inject({
+      method: 'POST',
+      url: '/api/git/webhook',
+      payload: '{}',
+      headers: {
+        'content-type': 'application/json',
+        'x-gitea-event': 'push',
+        'x-gitea-signature': 'bad',
+      },
+    });
+    expect(hook.statusCode).toBe(401); // reached the route, refused by the signature check
+    expect(hook.json().message).toBe('Bad signature');
+  });
+});

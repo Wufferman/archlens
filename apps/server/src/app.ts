@@ -24,6 +24,8 @@ import { changeCount, registerMetrics } from './observability/metrics';
 import { registerFederation } from './federation';
 import { loadIdentity, newIdentity, type Identity, type StoredIdentity } from './federation-crypto';
 import { registerAccess, type Access } from './access';
+import { DEFAULT_GIT, type GitConfig } from './git/config';
+import { registerGit } from './git/routes';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -49,6 +51,8 @@ export interface AppOptions {
   auth?: AuthConfig;
   /** fetch used for OAuth provider calls (tests inject a fake). */
   fetch?: typeof fetch;
+  /** Reading code from GitHub and Gitea (default: public GitHub.com repositories). */
+  git?: GitConfig;
   /** Connecting to other archlens instances. */
   federation?: { instanceName?: string; publicUrl?: string; fetch?: typeof fetch };
 }
@@ -297,6 +301,8 @@ export function buildApp(
     sharingRules: () => access.sharingRules(),
     identity: instanceIdentity(access),
   });
+  registerGit(app, svc, options.git ?? DEFAULT_GIT, auth, access, { fetch: options.fetch });
+
   app.get('/api/map', async () => ({
     local: await svc.workspace(),
     remotes: await federation.remotes(),
