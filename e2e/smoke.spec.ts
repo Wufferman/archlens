@@ -594,6 +594,51 @@ test('plays a flow step by step', async ({ page }) => {
   await expect(page.getByTestId('flow-player')).toContainText('step 1 of 4');
 });
 
+test('UML views follow what is on screen and are derived from the model', async ({ page }) => {
+  await openHome(page);
+  const tabs = page.getByRole('navigation', { name: 'Views' });
+  // From the context diagram: who uses the main system, and for what.
+  await tabs.getByRole('link', { name: 'UML' }).click();
+  const svg = page.getByTestId('uml-svg');
+  await expect(svg).toHaveAttribute('data-kind', 'usecase');
+  await expect(
+    page.getByTestId('uml-usecase').filter({ hasText: 'Customer places an order' }),
+  ).toBeVisible();
+  await expect(page.getByTestId('uml-actor').filter({ hasText: 'Support Agent' })).toBeVisible();
+  await shot(page, 'uml-usecase');
+  // A use case that is a flow opens as a sequence diagram (a system sequence diagram first).
+  await page.getByTestId('uml-usecase').filter({ hasText: 'Customer places an order' }).click();
+  await expect(svg).toHaveAttribute('data-kind', 'sequence');
+  await expect(page.getByTestId('uml-message')).toHaveCount(4);
+  // Order processing at the depth of its diagram: the apps inside the Webshop.
+  await page.getByTestId('uml-subject').selectOption({ label: 'Order processing (Webshop)' });
+  await page.getByTestId('uml-depth-diagram').click();
+  await expect(
+    page.getByTestId('uml-lifeline').filter({ hasText: 'Payment Worker' }),
+  ).toBeVisible();
+  await expect(page.getByTestId('uml-message')).toHaveCount(8);
+  await shot(page, 'uml-sequence');
+  // Back on the C4 side, zoomed into the Webshop, UML shows its components.
+  await page.getByTestId('uml-kind-usecase').click();
+  await tabs.getByRole('link', { name: 'Diagrams' }).click();
+  await openHome(page);
+  await zoomInto(page, 'Webshop');
+  await tabs.getByRole('link', { name: 'UML' }).click();
+  await page.getByTestId('uml-kind-component').click();
+  await expect(svg).toHaveAttribute('data-kind', 'component');
+  await expect(page.getByTestId('uml-component').filter({ hasText: 'Order DB' })).toBeVisible();
+  await expect(page.getByTestId('uml-interface').filter({ hasText: 'SQL/TCP' })).toBeVisible();
+  await shot(page, 'uml-component');
+  await page.getByTestId('uml-kind-deployment').click();
+  await expect(svg).toHaveAttribute('data-kind', 'deployment');
+  await expect(page.getByTestId('uml-node').first()).toBeVisible();
+  await expect(page.getByTestId('uml-artifact').filter({ hasText: 'API' })).toBeVisible();
+  await shot(page, 'uml-deployment');
+  // Clicking a box finds it on its C4 diagram.
+  await page.getByTestId('uml-artifact').filter({ hasText: 'API' }).first().click();
+  await expect(page.getByTestId('breadcrumbs')).toContainText('Webshop');
+});
+
 test('exports SVG, PNG and JSON', async ({ page }) => {
   await openHome(page);
   for (const [id, ext] of [

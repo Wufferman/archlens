@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { edgeForConnection, indexById, type DiagramView, type Flow } from '@archlens/model';
 import { useStore } from '../store';
+import { navigate, umlPathFor } from '../lib/router';
 import { createFlow, deleteFlow, saveFlow } from '../actions';
 import { Button, inputClass, Kbd } from './ui';
 
@@ -133,14 +134,25 @@ export function FlowPanel({
                     <div className="text-sm font-semibold">{f.name}</div>
                     <div className="text-xs text-slate-500">{f.steps.length} steps</div>
                   </div>
-                  <Button
-                    variant="primary"
-                    onClick={() => play(f)}
-                    disabled={!f.steps.length}
-                    aria-label={`Play ${f.name}`}
-                  >
-                    ▶ Play
-                  </Button>
+                  <div className="flex shrink-0 gap-1">
+                    <Button
+                      variant="ghost"
+                      title="Open as a UML sequence diagram"
+                      disabled={!f.steps.length}
+                      onClick={() => navigate(umlPathFor(snapshot.landscape.id, 'sequence', f.id))}
+                      data-testid="flow-sequence"
+                    >
+                      Sequence
+                    </Button>
+                    <Button
+                      variant="primary"
+                      onClick={() => play(f)}
+                      disabled={!f.steps.length}
+                      aria-label={`Play ${f.name}`}
+                    >
+                      ▶ Play
+                    </Button>
+                  </div>
                 </div>
                 {f.description && <p className="mt-1 text-xs text-slate-500">{f.description}</p>}
                 <ol className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">

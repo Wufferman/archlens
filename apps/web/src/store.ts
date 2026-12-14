@@ -39,6 +39,8 @@ interface State {
   focusConnectionId: string | null;
   /** Last diagram opened, so the Diagrams tab returns to it from the delivery view. */
   lastDiagramId: string | null;
+  /** The UML diagram kind last looked at, so the UML tab reopens the same kind. */
+  lastUmlKind: string | null;
   theme: 'light' | 'dark';
   /**
    * On a diagram zoomed into a system or app, also draw the lines between the boxes around it
@@ -77,6 +79,7 @@ export const useStore = create<State>(() => ({
   editingObjectId: null,
   focusConnectionId: null,
   lastDiagramId: null,
+  lastUmlKind: null,
   theme: initialTheme(),
   showOutsideLines: initialShowOutsideLines(),
   supportNudge: false,

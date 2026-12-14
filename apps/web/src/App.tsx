@@ -10,6 +10,7 @@ import { MapPage } from './pages/MapPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { UsersPage } from './pages/UsersPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { UmlPage } from './pages/UmlPage';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
@@ -168,6 +169,13 @@ export function App() {
       page = (
         <LandscapeGate landscapeId={route.landscapeId}>
           <HistoryPage landscapeId={route.landscapeId} />
+        </LandscapeGate>
+      );
+      break;
+    case 'uml':
+      page = (
+        <LandscapeGate landscapeId={route.landscapeId}>
+          <UmlPage landscapeId={route.landscapeId} kind={route.kind} subject={route.subject} />
         </LandscapeGate>
       );
       break;
