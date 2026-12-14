@@ -171,12 +171,7 @@ export function DeploymentSvg({
               strokeWidth={on ? 2 : 1.4}
             />
             {p.technologies.length > 0 && (
-              <EdgeLabel
-                x={mid.x}
-                y={mid.y}
-                lines={pathLabel(p.technologies)}
-                p={pal}
-              />
+              <EdgeLabel x={mid.x} y={mid.y} lines={pathLabel(p.technologies)} p={pal} />
             )}
           </g>
         );
