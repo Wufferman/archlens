@@ -131,3 +131,9 @@
   trunk next to it, so busy hubs show a few trunks instead of a fan of lines.
 - **2026-12-12:** Zoomed into a system or app, lines between the systems around it are hidden by
   default, with a pill to show them (remembered per browser).
+- **2026-12-14:** UML views derived from the model: sequence diagrams from flows at three depths
+  (System Sequence Diagram, the flow's own diagram, full detail) or inferred from the
+  connections, use case, component (provided interfaces per technology) and deployment
+  (environment's hosts, artifacts, communication paths) diagrams; a UML tab that opens the view
+  matching what is on screen and maps back to the C4 diagram; SVG, PNG, PlantUML and Mermaid
+  export.

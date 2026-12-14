@@ -44,6 +44,13 @@ A complex landscape: one system of the demo's Retail Group, with what calls it a
 - **Editor.** Drag-and-drop, inline rename, side panel, model tree with search, add existing
   objects, auto-layout (ELK), undo/redo, keyboard shortcuts, dark mode.
 - **Flows.** Step-by-step stories over the connections of a diagram, with a play mode.
+- **UML views, derived from the model.** Open **UML** next to **Diagrams** for sequence
+  diagrams (System Sequence Diagrams, or the apps or components inside), use case, component
+  (with provided interfaces) and deployment diagrams. Nothing to draw: they come from your
+  connections, flows and hosts, and the tab opens the view that fits what you are looking at (a
+  playing flow → its sequence, a system → its components, Infrastructure → deployment). Without
+  a flow, the order is inferred by following the connections. Export as SVG, PNG, PlantUML or
+  Mermaid.
 - **Delivery view.** Where the code is stored, the pipelines and their stages, the environments
   they deploy to, what runs in each environment and which services it talks to (derived from the
   model, so it stays correct as the model changes).

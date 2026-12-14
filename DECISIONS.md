@@ -361,3 +361,22 @@ Format: date — decision — why — alternative considered.
   side panel) or a playing flow reaches it. A display preference, not part of the model: nothing
   is stored per diagram and exports show what is on screen. Alternative: per-diagram hiding as
   stored data, which only works for direct connections and would need setting on every diagram.
+- **2026-12-14: UML views are derived, never stored.** Sequence, use case, component and
+  deployment diagrams are computed from the objects, connections, flows and hosts that already
+  exist (`packages/model/src/uml.ts`), so they cannot drift from the C4 diagrams and need no
+  migration or export format change. A flow becomes a sequence diagram at three depths
+  (System Sequence Diagram with every system a black box, the depth of the flow's own diagram,
+  or full detail) by choosing which boxes are "opened" and lifting each step's ends to the
+  nearest visible box, the same idea as connection lifting. Without a flow the order is
+  inferred: a depth-first walk along outgoing connections from an actor or system, replies after
+  synchronous calls, none after messaging, and on through a queue to its consumers. Use cases
+  are a system's flows plus what actors do with it directly; component interfaces are one per
+  technology a part is called with; deployment nodes are an environment's hosts plus shared
+  ones. The UML tab opens the view that fits what is on screen (a playing flow → its sequence,
+  a system or app diagram → its components, Delivery/Infrastructure → deployment), and going
+  back to Diagrams lands on the matching C4 diagram. Rendered as plain SVG with attribute
+  colours (exports look the same outside the app); graph-shaped views use the same elkjs as the
+  canvas, with nested layout and room reserved for labels. PlantUML (all kinds) and Mermaid
+  (sequences) text for wikis and docs. Alternatives: storing UML diagrams as their own
+  editable records (a second source of truth) or rendering with PlantUML/Mermaid libraries
+  (large bundles, and no click-through to the model).

@@ -8,7 +8,9 @@ import {
   historyPathFor,
   infrastructurePathFor,
   navigate,
+  umlPathFor,
 } from '../lib/router';
+import { bestKind, isUmlKind, subjectFor } from '../uml/context';
 import { branding } from '../lib/branding';
 import { logout } from '../lib/auth';
 import { PresenceBar } from './Presence';
@@ -282,19 +284,41 @@ export function UserMenu() {
   );
 }
 
-/** Switch between the C4 diagrams, the delivery (CI/CD) and the infrastructure views. */
+/** Switch between the C4 diagrams, UML views, delivery (CI/CD), infrastructure and history. */
 export function ViewTabs({
   active,
 }: {
-  active: 'diagrams' | 'delivery' | 'infrastructure' | 'history';
+  active: 'diagrams' | 'uml' | 'delivery' | 'infrastructure' | 'history';
 }) {
   const snapshot = useStore((s) => s.snapshot);
   const lastDiagram = useStore((s) => s.lastDiagramId);
+  const lastUmlKind = useStore((s) => s.lastUmlKind);
+  const flowPlay = useStore((s) => s.flowPlay);
+  const selection = useStore((s) => s.selection);
   if (!snapshot) return null;
   const L = snapshot.landscape.id;
   const root = snapshot.diagrams.find((d) => d.level === 'context');
   const diagramId =
     lastDiagram && snapshot.diagrams.some((d) => d.id === lastDiagram) ? lastDiagram : root?.id;
+  // UML follows what is on screen: the flow being played, the selected box or the diagram's
+  // scope; from Delivery or Infrastructure it opens the deployment diagram.
+  const umlPath = (() => {
+    if (active === 'uml') return null;
+    const ctx = {
+      diagramId,
+      flowId: active === 'diagrams' ? flowPlay?.flowId : null,
+      objectId: active === 'diagrams' && selection?.kind === 'object' ? selection.id : null,
+    };
+    const kind =
+      active === 'delivery' || active === 'infrastructure'
+        ? 'deployment'
+        : ctx.flowId
+          ? 'sequence'
+          : isUmlKind(lastUmlKind)
+            ? lastUmlKind
+            : bestKind(snapshot, ctx);
+    return umlPathFor(L, kind, subjectFor(snapshot, kind, ctx));
+  })();
   const tabs = [
     {
       key: 'diagrams',
@@ -302,6 +326,7 @@ export function ViewTabs({
       short: 'Diagrams',
       path: diagramId ? diagramPathFor(L, diagramId) : null,
     },
+    { key: 'uml', label: 'UML', short: 'UML', path: umlPath ?? umlPathFor(L) },
     { key: 'delivery', label: 'Delivery', short: 'Delivery', path: deliveryPathFor(L) },
     {
       key: 'infrastructure',

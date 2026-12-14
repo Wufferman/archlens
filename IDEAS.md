@@ -30,3 +30,19 @@
   offline.
 - **Push notifications** from the installed app (a landscape you watch changed, an AI agent
   finished).
+
+## More views derived from the model (like the UML views)
+
+- **Dependency matrix (DSM)**: systems/apps as rows and columns, a cell per connection; scales to
+  hundreds of boxes where a diagram can't, and shows cycles and layering at a glance.
+- **Data access (CRUD) matrix**: which apps read and write which stores, from connections to
+  stores and their verbs ("Reads", "Writes"); flags stores shared between systems.
+- **Activity diagram per pipeline**: stages as actions, CI and CD systems as swimlanes, manual
+  approvals as decisions (from the delivery data).
+- **Architecture rules ("lint")**: declarative checks (no app talks to another system's store,
+  no cycles between systems, every app deployed and hosted) shown as a badge per box and a list.
+- **Overlays**: colour boxes by technology, tag, owner team, lifecycle or what-if status on any
+  diagram, with a legend.
+- **Save an inferred sequence as a flow**, then edit it; and an "explain this flow" text from it.
+- **Visual diff between two commits**: added, removed and changed boxes and lines on the diagram.
+- **UML in MCP**: `describe_landscape` returning PlantUML for a flow, a system or an environment.

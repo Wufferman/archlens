@@ -51,6 +51,7 @@ export type Route =
   | { name: 'delivery'; landscapeId: string }
   | { name: 'infrastructure'; landscapeId: string }
   | { name: 'history'; landscapeId: string }
+  | { name: 'uml'; landscapeId: string; kind: string | null; subject: string | null }
   | { name: 'view'; diagramId: string }
   | { name: 'notFound' };
 
@@ -74,6 +75,14 @@ export function parseRoute(path: string): Route {
   if (parts[0] === 'l' && parts[2] === 'history' && parts.length === 3) {
     return { name: 'history', landscapeId: parts[1]! };
   }
+  if (parts[0] === 'l' && parts[2] === 'uml' && parts.length >= 3 && parts.length <= 5) {
+    return {
+      name: 'uml',
+      landscapeId: parts[1]!,
+      kind: parts[3] ?? null,
+      subject: parts[4] ?? null,
+    };
+  }
   if (parts[0] === 'view' && parts.length === 2) return { name: 'view', diagramId: parts[1]! };
   return { name: 'notFound' };
 }
@@ -85,3 +94,5 @@ export const deliveryPathFor = (landscapeId: string) => `/l/${landscapeId}/deliv
 
 export const infrastructurePathFor = (landscapeId: string) => `/l/${landscapeId}/infrastructure`;
 export const historyPathFor = (landscapeId: string) => `/l/${landscapeId}/history`;
+export const umlPathFor = (landscapeId: string, kind?: string, subject?: string | null) =>
+  `/l/${landscapeId}/uml${kind ? `/${kind}${subject ? `/${subject}` : ''}` : ''}`;
