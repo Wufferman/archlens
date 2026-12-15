@@ -1,0 +1,333 @@
+/**
+ * Reading code from GitHub and Gitea/Forgejo. One small interface, two adapters, plain `fetch`,
+ * so the same code runs on the server (with tokens) and in the browser demo (public repositories).
+ */
+import { parseRepoUrl, type GitProviderKind, type RepoRef } from '@archlens/model';
+
+/** A Git host archlens may talk to. Requests only ever go to configured hosts (no SSRF). */
+export interface GitHost {
+  /** Stable id used in URLs and cookies: `github`, `gitea`. */
+  id: string;
+  kind: Exclude<GitProviderKind, 'gitlab'>;
+  /** Web address, e.g. https://github.com or https://git.example.com (no trailing slash). */
+  baseUrl: string;
+  /** API root, e.g. https://api.github.com or https://git.example.com/api/v1. */
+  apiUrl: string;
+  /** Shown in the UI. */
+  name: string;
+}
+
+export const GITHUB_COM: GitHost = {
+  id: 'github',
+  kind: 'github',
+  baseUrl: 'https://github.com',
+  apiUrl: 'https://api.github.com',
+  name: 'GitHub',
+};
+
+export function giteaHost(baseUrl: string, id = 'gitea', name = 'Gitea'): GitHost {
+  const base = baseUrl.replace(/\/+$/, '');
+  return { id, kind: 'gitea', baseUrl: base, apiUrl: `${base}/api/v1`, name };
+}
+
+/** The configured host serving a repository URL, if any. */
+export function hostFor(
+  hosts: readonly GitHost[],
+  repo: string,
+): { host: GitHost; ref: RepoRef } | null {
+  const ref = parseRepoUrl(repo);
+  if (!ref) return null;
+  const host = hosts.find((h) => h.baseUrl.toLowerCase() === ref.baseUrl.toLowerCase());
+  return host ? { host, ref } : null;
+}
+
+export interface RepoInfo {
+  defaultBranch: string;
+  private: boolean;
+  description: string;
+  webUrl: string;
+}
+
+export interface GitEntry {
+  name: string;
+  path: string;
+  type: 'file' | 'dir';
+  size: number;
+}
+
+export interface GitFile {
+  path: string;
+  size: number;
+  /** null for binary files and files over the size limit. */
+  text: string | null;
+  sha: string;
+}
+
+export interface GitCommit {
+  sha: string;
+  message: string;
+  author: string;
+  date: string;
+  url: string;
+}
+
+export interface GitPull {
+  number: number;
+  title: string;
+  author: string;
+  updatedAt: string;
+  url: string;
+}
+
+/** A file in the recursive listing of a repository (for the scanner). */
+export interface GitTreeEntry {
+  path: string;
+  size: number;
+}
+
+/** A request to a Git host failed. `status` is the host's HTTP status (0: network). */
+export class GitError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    /** The repository may be private: connecting an account (or a token) would help. */
+    readonly needsAuth = false,
+  ) {
+    super(message);
+    this.name = 'GitError';
+  }
+}
+
+export const MAX_FILE_BYTES = 512 * 1024;
+
+export interface GitApi {
+  repo(): Promise<RepoInfo>;
+  /** One folder (not recursive). */
+  list(ref: string, path: string): Promise<GitEntry[]>;
+  file(ref: string, path: string): Promise<GitFile>;
+  commits(ref: string, path: string, limit?: number): Promise<GitCommit[]>;
+  pulls(limit?: number): Promise<GitPull[]>;
+  /** Every file in the repository at a ref (blobs only), and whether the host cut the list short. */
+  tree(ref: string): Promise<{ sha: string; files: GitTreeEntry[]; truncated: boolean }>;
+}
+
+/** A repository path for a URL. `.` and `..` are refused: fetch would resolve them and the
+ * request could reach other API endpoints with the caller's token. */
+const enc = (p: string) => {
+  const parts = p.split('/').filter(Boolean);
+  if (parts.some((s) => s === '.' || s === '..' || s.includes('\\')))
+    throw new GitError('Invalid path', 400);
+  return parts.map(encodeURIComponent).join('/');
+};
+
+function decodeBase64(b64: string): Uint8Array {
+  const bin = atob(b64.replace(/\s/g, ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** UTF-8 text, or null when the bytes look binary. */
+export function bytesToText(bytes: Uint8Array): string | null {
+  const head = bytes.subarray(0, 8000);
+  if (head.includes(0)) return null;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+const firstLine = (s: string) => (s.split('\n')[0] ?? '').slice(0, 200);
+
+/**
+ * An API client for one repository on one host. `token` is the person's or the instance's
+ * access token (absent: anonymous, public repositories only).
+ */
+export function gitApi(
+  host: GitHost,
+  repo: Pick<RepoRef, 'owner' | 'name'>,
+  token?: string,
+  fetchFn: typeof fetch = fetch,
+): GitApi {
+  if (!repo.owner || !repo.name || [repo.owner, repo.name].some((x) => /^\.{1,2}$|[/\\]/.test(x)))
+    throw new GitError('Invalid repository', 400);
+  const root = `${host.apiUrl}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (host.kind === 'github') {
+    headers.Accept = 'application/vnd.github+json';
+    headers['X-GitHub-Api-Version'] = '2022-11-28';
+  }
+  if (token) headers.Authorization = host.kind === 'gitea' ? `token ${token}` : `Bearer ${token}`;
+
+  const get = async <T>(url: string): Promise<T> => {
+    let res: Response;
+    try {
+      res = await fetchFn(url, { headers });
+    } catch (e) {
+      throw new GitError(`Could not reach ${host.name}: ${(e as Error).message}`, 0);
+    }
+    if (!res.ok) {
+      const status = res.status;
+      const limited = status === 403 && res.headers.get('x-ratelimit-remaining') === '0';
+      if (limited)
+        throw new GitError(
+          `${host.name} rate limit reached${token ? '' : ' (anonymous requests: connect an account)'}`,
+          429,
+          !token,
+        );
+      // Private repositories answer 404 to people without access.
+      const needsAuth = status === 401 || status === 403 || (status === 404 && !token);
+      throw new GitError(
+        status === 404
+          ? needsAuth
+            ? `Not found on ${host.name}. If the repository is private, connect your ${host.name} account.`
+            : `Not found on ${host.name}`
+          : `${host.name} answered ${status}`,
+        status,
+        needsAuth,
+      );
+    }
+    return (await res.json()) as T;
+  };
+  const q = (params: Record<string, string | number | undefined>) => {
+    const sp = new URLSearchParams();
+    for (const [k, v] of Object.entries(params))
+      if (v !== undefined && v !== '') sp.set(k, String(v));
+    const s = sp.toString();
+    return s ? `?${s}` : '';
+  };
+
+  type Content = {
+    name: string;
+    path: string;
+    type: string;
+    size: number;
+    sha: string;
+    content?: string;
+    encoding?: string;
+  };
+  const contents = (ref: string, path: string) =>
+    get<Content | Content[]>(`${root}/contents/${enc(path)}${q({ ref })}`);
+
+  type CommitJson = {
+    sha: string;
+    html_url: string;
+    commit: { message: string; author?: { name?: string; date?: string } };
+    author?: { login?: string } | null;
+  };
+  const toCommit = (c: CommitJson): GitCommit => ({
+    sha: c.sha,
+    message: firstLine(c.commit.message),
+    author: c.commit.author?.name ?? c.author?.login ?? '',
+    date: c.commit.author?.date ?? '',
+    url: c.html_url,
+  });
+
+  return {
+    async repo() {
+      const r = await get<{
+        default_branch: string;
+        private: boolean;
+        description: string | null;
+        html_url: string;
+      }>(root);
+      return {
+        defaultBranch: r.default_branch,
+        private: r.private,
+        description: r.description ?? '',
+        webUrl: r.html_url,
+      };
+    },
+    async list(ref, path) {
+      const r = await contents(ref, path);
+      if (!Array.isArray(r)) throw new GitError(`${path} is a file, not a folder`, 400);
+      return r
+        .map((e) => ({
+          name: e.name,
+          path: e.path,
+          type: e.type === 'dir' ? ('dir' as const) : ('file' as const),
+          size: e.size ?? 0,
+        }))
+        .sort((a, b) =>
+          a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1,
+        );
+    },
+    async file(ref, path) {
+      const r = await contents(ref, path);
+      if (Array.isArray(r)) throw new GitError(`${path} is a folder`, 400);
+      if (r.size > MAX_FILE_BYTES || !r.content)
+        return { path: r.path, size: r.size, text: null, sha: r.sha };
+      return { path: r.path, size: r.size, text: bytesToText(decodeBase64(r.content)), sha: r.sha };
+    },
+    async commits(ref, path, limit = 10) {
+      const params =
+        host.kind === 'gitea'
+          ? { sha: ref, path, limit, stat: 'false', verification: 'false', files: 'false' }
+          : { sha: ref, path, per_page: limit };
+      return (await get<CommitJson[]>(`${root}/commits${q(params)}`)).map(toCommit);
+    },
+    async pulls(limit = 10) {
+      const params =
+        host.kind === 'gitea' ? { state: 'open', limit } : { state: 'open', per_page: limit };
+      const r = await get<
+        {
+          number: number;
+          title: string;
+          html_url: string;
+          updated_at: string;
+          user?: { login?: string };
+        }[]
+      >(`${root}/pulls${q(params)}`);
+      return r.map((p) => ({
+        number: p.number,
+        title: p.title,
+        author: p.user?.login ?? '',
+        updatedAt: p.updated_at,
+        url: p.html_url,
+      }));
+    },
+    async tree(ref) {
+      // Resolve the ref to a commit first: both hosts list trees by SHA reliably.
+      const params = host.kind === 'gitea' ? { sha: ref, limit: 1 } : { sha: ref, per_page: 1 };
+      const [head] = await get<CommitJson[]>(`${root}/commits${q(params)}`);
+      if (!head) throw new GitError('The repository has no commits', 404);
+      type TreeJson = {
+        sha: string;
+        truncated: boolean;
+        tree: { path: string; type: string; size?: number }[];
+        page?: number;
+        total_count?: number;
+      };
+      const files: GitTreeEntry[] = [];
+      let truncated = false;
+      if (host.kind === 'gitea') {
+        // Gitea pages recursive trees.
+        for (let page = 1; page <= 20; page++) {
+          const t = await get<TreeJson>(
+            `${root}/git/trees/${head.sha}${q({ recursive: 'true', per_page: 1000, page })}`,
+          );
+          for (const e of t.tree)
+            if (e.type === 'blob') files.push({ path: e.path, size: e.size ?? 0 });
+          if (!t.truncated) break;
+          if (page === 20) truncated = true;
+        }
+      } else {
+        const t = await get<TreeJson>(`${root}/git/trees/${head.sha}${q({ recursive: '1' })}`);
+        for (const e of t.tree)
+          if (e.type === 'blob') files.push({ path: e.path, size: e.size ?? 0 });
+        truncated = t.truncated;
+      }
+      return { sha: head.sha, files, truncated };
+    },
+  };
+}
+
+/** The README in a folder, if there is one (first match, case-insensitive). */
+export async function readmeOf(api: GitApi, ref: string, path: string): Promise<GitFile | null> {
+  const entries = await api.list(ref, path);
+  const readme =
+    entries.find((e) => e.type === 'file' && /^readme\.(md|markdown)$/i.test(e.name)) ??
+    entries.find((e) => e.type === 'file' && /^readme(\.\w+)?$/i.test(e.name));
+  return readme ? api.file(ref, readme.path) : null;
+}

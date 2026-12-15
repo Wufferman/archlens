@@ -5,6 +5,7 @@ import {
   DEFAULT_NODE_SIZE,
   diagramPath,
   freeSpotNear,
+  resolveSource,
   type ObjectType,
 } from '@archlens/model';
 import { Canvas, useDiagramView } from '../canvas/Canvas';
@@ -35,7 +36,7 @@ import {
   setConnectionHidden,
 } from '../actions';
 import { errorMessage, redo, toast, undo, useCan, useStore } from '../store';
-import { diagramPathFor, href, navigate } from '../lib/router';
+import { codePathFor, diagramPathFor, href, navigate } from '../lib/router';
 import { autoLayout } from '../lib/layout';
 import { exportDiagramImage } from '../lib/export-image';
 import { safeFileName } from '../lib/download';
@@ -72,6 +73,13 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
     (id: string) => {
       useStore.setState({ selection: null, flowPlay: null, editingObjectId: null });
       navigate(diagramPathFor(landscapeId, id));
+    },
+    [landscapeId],
+  );
+  const openCode = useCallback(
+    (objectId: string) => {
+      useStore.setState({ flowPlay: null, editingObjectId: null });
+      navigate(codePathFor(landscapeId, objectId));
     },
     [landscapeId],
   );
@@ -154,6 +162,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
       else if ((e.key === 'z' || e.key === 'Z' || e.key === 'Enter') && sel?.kind === 'object') {
         const d = childDiagramOf(sel.id, snapshot.diagrams);
         if (d) openDiagram(d.id);
+        else if (resolveSource(snapshot, sel.id)) openCode(sel.id);
       } else if (e.key === 'F2' && sel?.kind === 'object') {
         useStore.setState({ editingObjectId: sel.id });
       } else if (e.key === 'Delete' || (e.key === 'Backspace' && sel)) {
@@ -288,7 +297,12 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
         )}
         <main className="relative min-w-0 flex-1 bg-[var(--canvas-bg)]">
           <div key={diagramId} className="h-full w-full animate-[zoomin_260ms_ease-out]">
-            <Canvas diagramId={diagramId} readOnly={!canEdit} onZoomInto={openDiagram} />
+            <Canvas
+              diagramId={diagramId}
+              readOnly={!canEdit}
+              onZoomInto={openDiagram}
+              onZoomIntoCode={openCode}
+            />
           </div>
           <Toolbar
             level={view.diagram.level}

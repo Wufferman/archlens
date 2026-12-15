@@ -35,6 +35,15 @@ const ObjectFields = {
   technologies: STags.optional(),
   tags: STags.optional(),
   links: z.array(LinkSchema).max(30).optional(),
+  /** Where the code is: repository URL (or owner/name on GitHub), branch, folder. */
+  source: z
+    .object({
+      repo: z.string().trim().max(2000),
+      ref: z.string().trim().max(255).optional(),
+      path: z.string().trim().max(1000).optional(),
+    })
+    .strict()
+    .optional(),
 };
 
 export const SyncComponentSchema = z.object(ObjectFields).strict();
@@ -153,7 +162,7 @@ export type SyncOptions = z.infer<typeof SyncOptionsSchema>;
 export type SyncRef = { id: string } | { key: string };
 
 type ObjectPatch = Partial<
-  Pick<ModelObject, 'description' | 'technologies' | 'tags' | 'links' | 'external'>
+  Pick<ModelObject, 'description' | 'technologies' | 'tags' | 'links' | 'external' | 'source'>
 >;
 
 export type SyncOperation =
@@ -245,6 +254,7 @@ function diffObject(
     tags?: string[];
     links?: { label: string; url: string }[];
     external?: boolean;
+    source?: { repo: string; ref?: string; path?: string };
   },
 ): ObjectPatch {
   const patch: ObjectPatch = {};
@@ -263,10 +273,24 @@ function diffObject(
     patch.links = wanted.links.map((l) => ({ label: l.label ?? '', url: l.url }));
   if (wanted.external !== undefined && wanted.external !== current.external)
     patch.external = wanted.external;
+  if (wanted.source) {
+    const next = normaliseSource(wanted.source);
+    const cur = current.source ?? { repo: '', ref: '', path: '' };
+    if (next.repo !== cur.repo || next.ref !== cur.ref || next.path !== cur.path)
+      patch.source = next;
+  }
   return patch;
 }
 
 const fieldNames = (p: object) => Object.keys(p).join(', ');
+
+function normaliseSource(s: { repo: string; ref?: string; path?: string }) {
+  return {
+    repo: s.repo.trim(),
+    ref: (s.ref ?? '').trim(),
+    path: (s.path ?? '').trim().replace(/^\/+|\/+$/g, ''),
+  };
+}
 
 /** Compute the operations that make `snapshot` match `spec`. Pure; throws ModelError on bad input. */
 export function planSync(
@@ -327,6 +351,7 @@ export function planSync(
       tags?: string[];
       links?: { label: string; url: string }[];
       external?: boolean;
+      source?: { repo: string; ref?: string; path?: string };
     },
     parent: { ref: SyncRef; path: string; existing: ModelObject | null } | null,
     sameKindTypes: ObjectType[],
@@ -360,6 +385,7 @@ export function planSync(
     if (wanted.links)
       fields.links = wanted.links.map((l) => ({ label: l.label ?? '', url: l.url }));
     if (wanted.external !== undefined) fields.external = wanted.external;
+    if (wanted.source) fields.source = normaliseSource(wanted.source);
     ops.push({
       op: 'createObject',
       key,
@@ -800,6 +826,15 @@ export function toSyncSpec(s: LandscapeSnapshot): SyncSpec {
     ...(o.technologies.length ? { technologies: o.technologies } : {}),
     ...(o.tags.length ? { tags: o.tags } : {}),
     ...(o.links.length ? { links: o.links } : {}),
+    ...(o.source?.repo
+      ? {
+          source: {
+            repo: o.source.repo,
+            ...(o.source.ref ? { ref: o.source.ref } : {}),
+            ...(o.source.path ? { path: o.source.path } : {}),
+          },
+        }
+      : {}),
   });
   const envName = new Map(s.environments.map((e) => [e.id, e.name]));
   const spec: SyncSpec = {

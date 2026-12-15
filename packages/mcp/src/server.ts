@@ -25,6 +25,7 @@ import {
   buildLandscapeMap,
   landscapeMapMarkdown,
   type Permission,
+  resolveSource,
 } from '@archlens/model';
 import type { McpBackend } from './backend';
 import { leanToolSchema } from './lean-schema';
@@ -144,7 +145,7 @@ const ObjectFields = {
 /** What sync_model needs to say; the full guide is the archlens://docs/sync-format resource. */
 const SYNC_DESCRIPTION = `Make the model match a JSON spec; matched by name, idempotent, omitted fields unchanged, nothing deleted unless prune. New objects are placed on diagrams. Pass commit_message to also commit (no finish_change needed). Use dry_run only with prune or when unsure.
 Nesting: actors and systems (external: true for third parties) at the top; system.apps (type "store" for databases, queues, caches); app.components. Refer to objects by path: "System", "System/App", "System/App/Component".
-connections: {from, to, description (purpose), technology (protocol)}. environments in promotion order. pipelines: {name, repository, provider (CI), deployProvider (CD), ships: [paths], stages: [{name, environment?, manual?}]}. deployments: {environment, object, url?, version?}. hosts: {name, kind, technology, provider, environment, parent (host), runs: [paths]}.
+connections: {from, to, description (purpose), technology (protocol)}. environments in promotion order. pipelines: {name, repository, provider (CI), deployProvider (CD), ships: [paths], stages: [{name, environment?, manual?}]}. deployments: {environment, object, url?, version?}. hosts: {name, kind, technology, provider, environment, parent (host), runs: [paths]}. Any object may have source: {repo, ref?, path?} (where its code is).
 Full guide: resource archlens://docs/sync-format. get_landscape_spec returns the current model in this format.`;
 
 /** Keep a spec to one top-level actor or system and the connections that touch it. */
@@ -428,6 +429,12 @@ export function createArchlensMcpServer(
               technologies: o.technologies,
               tags: o.tags,
               links: o.links,
+              ...(() => {
+                const src = resolveSource(s, o.id, index);
+                return src
+                  ? { source: { repo: src.repo, ref: src.ref, path: src.path, from: src.from } }
+                  : {};
+              })(),
               children: s.objects
                 .filter((c) => c.parentId === o.id)
                 .map((c) => id(c.id, { name: c.name, type: c.type })),

@@ -23,6 +23,7 @@ import {
 import { colorFor, TYPE_LABELS, TypeIcon } from '../lib/c4';
 import { Button, Field, inputClass } from './ui';
 import { LandscapeLinks } from './LandscapeLinks';
+import { CodeSection } from './CodePanel';
 import { connectObjects, connectProblem } from '../lib/connect';
 
 interface Props {
@@ -211,6 +212,7 @@ function ObjectPanel({
           ))}
         </Section>
       )}
+      {object.type !== 'actor' && <CodeSection object={object} readOnly={ro} />}
       {child && (
         <Button className="w-full" onClick={() => onOpenDiagram(child.id)}>
           Zoom into {object.name} →

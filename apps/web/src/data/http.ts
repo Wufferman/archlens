@@ -1,5 +1,5 @@
 import { ModelError, type ModelErrorCode } from '@archlens/model';
-import type { LiveEvent, PresenceLocation } from '@archlens/core';
+import type { GitClient, LiveEvent, PresenceLocation } from '@archlens/core';
 import type {
   AccessInfo,
   AdminClient,
@@ -14,18 +14,25 @@ import { SIGNED_OUT_EVENT } from '../lib/auth';
 const REQUEST_TIMEOUT_MS = 30_000;
 
 /** Calls the archlens REST API. Errors become ModelErrors with the server's code and message. */
+const qs = (params: Record<string, string>) => new URLSearchParams(params).toString();
+
 export class HttpClient implements DataClient {
   readonly mode = 'http' as const;
   /** Identifies this tab to the server, so live updates it caused are not echoed back. */
   readonly clientId = CLIENT_ID;
   constructor(private readonly base = `${import.meta.env.BASE_URL}api`) {}
 
-  private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async req<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<T> {
     let res: Response;
     let text: string;
     // Never wait forever (a phone on a flaky network otherwise shows a spinner indefinitely).
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       res = await fetch(`${this.base}${path}`, {
         method,
@@ -191,6 +198,23 @@ export class HttpClient implements DataClient {
     removeUser: (key) => this.del(`/admin/users/${encodeURIComponent(key)}`),
     sharing: () => this.get('/admin/sharing'),
     setSharing: (landscapeId, rule) => this.put(`/admin/sharing/${landscapeId}`, rule),
+  };
+
+  git: GitClient = {
+    hosts: () => this.get('/git/hosts'),
+    repo: (repo) => this.get(`/git/repo?${qs({ repo })}`),
+    list: (repo, ref, path) => this.get(`/git/list?${qs({ repo, ref, path })}`),
+    file: (repo, ref, path) => this.get(`/git/file?${qs({ repo, ref, path })}`),
+    readme: (repo, ref, path) => this.get(`/git/readme?${qs({ repo, ref, path })}`),
+    commits: (repo, ref, path) => this.get(`/git/commits?${qs({ repo, ref, path })}`),
+    pulls: (repo) => this.get(`/git/pulls?${qs({ repo })}`),
+    // Reading a whole repository takes a while.
+    scan: (landscapeId, objectId) =>
+      this.req('POST', `/landscapes/${landscapeId}/scan`, { objectId }, 120_000),
+    activity: (landscapeId) => this.get(`/landscapes/${landscapeId}/code-activity`),
+    dismissActivity: async (landscapeId, objectId) => {
+      await this.del(`/landscapes/${landscapeId}/code-activity/${objectId}`);
+    },
   };
 
   federation: FederationClient = {

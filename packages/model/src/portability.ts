@@ -67,6 +67,17 @@ export const EXPORT_UPGRADERS: Record<
       ? doc.diagramConnections.map((d: Record<string, unknown>) => ({ bendX: 0, bendY: 0, ...d }))
       : doc.diagramConnections,
   }),
+  // v6 → v7 (archlens 0.9): objects can point at their code (repository, branch, folder).
+  6: (doc) => ({
+    ...doc,
+    version: 7,
+    objects: Array.isArray(doc.objects)
+      ? doc.objects.map((o: Record<string, unknown>) => ({
+          source: { repo: '', ref: '', path: '' },
+          ...o,
+        }))
+      : doc.objects,
+  }),
 };
 
 /** Bring an older export document up to the current format version. */

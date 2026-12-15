@@ -48,6 +48,8 @@ export function permissionFor(method: string, route: string | undefined): Permis
   if (route === '/api/health' || route.startsWith('/api/auth')) return null;
   // Other archlens instances authenticate with their connection key.
   if (route.startsWith('/api/federation/peer/')) return null;
+  // Git push webhooks are signed with GIT_WEBHOOK_SECRET.
+  if (route === '/api/git/webhook') return null;
   if (route.startsWith('/api/federation') || route.startsWith('/api/admin')) return 'admin';
   if (method === 'GET' || method === 'HEAD') return 'read';
   // Writes that change nothing: presence, what-if analysis.

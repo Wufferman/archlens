@@ -61,6 +61,18 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = 
       }
     })();
   },
+  // Objects can point at their code: existing ones are not bound.
+  9: (database, tx) => {
+    if (!database.objectStoreNames.contains('objects')) return;
+    void (async () => {
+      let cursor = await tx.objectStore('objects').openCursor();
+      while (cursor) {
+        if (cursor.value.source === undefined)
+          await cursor.update({ ...cursor.value, source: { repo: '', ref: '', path: '' } });
+        cursor = await cursor.continue();
+      }
+    })();
+  },
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 

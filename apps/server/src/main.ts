@@ -44,6 +44,11 @@ async function main() {
     log('Sign-in is off: anyone who can reach this server can edit (see docs/authentication.md)');
   }
 
+  log(
+    `Reading code from ${config.git.hosts.map((h) => `${h.name} (${h.token ? 'instance token' : 'public'}${h.oauth ? ', people can connect accounts' : ''})`).join(', ') || 'nowhere'}${config.git.webhookSecret ? '; push webhooks at /api/git/webhook' : ''}`,
+  );
+  for (const w of config.git.warnings) log(`WARNING: ${w}`);
+
   if (config.db.auto) {
     const picked = await resolveAutoDriver(config.db.auto);
     config.db = { ...config.db, driver: picked.driver, url: picked.url };
@@ -80,6 +85,7 @@ async function main() {
     version: VERSION,
     mcp: config.mcp,
     auth: config.auth,
+    git: config.git,
     federation: { instanceName: config.instanceName, publicUrl: config.publicUrl },
   });
   if (config.seedDemo) await services.landscapes.seedDemoIfEmpty();

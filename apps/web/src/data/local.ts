@@ -1,6 +1,9 @@
 import {
+  createGitService,
   createServices,
+  GITHUB_COM,
   presenceColor,
+  type GitClient,
   type ChangeEvent,
   type LiveEvent,
   type PresenceLocation,
@@ -104,6 +107,40 @@ export class LocalClient implements LocalDataClient {
   hosts!: LocalDataClient['hosts'];
   links!: LocalDataClient['links'];
   history!: LocalDataClient['history'];
+
+  /**
+   * The demo reads public GitHub repositories straight from the browser (anonymous, so GitHub's
+   * limit of 60 requests an hour applies) and scans them locally.
+   */
+  git: GitClient = (() => {
+    const service = createGitService({
+      hosts: [GITHUB_COM],
+      token: () => undefined,
+      fetch: (...args) => globalThis.fetch(...args),
+    });
+    return {
+      hosts: async () => [
+        {
+          id: GITHUB_COM.id,
+          kind: GITHUB_COM.kind,
+          name: GITHUB_COM.name,
+          baseUrl: GITHUB_COM.baseUrl,
+          connected: false,
+          canConnect: false,
+        },
+      ],
+      repo: (repo) => service.repo(repo),
+      list: (repo, ref, path) => service.list(repo, ref, path),
+      file: (repo, ref, path) => service.file(repo, ref, path),
+      readme: (repo, ref, path) => service.readme(repo, ref, path),
+      commits: (repo, ref, path) => service.commits(repo, ref, path),
+      pulls: (repo) => service.pulls(repo),
+      scan: async (landscapeId, objectId) =>
+        json(await service.scan(await this.svc.landscapes.snapshot(landscapeId), objectId)),
+      activity: async () => ({}),
+      dismissActivity: async () => {},
+    };
+  })();
 
   /** The demo has no sign-in: whoever uses this browser can do everything. */
   async access() {

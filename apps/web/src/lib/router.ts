@@ -52,6 +52,7 @@ export type Route =
   | { name: 'infrastructure'; landscapeId: string }
   | { name: 'history'; landscapeId: string }
   | { name: 'uml'; landscapeId: string; kind: string | null; subject: string | null }
+  | { name: 'code'; landscapeId: string; objectId: string }
   | { name: 'view'; diagramId: string }
   | { name: 'notFound' };
 
@@ -83,6 +84,9 @@ export function parseRoute(path: string): Route {
       subject: parts[4] ?? null,
     };
   }
+  if (parts[0] === 'l' && parts[2] === 'code' && parts.length === 4) {
+    return { name: 'code', landscapeId: parts[1]!, objectId: parts[3]! };
+  }
   if (parts[0] === 'view' && parts.length === 2) return { name: 'view', diagramId: parts[1]! };
   return { name: 'notFound' };
 }
@@ -96,3 +100,6 @@ export const infrastructurePathFor = (landscapeId: string) => `/l/${landscapeId}
 export const historyPathFor = (landscapeId: string) => `/l/${landscapeId}/history`;
 export const umlPathFor = (landscapeId: string, kind?: string, subject?: string | null) =>
   `/l/${landscapeId}/uml${kind ? `/${kind}${subject ? `/${subject}` : ''}` : ''}`;
+/** C4 level 4: the code of an object (a component, or any box linked to code). */
+export const codePathFor = (landscapeId: string, objectId: string) =>
+  `/l/${landscapeId}/code/${objectId}`;

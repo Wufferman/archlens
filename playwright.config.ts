@@ -10,6 +10,8 @@ const SERVER_PORT = 3100;
 const PEER_SERVER_PORT = 3103;
 const AUTH_SERVER_PORT = 3101;
 const MOCK_OIDC_PORT = 3102;
+/** Stands in for the GitHub API (e2e/mock-github.mjs). */
+const MOCK_GITHUB_PORT = 3104;
 
 /** Password of the e2e password user (e2e/auth.spec.ts uses the same value). */
 const E2E_PASSWORD = 'e2e correct horse';
@@ -56,6 +58,8 @@ export default defineConfig({
         DB_SQLITE_PATH: join(dbDir, 'e2e.db'),
         LOG_LEVEL: 'warn',
         PUBLIC_URL: `http://localhost:${SERVER_PORT}`,
+        GITHUB_API_URL: `http://localhost:${MOCK_GITHUB_PORT}`,
+        GIT_WEBHOOK_SECRET: 'e2e-webhook-secret-0123456789',
       },
       url: `http://localhost:${SERVER_PORT}/api/health`,
       reuseExistingServer: false,
@@ -89,6 +93,12 @@ export default defineConfig({
       url: 'http://localhost:4174/archlens/',
       reuseExistingServer: false,
       timeout: 180_000,
+    },
+    {
+      command: 'node e2e/mock-github.mjs',
+      env: { MOCK_GITHUB_PORT: String(MOCK_GITHUB_PORT) },
+      url: `http://localhost:${MOCK_GITHUB_PORT}/health`,
+      reuseExistingServer: false,
     },
     {
       command: 'node e2e/mock-oidc.mjs',

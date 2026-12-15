@@ -196,6 +196,19 @@ export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Prom
         .updateMany({ bendX: { $exists: false } }, { $set: { bendX: 0, bendY: 0 } });
     },
   },
+  {
+    // Objects can point at their code: existing ones are not bound.
+    version: 9,
+    name: '0009_object_sources',
+    async up(db) {
+      await db
+        .collection(ENTITY_SPECS.objects.table)
+        .updateMany(
+          { source: { $exists: false } },
+          { $set: { source: { repo: '', ref: '', path: '' } } },
+        );
+    },
+  },
 ];
 export const MONGO_SCHEMA_VERSION = MONGO_MIGRATIONS[MONGO_MIGRATIONS.length - 1]!.version;
 type Meta = { _id: string; version: number };

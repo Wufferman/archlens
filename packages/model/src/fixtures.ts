@@ -24,6 +24,7 @@ export interface BuilderObjectOptions {
   external?: boolean;
   tags?: string[];
   links?: { label: string; url: string }[];
+  source?: { repo: string; ref?: string; path?: string };
 }
 
 /**
@@ -84,6 +85,7 @@ export class SnapshotBuilder {
       external: opts.external ?? false,
       links: opts.links ?? [],
       tags: opts.tags ?? [],
+      source: { repo: '', ref: '', path: '', ...opts.source },
       createdAt: this.now,
       updatedAt: this.now,
     };

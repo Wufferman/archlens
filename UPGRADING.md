@@ -59,9 +59,11 @@ suite.
 | `0006_instance_settings`        | 5             | Instance settings: people's roles, what is shared         |
 | `0007_landscape_history`        | 5             | Git-style history of every landscape (commits)            |
 | `0008_connection_bends`         | 6             | Where a line was dragged on a diagram (0, 0 for existing) |
+| `0009_object_sources`           | 7             | Where an object's code is: repository, branch, folder     |
 
 Each one only adds tables or columns with a default (or collections, indexes and default values in
-MongoDB and the browser), so existing data is never lost. Migrations are also safe to re-run, for
+MongoDB and the browser), so existing data is never lost. `0009` adds a column without a default
+(MySQL cannot give a text column one); an empty value reads as "not linked to code". Migrations are also safe to re-run, for
 databases such as MySQL that cannot roll back a schema change that was interrupted.
 
 ## MCP tools (server version 0.3)

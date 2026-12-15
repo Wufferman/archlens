@@ -5,7 +5,7 @@ import { Kbd, Modal } from './ui';
 const SHORTCUTS: [string[], string][] = [
   [['?'], 'Show this help'],
   [['Double-click'], 'Rename an object'],
-  [['Z'], 'Zoom into the selected system or app'],
+  [['Z'], 'Zoom into the selected box (its diagram, or a component’s code)'],
   [['Backspace'], 'Go up one level (zoom out)'],
   [['Delete'], 'Remove selection from this diagram (stays in the model)'],
   [['Shift', 'Delete'], 'Delete selection from the model (everywhere)'],

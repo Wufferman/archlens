@@ -13,6 +13,7 @@
   "dependencies": {
     "@archlens/model": "workspace:*",
     "@archlens/storage": "workspace:*",
+    "yaml": "^2.9.1",
     "zod": "^3.25.0"
   }
 }
