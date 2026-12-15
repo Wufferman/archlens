@@ -145,3 +145,7 @@
   files, commits and pull requests in the app, connect accounts (OAuth + PKCE), scan code into
   a sync proposal with file:line evidence, and push webhooks that mark boxes whose code changed
   (migration 0009, export v7). See docs/git-integration.md.
+- **2026-12-15:** C4 level 4, Code: zooming into a component without a diagram opens its code
+  (`/l/:id/code/:objectId`), with breadcrumbs, a file tree, files with a jump-to outline of
+  classes and functions, README, commits and pull requests. Boxes print their folder. Docker
+  image builds accept `yaml`'s bare `process`/`buffer` imports.

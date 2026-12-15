@@ -413,3 +413,9 @@ Format: date — decision — why — alternative considered.
   manifests, Dockerfiles, compose files or workflows changed. People decide whether to scan.
   Rescanning on every push would spend API quota on every commit and could only propose, not
   apply, anyway.
+- **2026-12-15: Code is a C4 level, not a dialog.** C4's fourth level is code, so a component's
+  code opens like any other zoom (same button, keys and breadcrumbs) on a page of its own
+  (`/l/:id/code/:objectId`), rather than a modal from the side panel. The outline of a file is
+  line-based patterns per language (`apps/web/src/lib/outline.ts`), not a parser: it only helps
+  people find their way and never feeds the model, so a small miss costs nothing, and it keeps
+  parsers for a dozen languages out of the bundle. Shared views do not offer it.

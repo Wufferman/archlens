@@ -1,13 +1,5 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type {
-  GitCommit,
-  GitEntry,
-  GitFile,
-  GitHostInfo,
-  GitPull,
-  RepoInfo,
-  ScanProposal,
-} from '@archlens/core';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { GitCommit, GitFile, GitHostInfo, GitPull, ScanProposal } from '@archlens/core';
 import {
   indexById,
   parseRepoUrl,
@@ -20,11 +12,12 @@ import {
 } from '@archlens/model';
 import { client, errorMessage, mutate, toast, useCan, useStore } from '../store';
 import { updateObject } from '../actions';
+import { codePathFor, navigate } from '../lib/router';
 import { Button, inputClass, Modal, Spinner } from './ui';
 
 const link = 'text-brand-600 hover:underline';
 
-function useHosts() {
+export function useHosts() {
   const [hosts, setHosts] = useState<GitHostInfo[]>([]);
   useEffect(() => {
     let live = true;
@@ -39,13 +32,13 @@ function useHosts() {
   return hosts;
 }
 
-const hostOf = (hosts: GitHostInfo[], repo: string) => {
+export const hostOf = (hosts: GitHostInfo[], repo: string) => {
   const r = parseRepoUrl(repo);
   return r ? hosts.find((h) => h.baseUrl.toLowerCase() === r.baseUrl.toLowerCase()) : undefined;
 };
 
 /** A browser link into the repository, using the host's own URL scheme. */
-function browseUrl(
+export function browseUrl(
   hosts: GitHostInfo[],
   source: Source,
   path: string,
@@ -57,7 +50,7 @@ function browseUrl(
   return webUrl(r, hostOf(hosts, source.repo)?.kind ?? r.kind, ref ?? source.ref, path, isFile);
 }
 
-const shortRepo = (repo: string) => {
+export const shortRepo = (repo: string) => {
   const r = parseRepoUrl(repo);
   return r ? `${r.owner}/${r.name}` : repo;
 };
@@ -78,7 +71,6 @@ export function CodeSection({ object, readOnly }: { object: ModelObject; readOnl
   const resolved = useMemo(() => resolveSource(snapshot, object.id), [snapshot, object.id]);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [viewing, setViewing] = useState(false);
   const [scanning, setScanning] = useState(false);
   const hosts = useHosts();
   const index = useMemo(() => indexById(snapshot.objects), [snapshot.objects]);
@@ -240,7 +232,12 @@ export function CodeSection({ object, readOnly }: { object: ModelObject; readOnl
             </div>
           )}
           <div className="flex gap-2">
-            <Button className="flex-1" onClick={() => setViewing(true)} data-testid="view-code">
+            <Button
+              className="flex-1"
+              onClick={() => navigate(codePathFor(snapshot.landscape.id, object.id))}
+              title="Zoom into the code (C4 level 4)"
+              data-testid="view-code"
+            >
               View code
             </Button>
             {canEdit && scannable && (
@@ -260,14 +257,6 @@ export function CodeSection({ object, readOnly }: { object: ModelObject; readOnl
           Link to code…
         </Button>
       )}
-      {viewing && resolved && (
-        <CodeViewer
-          title={object.name}
-          source={resolved}
-          hosts={hosts}
-          onClose={() => setViewing(false)}
-        />
-      )}
       {scanning && <ScanDialog object={object} onClose={() => setScanning(false)} />}
     </div>
   );
@@ -276,9 +265,7 @@ export function CodeSection({ object, readOnly }: { object: ModelObject; readOnl
 // ---------------------------------------------------------------------------------------------
 // Reading code
 
-type Tab = 'readme' | 'files' | 'commits' | 'pulls';
-
-function GitProblem({
+export function GitProblem({
   error,
   hosts,
   repo,
@@ -322,7 +309,7 @@ function GitProblem({
   );
 }
 
-function useLoad<T>(load: (() => Promise<T>) | null, deps: unknown[]) {
+export function useLoad<T>(load: (() => Promise<T>) | null, deps: unknown[]) {
   const [state, setState] = useState<{ data?: T; error?: unknown; loading: boolean }>({
     loading: !!load,
   });
@@ -342,102 +329,7 @@ function useLoad<T>(load: (() => Promise<T>) | null, deps: unknown[]) {
   return state;
 }
 
-export function CodeViewer({
-  title,
-  source,
-  hosts,
-  onClose,
-}: {
-  title: string;
-  source: Source;
-  hosts: GitHostInfo[];
-  onClose: () => void;
-}) {
-  const git = client().git;
-  const [tab, setTab] = useState<Tab>('readme');
-  const info = useLoad<RepoInfo>(() => git.repo(source.repo), [source.repo]);
-  const ref = source.ref || info.data?.defaultBranch || '';
-  const host = hostOf(hosts, source.repo);
-  return (
-    <Modal title={`Code: ${title}`} onClose={onClose} wide="xl">
-      <div className="space-y-3" data-testid="code-viewer">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <a
-            className={`${link} font-medium`}
-            href={browseUrl(hosts, source, source.path, false, ref)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {shortRepo(source.repo)}
-            {source.path && ` / ${source.path}`} ↗
-          </a>
-          {ref && <span className="text-xs text-slate-500">branch {ref}</span>}
-          {info.data?.private && <span className="text-xs text-slate-500">private</span>}
-          {host?.connected && (
-            <span className="text-xs text-slate-500">
-              read with your {host.name} account ·{' '}
-              <button
-                type="button"
-                className="underline"
-                onClick={async () => {
-                  await fetch(`${import.meta.env.BASE_URL}api/git/disconnect/${host.id}`, {
-                    method: 'POST',
-                  });
-                  window.location.reload();
-                }}
-              >
-                disconnect
-              </button>
-            </span>
-          )}
-        </div>
-        {info.data?.description && (
-          <p className="text-sm text-slate-600 dark:text-slate-300">{info.data.description}</p>
-        )}
-        {info.error ? (
-          <GitProblem error={info.error} hosts={hosts} repo={source.repo} />
-        ) : info.loading ? (
-          <Spinner />
-        ) : (
-          <>
-            <div
-              className="flex gap-1 border-b border-slate-100 dark:border-slate-800"
-              role="tablist"
-            >
-              {(
-                [
-                  ['readme', 'Overview'],
-                  ['files', 'Files'],
-                  ['commits', 'Commits'],
-                  ['pulls', 'Pull requests'],
-                ] as [Tab, string][]
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === id}
-                  className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${tab === id ? 'border-brand-600 font-medium text-slate-900 dark:text-white' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
-                  onClick={() => setTab(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="max-h-[60vh] min-h-48 overflow-auto">
-              {tab === 'readme' && <Readme source={source} gitRef={ref} hosts={hosts} />}
-              {tab === 'files' && <Files source={source} gitRef={ref} hosts={hosts} />}
-              {tab === 'commits' && <Commits source={source} gitRef={ref} hosts={hosts} />}
-              {tab === 'pulls' && <Pulls source={source} hosts={hosts} />}
-            </div>
-          </>
-        )}
-      </div>
-    </Modal>
-  );
-}
-
-function Readme({
+export function Readme({
   source,
   gitRef,
   hosts,
@@ -468,159 +360,7 @@ function Readme({
   );
 }
 
-function Files({
-  source,
-  gitRef,
-  hosts,
-}: {
-  source: Source;
-  gitRef: string;
-  hosts: GitHostInfo[];
-}) {
-  const [dir, setDir] = useState(source.path);
-  const [file, setFile] = useState<string | null>(null);
-  const listing = useLoad<GitEntry[]>(
-    () => client().git.list(source.repo, gitRef, dir),
-    [source.repo, gitRef, dir],
-  );
-  const crumbs = dir ? dir.split('/') : [];
-  if (file)
-    return (
-      <FileView
-        source={source}
-        gitRef={gitRef}
-        path={file}
-        hosts={hosts}
-        onBack={() => setFile(null)}
-      />
-    );
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-1 text-sm" aria-label="Folder">
-        <button type="button" className={link} onClick={() => setDir('')}>
-          {shortRepo(source.repo)}
-        </button>
-        {crumbs.map((c, i) => (
-          <Fragment key={i}>
-            <span className="text-slate-400">/</span>
-            <button
-              type="button"
-              className={link}
-              onClick={() => setDir(crumbs.slice(0, i + 1).join('/'))}
-            >
-              {c}
-            </button>
-          </Fragment>
-        ))}
-      </div>
-      {listing.loading ? (
-        <Spinner />
-      ) : listing.error ? (
-        <GitProblem error={listing.error} hosts={hosts} repo={source.repo} />
-      ) : (
-        <ul
-          className="divide-y divide-slate-100 rounded-lg border border-slate-100 text-sm dark:divide-slate-800 dark:border-slate-800"
-          data-testid="code-files"
-        >
-          {dir && (
-            <li>
-              <button
-                type="button"
-                className="w-full px-3 py-1.5 text-left text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800"
-                onClick={() => setDir(dir.split('/').slice(0, -1).join('/'))}
-              >
-                ..
-              </button>
-            </li>
-          )}
-          {listing.data?.map((e) => (
-            <li key={e.path}>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800"
-                onClick={() => (e.type === 'dir' ? setDir(e.path) : setFile(e.path))}
-              >
-                <span className="w-4 text-center text-slate-400">
-                  {e.type === 'dir' ? '▸' : '·'}
-                </span>
-                <span className={e.type === 'dir' ? 'font-medium' : ''}>{e.name}</span>
-                {e.type === 'file' && (
-                  <span className="ml-auto text-xs text-slate-400">{formatSize(e.size)}</span>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function FileView({
-  source,
-  gitRef,
-  path,
-  hosts,
-  onBack,
-}: {
-  source: Source;
-  gitRef: string;
-  path: string;
-  hosts: GitHostInfo[];
-  onBack: () => void;
-}) {
-  const f = useLoad<GitFile>(
-    () => client().git.file(source.repo, gitRef, path),
-    [source.repo, gitRef, path],
-  );
-  const lines = f.data?.text?.split('\n') ?? [];
-  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-3 text-sm">
-        <button type="button" className={link} onClick={onBack}>
-          ← Back
-        </button>
-        <span className="min-w-0 truncate font-mono text-xs">{path}</span>
-        <a
-          className={`${link} ml-auto shrink-0 text-xs`}
-          href={browseUrl(hosts, source, path, true, gitRef)}
-          target="_blank"
-          rel="noreferrer"
-        >
-          Open on {hostOf(hosts, source.repo)?.name ?? 'the host'} ↗
-        </a>
-      </div>
-      {f.loading ? (
-        <Spinner />
-      ) : f.error ? (
-        <GitProblem error={f.error} hosts={hosts} repo={source.repo} />
-      ) : f.data?.text === null ? (
-        <p className="text-sm text-slate-500">This file is binary or too large to show here.</p>
-      ) : path.toLowerCase().endsWith('.md') ? (
-        <Markdown text={f.data!.text} />
-      ) : (
-        <pre
-          className="overflow-auto rounded-lg bg-slate-50 py-2 text-xs leading-5 dark:bg-slate-950"
-          data-testid="code-file"
-        >
-          <code>
-            {lines.map((l, i) => (
-              <div key={i} className="flex">
-                <span className="w-12 shrink-0 select-none pr-3 text-right text-slate-400">
-                  {i + 1}
-                </span>
-                <span className="whitespace-pre pr-3">{l}</span>
-              </div>
-            ))}
-          </code>
-        </pre>
-      )}
-    </div>
-  );
-}
-
-function Commits({
+export function Commits({
   source,
   gitRef,
   hosts,
@@ -655,7 +395,7 @@ function Commits({
   );
 }
 
-function Pulls({ source, hosts }: { source: Source; hosts: GitHostInfo[] }) {
+export function Pulls({ source, hosts }: { source: Source; hosts: GitHostInfo[] }) {
   const r = useLoad<GitPull[]>(() => client().git.pulls(source.repo), [source.repo]);
   if (r.loading) return <Spinner />;
   if (r.error) return <GitProblem error={r.error} hosts={hosts} repo={source.repo} />;
@@ -675,13 +415,6 @@ function Pulls({ source, hosts }: { source: Source; hosts: GitHostInfo[] }) {
     </ul>
   );
 }
-
-const formatSize = (n: number) =>
-  n < 1024
-    ? `${n} B`
-    : n < 1024 * 1024
-      ? `${(n / 1024).toFixed(1)} KB`
-      : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 // ---------------------------------------------------------------------------------------------
 // Scanning code into the model

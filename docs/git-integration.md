@@ -28,13 +28,26 @@ The link is part of the model: it is in exports (format 7), the history, the syn
 
 ## Reading the code
 
-**View code** opens the repository at the box's folder:
+The code is the fourth C4 level, reached the same way as the other three: **zoom into a box**.
+A box that has no diagram inside it (usually a component) but has code shows a `<>` zoom button
+instead of the magnifier; that button, **Z** / **Enter** on the selected box, a double-click in
+read-only mode, or **View code** in the side panel opens its Code page, with breadcrumbs
+`Context › System › App › Component` and **Backspace** / **Up** back to the diagram. A box's own
+folder is also printed on it, under its name.
 
-- **Overview**: the folder's README (Markdown, rendered safely, no HTML) and the repository's
-  description.
-- **Files**: browse folders and read files (text up to 512 KB; binary files are not shown).
-  **Open on GitHub/Gitea** opens the same file there.
-- **Commits** touching the folder, and open **pull requests**.
+The Code page shows:
+
+- the box's description, its repository and folder (inherited from the app around it when the
+  box has none of its own) and the branch;
+- **Files**: the folder's tree; open a file to read it (text up to 512 KB; binary files are not
+  shown) with line numbers, and an **outline** of its classes, interfaces, functions, methods and
+  HTTP routes (TypeScript/JavaScript, Python, Go, Java/Kotlin/C#, Rust, Ruby, PHP) that jumps to
+  the line. **Open on GitHub/Gitea** opens the same file there;
+- the folder's **README** (Markdown, rendered safely, no HTML) when no file is open;
+- **commits** touching the folder, and open **pull requests**.
+
+Shared read-only views (`/view/…`) never link to code: they are meant for people outside the
+landscape.
 
 Nothing is copied into the archlens database. Files are read live and kept in memory for a
 minute (per token, so one person's access is never served to another).

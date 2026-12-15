@@ -52,8 +52,9 @@ A complex landscape: one system of the demo's Retail Group, with what calls it a
   a flow, the order is inferred by following the connections. Export as SVG, PNG, PlantUML or
   Mermaid.
 - **Code from GitHub and Gitea.** Link any box to its repository folder (or let a pipeline
-  suggest it), read the README, files, commits and pull requests in the app with your own
-  GitHub/Gitea access, and **scan the code** into a preview of the apps, stores, components and
+  suggest it) and zoom into a component to reach **C4 level 4, Code**: its README, files (with
+  an outline of the classes and functions in each), commits and pull requests, read in the app
+  with your own GitHub/Gitea access, and **scan the code** into a preview of the apps, stores, components and
   connections it finds, each with the file and line that says so. Push webhooks mark boxes whose
   code changed. See [docs/git-integration.md](docs/git-integration.md).
 - **Delivery view.** Where the code is stored, the pipelines and their stages, the environments

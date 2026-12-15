@@ -11,6 +11,7 @@ import { ConnectionsPage } from './pages/ConnectionsPage';
 import { UsersPage } from './pages/UsersPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { UmlPage } from './pages/UmlPage';
+import { CodePage } from './pages/CodePage';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
@@ -176,6 +177,13 @@ export function App() {
       page = (
         <LandscapeGate landscapeId={route.landscapeId}>
           <UmlPage landscapeId={route.landscapeId} kind={route.kind} subject={route.subject} />
+        </LandscapeGate>
+      );
+      break;
+    case 'code':
+      page = (
+        <LandscapeGate landscapeId={route.landscapeId}>
+          <CodePage landscapeId={route.landscapeId} objectId={route.objectId} />
         </LandscapeGate>
       );
       break;

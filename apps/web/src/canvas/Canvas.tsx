@@ -32,6 +32,8 @@ import {
   creatableTypes,
   descendantsOf,
   edgeForConnection,
+  indexById,
+  resolveSource,
   type DiagramView,
   type ObjectType,
   type ViewEdge,
@@ -113,9 +115,11 @@ interface CanvasProps {
   diagramId: string;
   readOnly?: boolean;
   onZoomInto: (diagramId: string) => void;
+  /** C4 level 4: open the code of a box that has no diagram of its own (not in shared views). */
+  onZoomIntoCode?: (objectId: string) => void;
 }
 
-export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps) {
+export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode }: CanvasProps) {
   const fullView = useDiagramView(diagramId);
   const snapshot = useStore((s) => s.snapshot);
   const editingObjectId = useStore((s) => s.editingObjectId);
@@ -206,13 +210,15 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
     (objectId: string) => {
       const d = snapshot ? childDiagramOf(objectId, snapshot.diagrams) : undefined;
       if (d) onZoomInto(d.id);
+      else onZoomIntoCode?.(objectId);
     },
-    [snapshot, onZoomInto],
+    [snapshot, onZoomInto, onZoomIntoCode],
   );
 
   // Build React Flow nodes from the view, keeping positions of nodes being dragged.
   useEffect(() => {
     if (!view || !snapshot) return;
+    const index = indexById(snapshot.objects);
     setNodes((prev) => {
       const prevById = new Map(prev.map((n) => [n.id, n]));
       const objectNodes: ObjectFlowNode[] = view.nodes.map(({ placement: p, object }) => {
@@ -232,6 +238,10 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
           data: {
             object,
             hasChildDiagram: !!childDiagramOf(object.id, snapshot.diagrams),
+            hasCode:
+              !!onZoomIntoCode &&
+              object.type !== 'actor' &&
+              !!resolveSource(snapshot, object.id, index),
             readOnly,
             dimmed:
               (!!highlight && !highlight.nodeIds.has(object.id)) ||
@@ -249,7 +259,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
       });
       return objectNodes;
     });
-  }, [view, snapshot, readOnly, highlight, fadedBoxes, editingObjectId, zoomInto]);
+  }, [view, snapshot, readOnly, highlight, fadedBoxes, editingObjectId, zoomInto, onZoomIntoCode]);
 
   // Scope boundary (e.g. the system frame on an App diagram), sized around its inner objects.
   const boundary = useMemo<BoundaryFlowNode | null>(() => {
@@ -580,7 +590,10 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto }: CanvasProps)
         }}
         onSelectionChange={onSelectionChange}
         onNodeDoubleClick={(_, n) => {
-          if (!readOnly && n.id !== BOUNDARY_ID) useStore.setState({ editingObjectId: n.id });
+          if (n.id === BOUNDARY_ID) return;
+          // Read-only: double-click zooms in (a diagram, or the code). Editing: rename.
+          if (readOnly) zoomInto(n.id);
+          else useStore.setState({ editingObjectId: n.id });
         }}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}

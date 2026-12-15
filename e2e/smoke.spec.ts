@@ -623,17 +623,19 @@ test('code: link a box to GitHub, read it, and scan it into components', async (
   await expect(panel.getByTestId('code-link')).toContainText('acme/webshop / services/api');
   await expect(node(page, 'API').getByTestId('code-badge')).toBeVisible();
 
+  // C4 level 4: zooming into the box's code, in the same drill-down as the diagrams.
   await panel.getByTestId('view-code').click();
-  const viewer = page.getByTestId('code-viewer');
-  await expect(viewer.getByTestId('markdown')).toContainText('Serves the shop.');
-  await expect(viewer.getByTestId('markdown').locator('li')).toHaveCount(2);
-  await shot(page, 'code-viewer');
-  await viewer.getByRole('tab', { name: 'Files' }).click();
-  await viewer.getByTestId('code-files').getByRole('button', { name: 'package.json' }).click();
-  await expect(viewer.getByTestId('code-file')).toContainText('"fastify"');
-  await viewer.getByRole('tab', { name: 'Commits' }).click();
-  await expect(viewer.getByTestId('code-commits')).toContainText('Add the catalog');
-  await page.keyboard.press('Escape');
+  const code = page.getByTestId('code-level');
+  await expect(page.getByTestId('breadcrumbs')).toContainText('Webshop');
+  await expect(page.getByTestId('breadcrumbs')).toContainText('API');
+  await expect(code.getByTestId('markdown')).toContainText('Serves the shop.');
+  await expect(code.getByTestId('markdown').locator('li')).toHaveCount(2);
+  await expect(code.getByTestId('code-commits')).toContainText('Add the catalog');
+  await code.getByTestId('code-files').getByRole('button', { name: 'package.json' }).click();
+  await expect(code.getByTestId('code-file')).toContainText('"fastify"');
+  await shot(page, 'code-level');
+  await page.getByRole('button', { name: /Up to Webshop/ }).click();
+  await expect(node(page, 'API')).toBeVisible();
 
   await panel.getByTestId('scan-code').click();
   const plan = page.getByTestId('scan-plan');
@@ -650,6 +652,16 @@ test('code: link a box to GitHub, read it, and scan it into components', async (
   await zoomInto(page, 'API');
   await expect(node(page, 'Payments')).toBeVisible();
   await expect(node(page, 'Catalog').getByTestId('code-badge')).toBeVisible();
+  await expect(node(page, 'Catalog').getByTestId('code-path')).toContainText('catalog');
+  // A component has no diagram inside: zooming in opens its code, with an outline per file.
+  await node(page, 'Catalog').getByTestId('code-zoom').click();
+  await expect(page.getByTestId('breadcrumbs')).toContainText('Catalog');
+  await page.getByTestId('code-files').getByRole('button', { name: 'search.ts' }).click();
+  await expect(page.getByTestId('code-file')).toContainText('export const search');
+  await expect(page.getByTestId('code-outline')).toContainText('search');
+  await shot(page, 'code-component');
+  await page.keyboard.press('Backspace');
+  await expect(node(page, 'Payments')).toBeVisible();
 
   if (test.info().project.name === 'demo') return; // webhooks need a server
   // A push to the API's folder: its box shows that the code changed.

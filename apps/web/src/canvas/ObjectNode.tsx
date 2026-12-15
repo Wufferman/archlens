@@ -8,6 +8,8 @@ import { useStore } from '../store';
 export type ObjectNodeData = {
   object: ModelObject;
   hasChildDiagram: boolean;
+  /** No diagram inside, but linked to code: zooming in opens the code (C4 level 4). */
+  hasCode?: boolean;
   readOnly: boolean;
   dimmed: boolean;
   highlighted: boolean;
@@ -18,6 +20,9 @@ export type ObjectNodeData = {
   canConnectFrom: (fromId: string) => boolean;
 };
 export type ObjectFlowNode = Node<ObjectNodeData, 'object'>;
+
+const ZOOM_BUTTON =
+  'nodrag absolute right-1.5 bottom-1.5 flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 opacity-70 transition hover:border-brand-400 hover:text-brand-600 hover:opacity-100 group-hover:opacity-100 dark:border-slate-700 dark:bg-slate-800';
 
 const SIDES = [Position.Top, Position.Right, Position.Bottom, Position.Left];
 
@@ -143,6 +148,15 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
               {o.name}
             </div>
           )}
+          {o.source?.repo && o.source.path && (
+            <div
+              className="truncate font-mono text-[10px] text-slate-400"
+              title={o.source.path}
+              data-testid="code-path"
+            >
+              {o.source.path}/
+            </div>
+          )}
           {o.technologies.length > 0 && (
             <div className="flex flex-wrap gap-1 overflow-hidden" style={{ maxHeight: 20 }}>
               {o.technologies.slice(0, 4).map((t) => (
@@ -165,12 +179,12 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
           )}
         </div>
       </div>
-      {data.hasChildDiagram && (
+      {data.hasChildDiagram ? (
         <button
           type="button"
           title="Zoom in (Z)"
           aria-label={`Zoom into ${o.name}`}
-          className="nodrag absolute right-1.5 bottom-1.5 flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 opacity-70 transition hover:border-brand-400 hover:text-brand-600 hover:opacity-100 group-hover:opacity-100 dark:border-slate-700 dark:bg-slate-800"
+          className={ZOOM_BUTTON}
           onClick={(e) => {
             e.stopPropagation();
             data.onZoom();
@@ -189,6 +203,33 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             <path d="m20 20-4.5-4.5M11 8v6M8 11h6" />
           </svg>
         </button>
+      ) : (
+        data.hasCode && (
+          <button
+            type="button"
+            title="Zoom into the code (Z)"
+            aria-label={`Zoom into the code of ${o.name}`}
+            className={ZOOM_BUTTON}
+            data-testid="code-zoom"
+            onClick={(e) => {
+              e.stopPropagation();
+              data.onZoom();
+            }}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m8 7-5 5 5 5M16 7l5 5-5 5" />
+            </svg>
+          </button>
+        )
       )}
       {!readOnly &&
         SIDES.map((side) => (
