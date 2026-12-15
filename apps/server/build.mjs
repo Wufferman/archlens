@@ -3,6 +3,7 @@
 // third-party packages stay external and are resolved from node_modules.
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const deps = Object.keys(pkg.dependencies);
@@ -40,6 +41,8 @@ for (const [out, meta] of Object.entries(result.metafile.outputs)) {
   if (out.endsWith('.map')) continue;
   for (const imp of meta.imports) {
     if (!imp.external || imp.path.startsWith('node:') || imp.path === 'idb') continue;
+    // Node built-ins imported without the node: prefix (the yaml package does).
+    if (builtinModules.includes(pkgName(imp.path))) continue;
     if (!deps.includes(pkgName(imp.path))) missing.add(pkgName(imp.path));
   }
 }
