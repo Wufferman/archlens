@@ -56,7 +56,10 @@ A complex landscape: one system of the demo's Retail Group, with what calls it a
   an outline of the classes and functions in each), commits and pull requests, read in the app
   with your own GitHub/Gitea access, and **scan the code** into a preview of the apps, stores, components and
   connections it finds, each with the file and line that says so. Push webhooks mark boxes whose
-  code changed. See [docs/git-integration.md](docs/git-integration.md).
+  code changed. The same code gives a **software inventory**: a CycloneDX SBOM per landscape
+  (packages from lockfiles, container images, versioned technologies) that a vulnerability
+  watcher such as [Fathom](https://github.com/Wufferman/fathom) checks every day. See
+  [docs/git-integration.md](docs/git-integration.md).
 - **Delivery view.** Where the code is stored, the pipelines and their stages, the environments
   they deploy to, what runs in each environment and which services it talks to (derived from the
   model, so it stays correct as the model changes).

@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createGitService,
   GitError,
+  toCycloneDx,
   TtlCache,
   type CodeActivity,
   type GitHostInfo,
@@ -81,10 +82,12 @@ export function registerGit(
   cfg: GitConfig,
   auth: AuthConfig,
   access: Pick<Access, 'getSetting' | 'putSetting'>,
-  options: { fetch?: typeof fetch } = {},
+  options: { fetch?: typeof fetch; version?: string } = {},
 ) {
   const f = options.fetch ?? fetch;
   const cache = new TtlCache(60_000, 2000);
+  /** SBOMs read with the instance token only, so one answer fits every caller. */
+  const sbomCache = new TtlCache(10 * 60_000, 200);
   const hostById = (id: string) => cfg.hosts.find((h) => h.id === id);
   const secure = (req: FastifyRequest) => isSecure(req, auth);
 
@@ -243,6 +246,30 @@ export function registerGit(
       }
     },
   );
+
+  // --- software inventory as a CycloneDX SBOM (for vulnerability watchers such as an ISMS) -----
+  app.get<{ Params: { id: string } }>('/api/landscapes/:id/sbom', async (req, reply) => {
+    const snapshot = await svc.landscapes.snapshot(req.params.id);
+    const key = `${snapshot.landscape.id}|${snapshot.landscape.updatedAt}`;
+    try {
+      const bom = await sbomCache.get(key, async () => {
+        const s = createGitService({
+          hosts: cfg.hosts,
+          token: (h) => (h as GitHostConfig).token,
+          fetch: f,
+          cache,
+        });
+        const { inventories, notes } = await s.inventory(snapshot);
+        return toCycloneDx(snapshot.landscape, inventories, { version: options.version, notes });
+      });
+      req.log.info({ landscape: req.params.id, components: bom.components.length }, 'sbom served');
+      reply.header('content-type', 'application/vnd.cyclonedx+json; version=1.6');
+      reply.header('cache-control', 'private, max-age=60');
+      return bom;
+    } catch (e) {
+      return fail(reply, e);
+    }
+  });
 
   // --- what changed in the code (from push webhooks) -------------------------------------------
   app.get<{ Params: { id: string } }>('/api/landscapes/:id/code-activity', async (req) => {

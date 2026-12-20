@@ -301,7 +301,10 @@ export function buildApp(
     sharingRules: () => access.sharingRules(),
     identity: instanceIdentity(access),
   });
-  registerGit(app, svc, options.git ?? DEFAULT_GIT, auth, access, { fetch: options.fetch });
+  registerGit(app, svc, options.git ?? DEFAULT_GIT, auth, access, {
+    fetch: options.fetch,
+    version: options.version,
+  });
 
   app.get('/api/map', async () => ({
     local: await svc.workspace(),

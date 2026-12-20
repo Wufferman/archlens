@@ -218,6 +218,27 @@ describe('git routes', () => {
     ]);
   });
 
+  it('serves the software inventory as a CycloneDX SBOM, read with the instance token', async () => {
+    const { app, gh, landscapeId, systemId } = await setup({ GITHUB_TOKEN: 'instance-token' });
+    const r = await app.inject({ method: 'GET', url: `/api/landscapes/${landscapeId}/sbom` });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toContain('application/vnd.cyclonedx+json');
+    const bom = r.json();
+    expect(bom.bomFormat).toBe('CycloneDX');
+    expect(bom.components).toEqual([
+      expect.objectContaining({
+        type: 'container',
+        purl: 'pkg:docker/library/postgres@16',
+        properties: expect.arrayContaining([{ name: 'archlens:object-id', value: systemId }]),
+      }),
+    ]);
+    expect(
+      gh.calls
+        .filter((c) => c.url.includes('/contents/'))
+        .every((c) => c.auth === 'Bearer instance-token'),
+    ).toBe(true);
+  });
+
   it('flags objects whose code a signed push touched', async () => {
     const { app, services, landscapeId, systemId } = await setup();
     const api = await services.objects.create(landscapeId, {
