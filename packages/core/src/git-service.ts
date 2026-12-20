@@ -16,6 +16,13 @@ import {
   type GitPull,
   type RepoInfo,
 } from './git';
+import {
+  inventoryFilesToRead,
+  inventoryOf,
+  technologyInventory,
+  type InventoryLimits,
+  type ObjectInventory,
+} from './inventory';
 import { filesToRead, scanFacts, type ScanLimits } from './scan';
 import { proposeFromScan, type ScanProposal } from './scan-propose';
 
@@ -107,6 +114,14 @@ export interface GitService {
   commits(repo: string, ref: string, path: string): Promise<GitCommit[]>;
   pulls(repo: string): Promise<GitPull[]>;
   scan(snapshot: LandscapeSnapshot, objectId: string): Promise<ScanProposal>;
+  /**
+   * What each app and store runs: packages from lockfiles and manifests, images from
+   * Dockerfiles, compose and Kubernetes files, plus versioned technology tags in the model.
+   */
+  inventory(
+    snapshot: LandscapeSnapshot,
+    limits?: Partial<InventoryLimits>,
+  ): Promise<{ inventories: ObjectInventory[]; notes: string[] }>;
 }
 
 async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
@@ -203,6 +218,63 @@ export function createGitService(opts: GitServiceOptions): GitService {
         { repo: src.repo, ref: src.ref, path: src.path },
         tree.sha,
       );
+    },
+    async inventory(snapshot, limits) {
+      const notes: string[] = [];
+      const inventories = technologyInventory(snapshot);
+      // Each linked folder once: an app that only inherits its system's link is covered by it.
+      const bySource = new Map<
+        string,
+        { objectIds: string[]; repo: string; ref: string; path: string }
+      >();
+      for (const o of snapshot.objects) {
+        if (o.external || (o.type !== 'app' && o.type !== 'store' && o.type !== 'system')) continue;
+        const src = resolveSource(snapshot, o.id);
+        if (!src || src.from === 'inherited') continue;
+        const key = `${src.repo}|${src.ref}|${src.path}`;
+        const entry = bySource.get(key) ?? {
+          objectIds: [],
+          repo: src.repo,
+          ref: src.ref,
+          path: src.path,
+        };
+        entry.objectIds.push(o.id);
+        bySource.set(key, entry);
+      }
+      for (const src of bySource.values()) {
+        const objects = src.objectIds.map((id) => snapshot.objects.find((x) => x.id === id)!);
+        try {
+          const r = resolve(src.repo);
+          const ref = src.ref || (await service.repo(src.repo)).defaultBranch;
+          const tree = await cache.get(`${r.key}|tree|${ref}`, () => r.api.tree(ref));
+          const wanted = inventoryFilesToRead(
+            tree.files.map((f) => f.path),
+            src.path,
+            limits,
+          );
+          const texts = new Map<string, string>();
+          await pool(wanted, 8, async (p) => {
+            try {
+              const f = await cache.get(`${r.key}|file|${tree.sha}|${p}`, () =>
+                r.api.file(tree.sha, p),
+              );
+              if (f.text !== null) texts.set(p, f.text);
+            } catch (e) {
+              if (e instanceof GitError && e.status === 429) throw e;
+            }
+          });
+          const items = inventoryOf(texts);
+          if (tree.truncated) notes.push(`${src.repo}: very large, only part of it was listed.`);
+          // A shared folder (a pipeline building several apps): every one of them runs it.
+          for (const o of objects) inventories.push({ object: o, repo: src.repo, items });
+        } catch (e) {
+          if (e instanceof GitError && e.status === 429) throw e;
+          notes.push(
+            `${objects.map((o) => o.name).join(', ')}: could not read ${src.repo} (${(e as Error).message})`,
+          );
+        }
+      }
+      return { inventories, notes };
     },
   };
   return service;

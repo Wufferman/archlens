@@ -101,9 +101,9 @@ export interface ScanInput {
 // ---------------------------------------------------------------------------------------------
 // Paths
 
-const IGNORED =
+export const IGNORED =
   /(^|\/)(node_modules|vendor|dist|build|out|target|coverage|\.git|\.next|\.nuxt|\.svelte-kit|\.turbo|\.cache|__pycache__|\.venv|venv|env|bin|obj|third_party|external|\.idea|\.vscode)(\/|$)/;
-const TESTISH =
+export const TESTISH =
   /(^|\/)(tests?|__tests__|specs?|e2e|mocks?|__mocks__|fixtures|testdata|test-utils|stories|__snapshots__)(\/|$)|\.(test|spec|stories)\.\w+$|_test\.go$|Tests?\.(cs|java|kt)$/;
 
 export const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
@@ -159,7 +159,7 @@ const MANIFESTS =
   /^(package\.json|go\.mod|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|.+\.csproj|Cargo\.toml|pyproject\.toml|requirements\.txt|setup\.py|manage\.py|main\.py|app\.py|Dockerfile|.+\.Dockerfile|Dockerfile\..+|(docker-)?compose(\.[\w-]+)?\.ya?ml|CODEOWNERS|\.env\.(example|sample|template|dist)|example\.env|appsettings(\.\w+)?\.json|application(-\w+)?\.(properties|ya?ml)|(openapi|swagger)(\.[\w-]+)?\.(ya?ml|json)|.+\.openapi\.(ya?ml|json)|\.gitlab-ci\.yml|Jenkinsfile|azure-pipelines\.ya?ml|pnpm-workspace\.yaml)$/i;
 const COMPOSE = /^(docker-)?compose(\.[\w-]+)?\.ya?ml$/i;
 const WORKFLOW = /^\.(github|gitea|forgejo)\/workflows\/[^/]+\.ya?ml$/;
-const K8S_DIR =
+export const K8S_DIR =
   /(^|\/)(k8s|kube|kubernetes|manifests|deploy|deployment|deployments|charts?|helm)(\/|$)/i;
 
 export interface ScanLimits {

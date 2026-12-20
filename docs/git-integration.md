@@ -103,6 +103,35 @@ Limits: up to 250 configuration files and 250 code files (12 per component, the 
 256 KB each. Generated and vendored folders (`node_modules`, `vendor`, `dist`, `bin`, `obj`…) and
 tests are skipped.
 
+## Software inventory (SBOM)
+
+`GET /api/landscapes/:id/sbom` answers with a [CycloneDX 1.6](https://cyclonedx.org) SBOM of what
+the landscape's apps, stores and systems run, for vulnerability watchers such as an ISMS
+([Fathom](https://github.com/Wufferman/fathom)'s CVE watch reads it daily) or Dependency-Track:
+
+- **Packages** from lockfiles and pinned manifests: npm (`package-lock.json`, pnpm, yarn),
+  Python (`requirements*.txt` with `==`, Poetry, uv, Pipfile), Go (`go.mod`), .NET (`*.csproj`,
+  `packages.lock.json`), Maven (`pom.xml` with literal versions), Cargo, Composer and Bundler.
+  npm development dependencies and test scopes are left out.
+- **Container images** from Dockerfiles (`FROM`, including `ARG` defaults), compose files and
+  Kubernetes manifests, as `pkg:docker` package URLs. Well-known server products (PostgreSQL,
+  MySQL, MariaDB, MongoDB, Redis, nginx, Apache httpd, Tomcat, Node.js, PHP, Python, Keycloak,
+  Grafana, Gitea and others) also get a **CPE** when the tag is a precise version (`postgres:16.4`,
+  not `postgres:16` or `latest`), so they can be checked against the NVD.
+- **Technology tags with a version** on any app, store or system (`PostgreSQL 16.4`, `nginx 1.27`),
+  for things not linked to code.
+
+Each component names the object it belongs to (`archlens:object-id`, `archlens:object-name`,
+`archlens:object-type`) and where it was found (`archlens:evidence`, repository, file and line).
+Each linked folder is read once; an app that only inherits its system's link is covered by the
+system. A repository that cannot be read is named in `metadata.properties` (`archlens:note`) and
+the rest is still returned.
+
+The SBOM is read with the **instance token** (`GITHUB_TOKEN`, `GITEA_TOKEN`), like the scanner, so
+every caller gets the same answer; it is cached for ten minutes and whenever the landscape changes.
+It lists names and versions, never code. For a machine reader, set `MCP_TOKEN` and preferably
+`MCP_TOKEN_ROLE=viewer`, and give it that token as a bearer token.
+
 ## Code changes (push webhooks)
 
 With `GIT_WEBHOOK_SECRET` set, add a webhook on GitHub or Gitea:
@@ -168,6 +197,7 @@ viewer removes it.
 | `POST /api/landscapes/:id/scan` `{ "objectId": "…" }` | A proposal: `spec` (for `/sync`), `findings`, `notes`  |
 | `GET /api/landscapes/:id/code-activity`               | Pushes per object since they were marked as seen       |
 | `DELETE /api/landscapes/:id/code-activity/:objectId`  | Mark as seen                                           |
+| `GET /api/landscapes/:id/sbom`                        | Software inventory as a CycloneDX SBOM                 |
 | `POST /api/git/webhook`                               | GitHub/Gitea push webhook (signed)                     |
 
 Reading needs the Viewer role; scanning and marking as seen need Developer.

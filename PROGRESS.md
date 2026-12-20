@@ -42,6 +42,8 @@
       migration 0009, export v7, sync and MCP), code viewer with the person's own account
       (encrypted cookie), scanner proposing apps, stores, components and connections with
       evidence, signed push webhooks marking changed boxes
+- [x] Software inventory: `GET /api/landscapes/:id/sbom` (CycloneDX 1.6) from lockfiles, container
+      images and versioned technology tags, with CPEs for well-known server products
 - [x] Pushed to GitHub (`claude/fervent-gauss-rs1fml`)
 
 ## Status (2026-12-03)
