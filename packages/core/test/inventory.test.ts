@@ -200,16 +200,16 @@ describe('CycloneDX and the git service', () => {
     const b = new SnapshotBuilder('Shop');
     const sys = b.object('system', 'Webshop');
     const app = b.object('app', 'Storefront', {
-      parentId: sys.id,
+      parent: sys,
       source: { repo: 'https://github.com/acme/webshop', ref: 'main', path: 'shop' },
     });
-    b.object('app', 'Inherits', { parentId: app.id });
+    b.object('app', 'Inherits', { parent: app });
     const db = b.object('store', 'Orders DB', {
-      parentId: sys.id,
+      parent: sys,
       technologies: ['PostgreSQL 16.4', 'SQL'],
     });
     b.object('app', 'Broken', {
-      parentId: sys.id,
+      parent: sys,
       source: { repo: 'https://github.com/acme/gone', ref: 'main', path: '' },
     });
     const svc = createGitService({ hosts: [GITHUB_COM], token: () => undefined, fetch: fetchFn });
