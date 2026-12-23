@@ -5,6 +5,12 @@ together: one sign-in, one navigation, one search, one notification centre and o
 archlens can be one of them. Everything below stays off unless `ATRIUM_URL` is set; without it archlens behaves as
 before.
 
+## Trying it with Docker Compose
+
+[`examples/atrium-stack`](../examples/atrium-stack/README.md) runs Atrium, archlens and Fathom together:
+`./setup.sh`, then `docker compose up -d`, and open http://atrium.localhost:8080. archlens and Fathom join by
+themselves; approve them in Atrium and give yourself roles. It also shows sign-in through your own identity provider.
+
 ## Connecting
 
 1. In Atrium, an administrator creates a connect token for the system id `archlens` (Connect tokens).
