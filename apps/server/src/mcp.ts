@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Services } from '@archlens/core';
 import { createArchlensMcpServer, type McpBackend } from '@archlens/mcp';
-import { can } from '@archlens/model';
+import { can, type Role } from '@archlens/model';
 
 /** Header values are ASCII: names with other characters arrive URI-encoded. */
 function safeDecode(v: string): string {
@@ -33,6 +33,8 @@ export function registerMcpRoute(
     requireToken?: boolean;
     /** The landscape map, with connected instances. */
     map?: McpBackend['map'];
+    /** Atrium's MCP gateway: the role a valid Atrium token gives, or null (then MCP_TOKEN applies). */
+    atriumRole?: (authorization: string | undefined) => Promise<Role | null>;
   },
 ) {
   const deny = (reply: FastifyReply) =>
@@ -42,20 +44,24 @@ export function registerMcpRoute(
       .send({ error: 'UNAUTHORIZED', message: 'MCP endpoint requires a bearer token' });
 
   app.post('/mcp', async (req, reply) => {
-    // With sign-in enabled the endpoint is never open: it needs MCP_TOKEN.
-    if (options.requireToken && !options.token)
+    // A person, through Atrium's MCP gateway, with their archlens role.
+    const viaAtrium = options.atriumRole
+      ? await options.atriumRole(req.headers.authorization)
+      : null;
+    // Otherwise, with sign-in enabled the endpoint is never open: it needs MCP_TOKEN.
+    if (!viaAtrium && options.requireToken && !options.token)
       return reply.status(401).send({
         error: 'UNAUTHORIZED',
         message: 'Sign-in is enabled: set MCP_TOKEN on the server to use the MCP endpoint',
       });
-    if (options.token && !tokenMatches(req.headers.authorization, options.token))
+    if (!viaAtrium && options.token && !tokenMatches(req.headers.authorization, options.token))
       return deny(reply);
     const backend: McpBackend = {
       ...services,
       map: options.map ?? (async () => ({ local: await services.workspace() })),
     };
     // Only the tools the caller's role allows (the API token has MCP_TOKEN_ROLE).
-    const role = req.role ?? 'admin';
+    const role = viaAtrium ?? req.role ?? 'admin';
     // The landscape to use when a call names none: `X-Archlens-Landscape` or `/mcp?landscape=`.
     const query = req.query as { landscape?: unknown };
     const header = req.headers['x-archlens-landscape'];

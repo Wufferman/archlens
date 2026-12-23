@@ -5,6 +5,7 @@ import {
   NOT_SHARED,
   permissionsOf,
   ROLE_LABELS,
+  ROLES,
   RoleSchema,
   SharingRuleSchema,
   sharingSettingId,
@@ -30,7 +31,8 @@ declare module 'fastify' {
 }
 
 /** How a person's role was decided (shown on the Users page). */
-export type RoleSource = 'signin-off' | 'env' | 'assigned' | 'default' | 'no-admin-yet' | 'token';
+export type RoleSource =
+  'signin-off' | 'env' | 'assigned' | 'default' | 'no-admin-yet' | 'token' | 'provider';
 
 export interface UserView extends UserRecord {
   /** The role in effect. */
@@ -50,6 +52,8 @@ export function permissionFor(method: string, route: string | undefined): Permis
   if (route.startsWith('/api/federation/peer/')) return null;
   // Git push webhooks are signed with GIT_WEBHOOK_SECRET.
   if (route === '/api/git/webhook') return null;
+  // Atrium's capability calls check Atrium's tokens themselves (atrium.ts).
+  if (route.startsWith('/api/atrium/')) return null;
   if (route.startsWith('/api/federation') || route.startsWith('/api/admin')) return 'admin';
   if (method === 'GET' || method === 'HEAD') return 'read';
   // Writes that change nothing: presence, what-if analysis.
@@ -140,6 +144,8 @@ export function registerAccess(
     if (!cfg.enabled) return { role: 'admin', source: 'signin-off' };
     if (!user) return { role: 'viewer', source: 'default' };
     if (user.method === 'token') return { role: cfg.tokenRole, source: 'token' };
+    // The sign-in provider decides (Atrium): its highest role for the person.
+    if (user.roles?.length) return { role: highestRole(user.roles), source: 'provider' };
     const key = keyOf(user);
     if (isEnvAdmin(key, user.id)) return { role: 'admin', source: 'env' };
     const assigned = stored(key)?.role;
@@ -319,4 +325,9 @@ export function registerAccess(
       return out;
     },
   };
+}
+
+/** The most powerful of several roles (ROLES runs from least to most). */
+export function highestRole(roles: readonly Role[]): Role {
+  return [...ROLES].reverse().find((r) => roles.includes(r)) ?? 'viewer';
 }

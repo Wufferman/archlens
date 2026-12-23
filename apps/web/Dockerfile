@@ -11,6 +11,8 @@ RUN --mount=type=secret,id=ca,required=false \
     [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
     npm install -g pnpm@10.28.0 --no-fund --no-audit
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+# The packed @atrium/sdk and @atrium/contract (docs/atrium.md).
+COPY vendor vendor
 COPY apps/web/package.json apps/web/
 COPY packages/model/package.json packages/model/
 COPY packages/core/package.json packages/core/
@@ -30,6 +32,8 @@ COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 # White labeling: BRAND_NAME, BRAND_LOGO_URL, BRAND_FAVICON_URL, BRAND_PRIMARY_COLOR,
 # BRAND_POWERED_BY. Custom logo files can be mounted at /usr/share/nginx/html/brand/.
 COPY --chmod=755 apps/web/docker/40-archlens-branding.sh /docker-entrypoint.d/40-archlens-branding.sh
+# Atrium (ATRIUM_URL): lets only Atrium frame the app.
+COPY --chmod=755 apps/web/docker/41-archlens-atrium.sh /docker-entrypoint.d/41-archlens-atrium.sh
 RUN mkdir -p /usr/share/nginx/html/brand && chown nginx /usr/share/nginx/html/branding.json /usr/share/nginx/html/manifest.webmanifest
 EXPOSE 80
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD wget -qO- http://127.0.0.1/healthz || exit 1

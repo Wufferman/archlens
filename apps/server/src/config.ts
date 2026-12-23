@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { atriumSettings, type AtriumSettings } from '@atrium/sdk';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -62,6 +63,8 @@ export interface ServerConfig {
   logShipping: LogShippingConfig;
   /** Prometheus metrics at /metrics, only with credentials (null: no endpoint). */
   metrics: MetricsConfig | null;
+  /** Atrium, the parent application (ATRIUM_URL, ATRIUM_CONNECT_TOKEN, ATRIUM_CLIENT_SECRET); off when unset. */
+  atrium: AtriumSettings;
 }
 
 /** Load and validate all configuration (env vars, optionally from .env). Throws ConfigError. */
@@ -76,6 +79,16 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
   const readFile = (p: string) => readFileSync(p, 'utf8');
   const db = loadDatabaseConfig(env, { readFile });
   const auth = loadAuthConfig(cleaned, readFile);
+  let atrium: AtriumSettings;
+  try {
+    atrium = atriumSettings(cleaned);
+  } catch (e) {
+    throw new ConfigError((e as Error).message);
+  }
+  if (atrium.enabled && !parsed.data.PUBLIC_URL)
+    throw new ConfigError(
+      'ATRIUM_URL needs PUBLIC_URL as well: the URL people reach archlens at, e.g. https://archlens.example.com',
+    );
   const backupDir =
     parsed.data.DB_BACKUP_DIR ??
     (db.driver === 'sqlite' && db.sqlitePath && db.sqlitePath !== ':memory:'
@@ -100,5 +113,6 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     git: loadGitConfig(cleaned, { signInEnabled: auth.enabled }),
     logShipping: loadLogShippingConfig(cleaned, readFile),
     metrics: loadMetricsConfig(cleaned, readFile),
+    atrium,
   };
 }

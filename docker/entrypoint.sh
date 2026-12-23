@@ -8,6 +8,8 @@ export PORT=${PORT:-3000}
 
 # White labeling from BRAND_* variables (same script as the archlens-web image).
 /usr/local/bin/archlens-branding.sh
+# Atrium (ATRIUM_URL): lets only Atrium frame the app.
+/usr/local/bin/archlens-atrium.sh
 
 mkdir -p /tmp/nginx/conf.d
 API_UPSTREAM="http://127.0.0.1:${PORT}" envsubst '${API_UPSTREAM}' \

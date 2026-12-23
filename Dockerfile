@@ -19,6 +19,8 @@ RUN --mount=type=secret,id=ca,required=false \
     [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
     npm install -g pnpm@10.28.0 --no-fund --no-audit
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+# The packed @atrium/sdk and @atrium/contract (docs/atrium.md).
+COPY vendor vendor
 COPY apps/server/package.json apps/server/
 COPY packages/model/package.json packages/model/
 COPY packages/core/package.json packages/core/
@@ -42,6 +44,8 @@ RUN --mount=type=secret,id=ca,required=false \
     [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
     npm install -g pnpm@10.28.0 --no-fund --no-audit
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+# The packed @atrium/sdk and @atrium/contract (docs/atrium.md).
+COPY vendor vendor
 COPY apps/web/package.json apps/web/
 COPY packages/model/package.json packages/model/
 COPY packages/core/package.json packages/core/
@@ -75,6 +79,7 @@ COPY --from=web --chown=node:node /repo/apps/web/dist /usr/share/nginx/html
 COPY apps/web/nginx.conf.template /etc/archlens/nginx.conf.template
 COPY docker/nginx.conf /etc/archlens/nginx.conf
 COPY --chmod=755 apps/web/docker/40-archlens-branding.sh /usr/local/bin/archlens-branding.sh
+COPY --chmod=755 apps/web/docker/41-archlens-atrium.sh /usr/local/bin/archlens-atrium.sh
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/archlens-entrypoint
 RUN mkdir -p /data /usr/share/nginx/html/brand \
  && chown node:node /data /usr/share/nginx/html /usr/share/nginx/html/brand

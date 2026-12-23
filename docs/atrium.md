@@ -1,0 +1,61 @@
+# Atrium
+
+[Atrium](https://github.com/wufferman/atrium) is a parent application that brings several self-hosted systems
+together: one sign-in, one navigation, one search, one notification centre and one MCP endpoint for AI clients.
+archlens can be one of them. Everything below stays off unless `ATRIUM_URL` is set; without it archlens behaves as
+before.
+
+## Connecting
+
+1. In Atrium, an administrator creates a connect token for the system id `archlens` (Connect tokens).
+2. Start archlens with:
+
+   ```sh
+   PUBLIC_URL=https://archlens.example.com     # the URL people reach archlens at
+   ATRIUM_URL=https://atrium.example.com
+   ATRIUM_CONNECT_TOKEN=atr_con_…               # proves archlens consents to this Atrium; never sent anywhere
+   ```
+
+   In the separate images, set `ATRIUM_URL` on both `archlens-server` and `archlens-web`. archlens registers itself
+   when it starts; the administrator approves it in Atrium and gives people archlens roles.
+
+3. On archlens's page in Atrium, the administrator creates a client secret. Set it and restart:
+
+   ```sh
+   ATRIUM_CLIENT_SECRET=…
+   ```
+
+Run archlens and Atrium on subdomains of the same domain (`atrium.example.com`, `archlens.example.com`), so the
+session cookie works inside Atrium's frame.
+
+## What it does
+
+|           |                                                                                                                                                                                                                                                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pages     | Landscapes and the Map appear in Atrium's navigation. The web container lets only Atrium's origin frame archlens (`frame-ancestors`).                                                                                                                                                                                               |
+| Sign-in   | With `ATRIUM_CLIENT_SECRET`, "Sign in with Atrium" turns sign-in on. Atrium lets in only people with an archlens role and sends that role; it is the person's role in archlens (shown as "from the sign-in provider"). `AUTH_ALLOWED_EMAILS` and `AUTH_ALLOWED_DOMAINS` do not apply to Atrium; other sign-in methods keep working. |
+| Inventory | Provides `inventory.sbom@1` at `/api/atrium/sbom`: one CycloneDX document for every landscape (or one, with `scope`), the same software inventory as each landscape's SBOM. Fathom's CVE watch uses it.                                                                                                                             |
+| Search    | Provides `search@1` at `/api/atrium/search`: landscapes and the systems, apps and stores in them, for Atrium's global search.                                                                                                                                                                                                       |
+| Events    | A changed landscape is reported as `archlens.landscape.changed@1`, at most once a minute per landscape.                                                                                                                                                                                                                             |
+| MCP       | `/mcp` also accepts Atrium's tokens: people reach archlens's tools through Atrium's MCP gateway, with the tools their archlens role allows. `MCP_TOKEN` keeps working.                                                                                                                                                              |
+
+## Settings
+
+| Variable               | Meaning                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `ATRIUM_URL`           | Atrium's URL. Turns the integration on. https, or http for `localhost` and `*.localhost`. Needs `PUBLIC_URL`.      |
+| `ATRIUM_CONNECT_TOKEN` | The connect token from Atrium. Without it, archlens does not register itself or answer Atrium's connect challenge. |
+| `ATRIUM_CLIENT_SECRET` | archlens's client secret in Atrium: sign-in and events.                                                            |
+| `ATRIUM_SIGN_IN_NAME`  | The sign-in button's label (default "Atrium").                                                                     |
+
+## Checking it
+
+```sh
+npx @atrium/cli check https://archlens.example.com --atrium-origin https://atrium.example.com
+```
+
+## The SDK
+
+`@atrium/sdk` and `@atrium/contract` are not on npm yet. They are committed packed in `vendor/atrium/`, and
+`pnpm-workspace.yaml` points `@atrium/contract` there. To update them, pack both in the Atrium repository
+(`pnpm build`, then `pnpm pack` in `packages/contract` and `packages/sdk`), replace the files and run `pnpm install`.

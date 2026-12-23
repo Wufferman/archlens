@@ -1,6 +1,7 @@
 import { ROLES, RoleSchema, type Role } from '@archlens/model';
 import { randomBytes } from 'node:crypto';
 import { ConfigError } from '@archlens/storage/node';
+import { atriumSettings, oidcIssuer } from '@atrium/sdk';
 
 /**
  * Optional sign-in. Off unless password users or OAuth2/OIDC providers are configured (or
@@ -26,6 +27,23 @@ export interface OAuthProviderConfig {
   userinfoUrl?: string;
   /** Treat the provider's email as verified even without `email_verified: true`. */
   trustEmail: boolean;
+  /** How the client authenticates at the token endpoint (OAUTH_<ID>_TOKEN_AUTH): "post" (default) or "basic". */
+  tokenAuth: 'post' | 'basic';
+  /**
+   * A claim (in the userinfo answer) holding archlens role names (OAUTH_<ID>_ROLE_CLAIM). When it names roles, the
+   * highest becomes the person's role, instead of one assigned on the Users page.
+   */
+  roleClaim?: string;
+  /**
+   * The provider itself decides who may sign in (Atrium gives access only to people with a role in archlens), so
+   * AUTH_ALLOWED_EMAILS and AUTH_ALLOWED_DOMAINS do not apply to it.
+   */
+  decidesAccess?: boolean;
+  /**
+   * The OIDC `prompt` sent with sign-in (OAUTH_<ID>_PROMPT; default "select_account", so a person with several
+   * accounts can pick one). "none" sends none: Atrium, for one, signs people in without asking.
+   */
+  prompt?: string;
 }
 
 export interface PasswordUser {
@@ -194,8 +212,14 @@ export function loadAuthConfig(
       tokenUrl: tokenUrl && httpsUrl(`OAUTH_${ID}_TOKEN_URL`, tokenUrl, allowHttp),
       userinfoUrl: userinfoUrl && httpsUrl(`OAUTH_${ID}_USERINFO_URL`, userinfoUrl, allowHttp),
       trustEmail: bool(p('TRUST_EMAIL')),
+      tokenAuth: p('TOKEN_AUTH')?.toLowerCase() === 'basic' ? 'basic' : 'post',
+      roleClaim: p('ROLE_CLAIM'),
+      prompt: p('PROMPT'),
     };
   });
+  // Sign-in through Atrium, the parent application, when archlens is connected to one (docs/atrium.md).
+  const atrium = atriumProvider(env, get);
+  if (atrium && !providers.some((p) => p.id === 'atrium')) providers.push(atrium);
 
   const explicit = env.AUTH_ENABLED;
   const enabled =
@@ -211,11 +235,12 @@ export function loadAuthConfig(
   const allowedEmails = new Set(list(env.AUTH_ALLOWED_EMAILS));
   const allowedDomains = new Set(list(env.AUTH_ALLOWED_DOMAINS).map((d) => d.replace(/^@/, '')));
   const allowAnyAccount = bool(env.AUTH_ALLOW_ANY_ACCOUNT);
-  if (providers.length && !allowedEmails.size && !allowedDomains.size && !allowAnyAccount)
+  const listed = providers.filter((p) => !p.decidesAccess);
+  if (listed.length && !allowedEmails.size && !allowedDomains.size && !allowAnyAccount)
     throw new ConfigError(
       'OAuth sign-in needs AUTH_ALLOWED_EMAILS and/or AUTH_ALLOWED_DOMAINS (or AUTH_ALLOW_ANY_ACCOUNT=true to let anyone with an account at the provider in)',
     );
-  if (allowAnyAccount && providers.length)
+  if (allowAnyAccount && listed.length)
     warnings.push(
       'AUTH_ALLOW_ANY_ACCOUNT=true: anyone who can sign in at the provider gets access',
     );
@@ -280,4 +305,39 @@ export function emailAllowed(cfg: AuthConfig, email: string | undefined): boolea
   if (!email) return false;
   const e = email.toLowerCase();
   return cfg.allowedEmails.has(e) || cfg.allowedDomains.has(e.split('@')[1] ?? '');
+}
+
+/**
+ * The "atrium" provider: with ATRIUM_URL and ATRIUM_CLIENT_SECRET, people sign in through Atrium (client id
+ * "archlens"), which sends their archlens role in the "roles" claim and lets in only people with one.
+ */
+function atriumProvider(
+  env: Record<string, string | undefined>,
+  get: (k: string) => string | undefined,
+): OAuthProviderConfig | null {
+  let settings;
+  try {
+    settings = atriumSettings({
+      ATRIUM_URL: get('ATRIUM_URL'),
+      ATRIUM_CLIENT_SECRET: get('ATRIUM_CLIENT_SECRET'),
+    });
+  } catch (e) {
+    throw new ConfigError((e as Error).message);
+  }
+  if (!settings.enabled || !settings.clientSecret) return null;
+  return {
+    id: 'atrium',
+    name: env.ATRIUM_SIGN_IN_NAME || 'Atrium',
+    kind: 'oidc',
+    clientId: 'archlens',
+    clientSecret: settings.clientSecret,
+    scopes: ['openid', 'email', 'profile', 'roles'],
+    issuer: oidcIssuer(settings),
+    trustEmail: false,
+    tokenAuth: 'basic',
+    roleClaim: 'roles',
+    decidesAccess: true,
+    // Inside Atrium the person is already signed in there; Atrium does not offer account selection.
+    prompt: 'none',
+  };
 }

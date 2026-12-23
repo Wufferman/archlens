@@ -87,7 +87,14 @@ async function main() {
     auth: config.auth,
     git: config.git,
     federation: { instanceName: config.instanceName, publicUrl: config.publicUrl },
+    atrium: config.atrium.enabled
+      ? { settings: config.atrium, publicUrl: config.publicUrl! }
+      : undefined,
   });
+  if (config.atrium.enabled)
+    log(
+      `Part of Atrium at ${config.atrium.origin}${config.atrium.clientSecret ? '' : ' (set ATRIUM_CLIENT_SECRET for sign-in and events)'}`,
+    );
   if (config.seedDemo) await services.landscapes.seedDemoIfEmpty();
 
   const shutdown = async (signal: string) => {

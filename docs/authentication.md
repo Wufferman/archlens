@@ -55,15 +55,18 @@ every account is trusted), set `AUTH_ALLOW_ANY_ACCOUNT=true`.
 
 All variables for a provider `<ID>` (upper case in the variable, lower case in URLs):
 
-| Variable                                                  | Purpose                                                    |
-| --------------------------------------------------------- | ---------------------------------------------------------- |
-| `OAUTH_<ID>_CLIENT_ID`                                    | Client id. Its presence enables the provider               |
-| `OAUTH_<ID>_CLIENT_SECRET` (`_FILE`)                      | Client secret (`_FILE` reads it from a Docker secret)      |
-| `OAUTH_<ID>_NAME`                                         | Button label ("Continue with …")                           |
-| `OAUTH_<ID>_ISSUER`                                       | OpenID Connect issuer URL (endpoints come from discovery)  |
-| `OAUTH_<ID>_AUTHORIZE_URL`, `_TOKEN_URL`, `_USERINFO_URL` | Plain OAuth 2.0 providers without discovery                |
-| `OAUTH_<ID>_SCOPES`                                       | Override scopes (default `openid email profile`)           |
-| `OAUTH_<ID>_TRUST_EMAIL`                                  | Accept the email even without `email_verified` (see below) |
+| Variable                                                  | Purpose                                                                          |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `OAUTH_<ID>_CLIENT_ID`                                    | Client id. Its presence enables the provider                                     |
+| `OAUTH_<ID>_CLIENT_SECRET` (`_FILE`)                      | Client secret (`_FILE` reads it from a Docker secret)                            |
+| `OAUTH_<ID>_NAME`                                         | Button label ("Continue with …")                                                 |
+| `OAUTH_<ID>_ISSUER`                                       | OpenID Connect issuer URL (endpoints come from discovery)                        |
+| `OAUTH_<ID>_AUTHORIZE_URL`, `_TOKEN_URL`, `_USERINFO_URL` | Plain OAuth 2.0 providers without discovery                                      |
+| `OAUTH_<ID>_SCOPES`                                       | Override scopes (default `openid email profile`)                                 |
+| `OAUTH_<ID>_TRUST_EMAIL`                                  | Accept the email even without `email_verified` (see below)                       |
+| `OAUTH_<ID>_TOKEN_AUTH`                                   | `basic` to send the client secret with HTTP Basic auth (default: in the form)    |
+| `OAUTH_<ID>_PROMPT`                                       | OIDC `prompt` (default `select_account`; `none` sends none)                      |
+| `OAUTH_<ID>_ROLE_CLAIM`                                   | A userinfo claim with archlens role names; the highest becomes the person's role |
 
 **Microsoft:** Entra ID does not send `email_verified`, and in multi-tenant apps the email
 claim can be set by any tenant's admin. archlens therefore refuses those emails by default. Use a
@@ -160,3 +163,5 @@ With sign-in off, everyone is an admin (as before).
 
 Roles apply to the whole instance, not per landscape. Read-only share links also require sign-in
 while it is on. See the roadmap in the README.
+
+To sign in through [Atrium](atrium.md), set `ATRIUM_URL` and `ATRIUM_CLIENT_SECRET` instead of an `OAUTH_*` provider.

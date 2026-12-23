@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Role } from '@archlens/model';
 import { emailAllowed, type AuthConfig, type OAuthProviderConfig } from './config';
 import { pkcePair, randomToken, safeEqual, sign, unsign, verifyPassword } from './crypto';
 import { authorizeUrl, endpointsFor, exchangeCode, fetchProfile, OAuthError } from './oauth';
@@ -11,6 +12,8 @@ export interface SessionUser {
   picture?: string;
   /** "password" or the OAuth provider id. */
   method: string;
+  /** Roles the sign-in provider gave (its role claim); they decide the person's role. */
+  roles?: Role[];
 }
 
 declare module 'fastify' {
@@ -43,6 +46,8 @@ const PUBLIC = [
   /^\/api\/federation\/peer\//,
   // Git push webhooks: they prove themselves with GIT_WEBHOOK_SECRET.
   /^\/api\/git\/webhook$/,
+  // Atrium's capability calls (inventory, search): they carry Atrium's tokens, checked in atrium.ts.
+  /^\/api\/atrium\//,
 ];
 
 // --- cookies (tiny, to avoid a plugin for two cookies) -------------------------------------------
@@ -304,7 +309,7 @@ export function registerAuth(
       const profile = await fetchProfile(p, ep, token, f);
       if (!profile.subject) throw new OAuthError('The provider returned no user id');
       const email = profile.emailVerified ? profile.email?.toLowerCase() : undefined;
-      if (!emailAllowed(cfg, email)) {
+      if (!p.decidesAccess && !emailAllowed(cfg, email)) {
         req.log.warn(
           { provider: p.id, email: email ?? '(unverified)' },
           'sign-in refused: not on the allowlist',
@@ -323,7 +328,14 @@ export function registerAuth(
         name: profile.name ?? email ?? `${p.name} user`,
         picture: profile.picture?.startsWith('https://') ? profile.picture : undefined,
         method: p.id,
+        ...(p.roleClaim ? { roles: profile.roles ?? [] } : {}),
       };
+      if (p.roleClaim && !user.roles?.length)
+        return backToApp(
+          reply,
+          '/',
+          `${p.name} gave you no role in this app. Ask an administrator for one.`,
+        );
       startSession(req, reply, user);
       req.log.info({ user: user.id }, 'signed in');
       return backToApp(reply, flow.returnTo);
