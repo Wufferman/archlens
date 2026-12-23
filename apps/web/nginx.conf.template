@@ -75,6 +75,15 @@ server {
     try_files $uri =404;
   }
 
+  # Atrium, the parent application: manifest and connect challenge (docs/atrium.md).
+  location ^~ /.well-known/atrium {
+    proxy_pass ${API_UPSTREAM};
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $archlens_proto;
+    proxy_set_header X-Forwarded-Host $archlens_host;
+  }
+
   # MCP endpoint for AI agents (Streamable HTTP)
   location = /mcp {
     proxy_pass ${API_UPSTREAM};
@@ -96,6 +105,8 @@ server {
   # Single-page app: unknown paths (deep links such as /view/:id) fall back to index.html
   location / {
     add_header Cache-Control "no-cache";
+    # With ATRIUM_URL: only Atrium may show the app in a frame (written at start; nothing otherwise).
+    include /tmp/archlens-nginx/frame*.conf;
     try_files $uri $uri/ /index.html;
   }
 }

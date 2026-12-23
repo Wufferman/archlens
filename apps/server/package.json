@@ -17,6 +17,7 @@
     "@archlens/mcp": "workspace:*",
     "@archlens/model": "workspace:*",
     "@archlens/storage": "workspace:*",
+    "@atrium/sdk": "file:../../vendor/atrium/atrium-sdk-0.1.0.tgz",
     "@modelcontextprotocol/sdk": "1.32.2",
     "better-sqlite3": "^12.4.0",
     "dotenv": "^17.2.0",
@@ -31,6 +32,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
+    "jose": "^6.3.1",
     "tsx": "^4.20.0"
   }
 }

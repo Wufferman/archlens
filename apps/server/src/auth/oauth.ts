@@ -1,3 +1,4 @@
+import { ROLES, type Role } from '@archlens/model';
 import type { OAuthProviderConfig } from './config';
 
 /**
@@ -21,6 +22,8 @@ export interface OAuthProfile {
   emailVerified: boolean;
   name?: string;
   picture?: string;
+  /** Roles from the provider's role claim, when it has one (see OAuthProviderConfig.roleClaim). */
+  roles?: Role[];
 }
 
 export class OAuthError extends Error {}
@@ -68,7 +71,9 @@ export function authorizeUrl(
   u.searchParams.set('state', args.state);
   u.searchParams.set('code_challenge', args.challenge);
   u.searchParams.set('code_challenge_method', 'S256');
-  if (p.kind === 'oidc') u.searchParams.set('prompt', 'select_account');
+  // "none" (or empty) sends no prompt at all: the provider's own default applies.
+  const prompt = p.prompt ?? 'select_account';
+  if (p.kind === 'oidc' && prompt && prompt !== 'none') u.searchParams.set('prompt', prompt);
   return u.toString();
 }
 
@@ -96,13 +101,21 @@ export async function exchangeCode(
 ): Promise<string> {
   const res = await f(ep.tokenUrl, {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      accept: 'application/json',
+      ...(p.tokenAuth === 'basic'
+        ? {
+            authorization: `Basic ${Buffer.from(`${encodeURIComponent(p.clientId)}:${encodeURIComponent(p.clientSecret)}`).toString('base64')}`,
+          }
+        : {}),
+    },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
       code: args.code,
       redirect_uri: args.redirectUri,
       client_id: p.clientId,
-      client_secret: p.clientSecret,
+      ...(p.tokenAuth === 'basic' ? {} : { client_secret: p.clientSecret }),
       code_verifier: args.verifier,
     }),
   });
@@ -152,5 +165,12 @@ export async function fetchProfile(
       !!email && (info.email_verified === true || info.email_verified === 'true' || p.trustEmail),
     name: str(info.name) ?? str(info.preferred_username) ?? str(info.login),
     picture: str(info.picture) ?? str(info.avatar_url),
+    roles: p.roleClaim ? rolesIn(info[p.roleClaim]) : undefined,
   };
+}
+
+/** The archlens roles named in a claim (a list or a space-separated string); others are ignored. */
+function rolesIn(v: unknown): Role[] {
+  const names = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\s+/) : [];
+  return ROLES.filter((r) => names.includes(r));
 }

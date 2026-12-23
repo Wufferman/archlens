@@ -239,6 +239,25 @@ describe('git routes', () => {
     ).toBe(true);
   });
 
+  it('shows an edited technology in the SBOM at once', async () => {
+    const { app, services, landscapeId, systemId } = await setup({
+      GITHUB_TOKEN: 'instance-token',
+    });
+    const sbom = async () =>
+      (await app.inject({ method: 'GET', url: `/api/landscapes/${landscapeId}/sbom` })).json()
+        .components as { name: string; version?: string }[];
+    expect((await sbom()).map((c) => c.name)).not.toContain('Redis');
+    const cache = await services.objects.create(landscapeId, {
+      type: 'store',
+      name: 'Cache',
+      parentId: systemId,
+      technologies: ['Redis 7.2'],
+    });
+    expect(await sbom()).toContainEqual(expect.objectContaining({ name: 'Redis', version: '7.2' }));
+    await services.objects.update(cache.data.object.id, { technologies: ['Redis 7.4'] });
+    expect(await sbom()).toContainEqual(expect.objectContaining({ name: 'Redis', version: '7.4' }));
+  });
+
   it('flags objects whose code a signed push touched', async () => {
     const { app, services, landscapeId, systemId } = await setup();
     const api = await services.objects.create(landscapeId, {

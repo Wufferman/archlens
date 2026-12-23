@@ -11,6 +11,7 @@ const SOURCE: Record<string, string> = {
   assigned: '',
   default: 'default role',
   'no-admin-yet': 'everyone is an admin until one is chosen',
+  provider: 'from the sign-in provider (Atrium)',
 };
 
 function UsersInner({ admin }: { admin: AdminClient }) {

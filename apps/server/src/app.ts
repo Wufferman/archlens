@@ -26,6 +26,7 @@ import { loadIdentity, newIdentity, type Identity, type StoredIdentity } from '.
 import { registerAccess, type Access } from './access';
 import { DEFAULT_GIT, type GitConfig } from './git/config';
 import { registerGit } from './git/routes';
+import { landscapeEvents, registerAtrium, type AtriumOptions } from './atrium';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -55,6 +56,8 @@ export interface AppOptions {
   git?: GitConfig;
   /** Connecting to other archlens instances. */
   federation?: { instanceName?: string; publicUrl?: string; fetch?: typeof fetch };
+  /** Atrium, the parent application (off unless ATRIUM_URL is set). */
+  atrium?: Omit<AtriumOptions, 'sbomOf' | 'version'>;
 }
 
 type Params = { id: string; connectionId?: string };
@@ -91,10 +94,17 @@ export function buildApp(
         version: options.version,
       })
     : null;
+  const toAtrium = options.atrium?.settings.enabled
+    ? landscapeEvents(options.atrium.settings, {
+        fetch: options.atrium.fetch,
+        log: (m) => app.log.warn(`[atrium] ${m}`),
+      })
+    : () => {};
   const svc = createServices(repo, {
     log: (m) => app.log.info(m),
     onChange: (e) => {
       live.publish(e);
+      toAtrium(e);
       metrics?.changes(changeCount(e.changes));
     },
     author: () => authors.getStore(),
@@ -301,7 +311,7 @@ export function buildApp(
     sharingRules: () => access.sharingRules(),
     identity: instanceIdentity(access),
   });
-  registerGit(app, svc, options.git ?? DEFAULT_GIT, auth, access, {
+  const git = registerGit(app, svc, options.git ?? DEFAULT_GIT, auth, access, {
     fetch: options.fetch,
     version: options.version,
   });
@@ -319,9 +329,14 @@ export function buildApp(
     svc.analysis.resilience(req.params.id),
   );
 
+  const atrium = options.atrium?.settings.enabled
+    ? registerAtrium(app, svc, { ...options.atrium, version: options.version, sbomOf: git.sbomOf })
+    : null;
+
   if (options.mcp?.enabled !== false)
     registerMcpRoute(app, svc, {
       ...options.mcp,
+      atriumRole: atrium?.mcpRole,
       requireToken: auth.enabled,
       map: async () => ({ local: await svc.workspace(), remotes: await federation.remotes() }),
     });

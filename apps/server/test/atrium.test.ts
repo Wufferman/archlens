@@ -1,0 +1,296 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
+import { confirmProof, connectTokenHash, atriumSettings } from '@atrium/sdk';
+import { MemoryRepository, ConfigError } from '@archlens/storage/node';
+import { buildApp } from '../src/app';
+import { loadAuthConfig } from '../src/auth/config';
+import { loadServerConfig } from '../src/config';
+import { landscapeEvents } from '../src/atrium';
+
+const ATRIUM = 'https://atrium.test';
+const CONNECT = 'atr_con_archlens-test-token';
+const SECRET = 'x'.repeat(40);
+const noFile = () => {
+  throw new Error('no files in tests');
+};
+
+describe('config', () => {
+  it('stays off without ATRIUM_URL and needs PUBLIC_URL with it', () => {
+    expect(loadServerConfig({}).atrium.enabled).toBe(false);
+    expect(loadAuthConfig({}, noFile).enabled).toBe(false);
+    expect(() => loadServerConfig({ ATRIUM_URL: ATRIUM })).toThrow(/PUBLIC_URL/);
+    expect(() => loadServerConfig({ ATRIUM_URL: 'http://atrium.test' })).toThrow(ConfigError);
+  });
+
+  it('adds sign-in through Atrium with the client secret, without an e-mail allowlist', () => {
+    const auth = loadAuthConfig(
+      { ATRIUM_URL: ATRIUM, ATRIUM_CLIENT_SECRET: 'cs', AUTH_SESSION_SECRET: SECRET },
+      noFile,
+    );
+    expect(auth.enabled).toBe(true);
+    expect(auth.providers).toEqual([
+      expect.objectContaining({
+        id: 'atrium',
+        clientId: 'archlens',
+        issuer: `${ATRIUM}/oidc`,
+        tokenAuth: 'basic',
+        roleClaim: 'roles',
+        decidesAccess: true,
+      }),
+    ]);
+    // Other providers still need an allowlist.
+    expect(() =>
+      loadAuthConfig(
+        {
+          ATRIUM_URL: ATRIUM,
+          ATRIUM_CLIENT_SECRET: 'cs',
+          OAUTH_GOOGLE_CLIENT_ID: 'id',
+          OAUTH_GOOGLE_CLIENT_SECRET: 's',
+        },
+        noFile,
+      ),
+    ).toThrow(/AUTH_ALLOWED_EMAILS/);
+  });
+});
+
+describe('with ATRIUM_URL', () => {
+  let app: FastifyInstance;
+  let key: CryptoKey;
+  let landscapeId: string;
+  const kid = 'k1';
+  const codes = new Map<string, { challenge: string; roles: string[] }>();
+  const tokenAuth: string[] = [];
+
+  const token = (claims: Record<string, unknown>) =>
+    new SignJWT(claims)
+      .setProtectedHeader({ alg: 'RS256', typ: 'at+jwt', kid })
+      .setIssuer(`${ATRIUM}/oidc`)
+      .setAudience('archlens')
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(key);
+  const systemToken = (scope: string) =>
+    token({ sub: 'fathom', client_id: 'fathom', scope, cap: scope });
+
+  // Atrium's OIDC endpoints, as archlens's sign-in sees them.
+  const json = (v: unknown, status = 200) =>
+    new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
+  const fakeFetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/oidc/.well-known/openid-configuration')
+      return json({
+        authorization_endpoint: `${ATRIUM}/oidc/auth`,
+        token_endpoint: `${ATRIUM}/oidc/token`,
+        userinfo_endpoint: `${ATRIUM}/oidc/me`,
+      });
+    if (url.href === `${ATRIUM}/oidc/token`) {
+      const form = new URLSearchParams(String(init?.body));
+      tokenAuth.push(String(new Headers(init?.headers).get('authorization')));
+      const entry = codes.get(form.get('code') ?? '');
+      const challenge = createHash('sha256')
+        .update(form.get('code_verifier') ?? '')
+        .digest('base64url');
+      if (!entry || entry.challenge !== challenge || form.get('client_secret'))
+        return json({ error: 'invalid_grant' }, 400);
+      return json({ access_token: `at-${form.get('code')}`, token_type: 'bearer' });
+    }
+    if (url.href === `${ATRIUM}/oidc/me`) {
+      const code = String(new Headers(init?.headers).get('authorization')).replace(
+        'Bearer at-',
+        '',
+      );
+      return json({
+        sub: 'u1',
+        email: 'ada@example.com',
+        email_verified: true,
+        name: 'Ada',
+        roles: codes.get(code)!.roles,
+      });
+    }
+    return json({ error: 'not found' }, 404);
+  }) as unknown as typeof fetch;
+
+  beforeAll(async () => {
+    const pair = await generateKeyPair('RS256');
+    key = pair.privateKey as CryptoKey;
+    const jwks = createLocalJWKSet({
+      keys: [{ ...(await exportJWK(pair.publicKey)), kid, alg: 'RS256', use: 'sig' }],
+    });
+    const env = {
+      ATRIUM_URL: ATRIUM,
+      ATRIUM_CONNECT_TOKEN: CONNECT,
+      ATRIUM_CLIENT_SECRET: 'client-secret',
+      AUTH_SESSION_SECRET: SECRET,
+      PUBLIC_URL: 'http://archlens.test',
+    };
+    const repo = new MemoryRepository();
+    const built = buildApp(repo, {
+      auth: loadAuthConfig(env, noFile),
+      fetch: fakeFetch,
+      atrium: { settings: atriumSettings(env), publicUrl: env.PUBLIC_URL, jwks },
+    });
+    app = built.app;
+    await app.ready();
+    landscapeId = (await built.services.landscapes.create({ name: 'Shop' })).data.landscape.id;
+    await built.services.objects.create(landscapeId, {
+      type: 'system',
+      name: 'Checkout',
+      description: 'Takes payments',
+      technologies: ['Node.js'],
+    });
+  });
+  afterAll(() => app.close());
+
+  it('serves a valid manifest and answers the connect challenge for its own Atrium only', async () => {
+    const m = (await app.inject('/.well-known/atrium.json')).json();
+    expect(m).toMatchObject({
+      id: 'archlens',
+      baseUrl: 'http://archlens.test',
+      health: '/api/health',
+    });
+    expect(m.provides.map((p: { capability: string }) => p.capability)).toEqual([
+      'inventory.sbom@1',
+      'search@1',
+    ]);
+    const challenge = { atrium: ATRIUM, system: 'archlens', nonce: '0123456789abcdef0123' };
+    const ok = await app.inject({
+      method: 'POST',
+      url: '/.well-known/atrium-confirm',
+      payload: challenge,
+    });
+    expect(ok.json().proof).toBe(await confirmProof(await connectTokenHash(CONNECT), challenge));
+    const other = await app.inject({
+      method: 'POST',
+      url: '/.well-known/atrium-confirm',
+      payload: { ...challenge, atrium: 'https://evil.test' },
+    });
+    expect(other.statusCode).toBe(403);
+  });
+
+  it('serves the inventory and search to Atrium tokens of the right scope only', async () => {
+    expect((await app.inject('/api/atrium/sbom')).statusCode).toBe(401);
+    const wrong = await app.inject({
+      url: '/api/atrium/sbom',
+      headers: { authorization: `Bearer ${await systemToken('search')}` },
+    });
+    expect(wrong.statusCode).toBe(401);
+    const sbom = await app.inject({
+      url: '/api/atrium/sbom',
+      headers: { authorization: `Bearer ${await systemToken('inventory:read')}` },
+    });
+    expect(sbom.statusCode).toBe(200);
+    expect(sbom.headers['content-type']).toContain('application/vnd.cyclonedx+json');
+    expect(sbom.json()).toMatchObject({ bomFormat: 'CycloneDX', specVersion: '1.6' });
+    const missing = await app.inject({
+      url: '/api/atrium/sbom?scope=nope',
+      headers: { authorization: `Bearer ${await systemToken('inventory:read')}` },
+    });
+    expect(missing.statusCode).toBe(404);
+
+    const found = await app.inject({
+      url: '/api/atrium/search?q=payments',
+      headers: { authorization: `Bearer ${await systemToken('search')}` },
+    });
+    expect(found.json().results).toEqual([
+      expect.objectContaining({ title: 'Checkout', url: `/l/${landscapeId}`, type: 'system' }),
+    ]);
+  });
+
+  it('lets Atrium call /mcp on behalf of a person, with their archlens role', async () => {
+    const mcp = async (auth: string, method = 'tools/list') =>
+      app.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: { accept: 'application/json, text/event-stream', authorization: auth },
+        payload: { jsonrpc: '2.0', id: 1, method },
+      });
+    const person = (roles: string[]) =>
+      token({
+        sub: 'u1',
+        client_id: 'atrium-mcp',
+        act: { sub: 'atrium-mcp' },
+        scope: 'mcp',
+        cap: 'mcp',
+        email: 'ada@example.com',
+        roles,
+      });
+    expect((await mcp('Bearer nope')).statusCode).toBe(401);
+    expect((await mcp(`Bearer ${await person([])}`)).statusCode).toBe(401);
+    const names = async (roles: string[]) =>
+      ((await mcp(`Bearer ${await person(roles)}`)).json().result.tools as { name: string }[]).map(
+        (t) => t.name,
+      );
+    const viewer = await names(['viewer']);
+    const architect = await names(['architect']);
+    expect(viewer.length).toBeGreaterThan(0);
+    expect(architect.length).toBeGreaterThan(viewer.length);
+  });
+
+  it('signs people in through Atrium with HTTP Basic client auth, taking their role from Atrium', async () => {
+    const signIn = async (roles: string[]) => {
+      const start = await app.inject('/api/auth/login/atrium?returnTo=%2F');
+      const to = new URL(String(start.headers.location));
+      expect(to.origin + to.pathname).toBe(`${ATRIUM}/oidc/auth`);
+      expect(to.searchParams.get('scope')).toBe('openid email profile roles');
+      expect(to.searchParams.has('prompt')).toBe(false); // Atrium rejects select_account
+      const code = `c${codes.size}`;
+      codes.set(code, { challenge: to.searchParams.get('code_challenge')!, roles });
+      const flow = String(start.headers['set-cookie']).split(';')[0]!;
+      const back = await app.inject({
+        url: `/api/auth/callback/atrium?code=${code}&state=${to.searchParams.get('state')}`,
+        headers: { cookie: flow },
+      });
+      const raw = back.headers['set-cookie'];
+      const session = (Array.isArray(raw) ? raw : [String(raw ?? '')])
+        .find((c) => c.startsWith('archlens_session='))
+        ?.split(';')[0];
+      return { back, session };
+    };
+    const { session } = await signIn(['architect']);
+    expect(tokenAuth.at(-1)).toBe(
+      `Basic ${Buffer.from('archlens:client-secret').toString('base64')}`,
+    );
+    const me = (await app.inject({ url: '/api/access/me', headers: { cookie: session! } })).json();
+    expect(me).toMatchObject({ role: 'architect', source: 'provider' });
+
+    const none = await signIn([]);
+    expect(none.session).toBeUndefined();
+    expect(decodeURIComponent(String(none.back.headers.location))).toContain('no role');
+  });
+});
+
+describe('landscape events', () => {
+  it('sends one event per changed landscape within the delay', async () => {
+    const sent: unknown[] = [];
+    const fake = (async (_u: URL, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ id: 'e1' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const emit = landscapeEvents(
+      atriumSettings({ ATRIUM_URL: ATRIUM, ATRIUM_CLIENT_SECRET: 'cs' }),
+      { fetch: fake, delayMs: 10 },
+    );
+    const changes = { created: [], updated: [], deleted: [] } as never;
+    emit({ landscapeIds: ['a'], changes });
+    emit({ landscapeIds: ['a', 'b'], changes });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent).toEqual([
+      {
+        type: 'archlens.landscape.changed@1',
+        data: { landscapeId: 'a', link: '/l/a' },
+        subject: 'a',
+      },
+      {
+        type: 'archlens.landscape.changed@1',
+        data: { landscapeId: 'b', link: '/l/b' },
+        subject: 'b',
+      },
+    ]);
+    // Without a client secret nothing is sent.
+    expect(() =>
+      landscapeEvents(atriumSettings({ ATRIUM_URL: ATRIUM }))({ landscapeIds: ['a'], changes }),
+    ).not.toThrow();
+  });
+});

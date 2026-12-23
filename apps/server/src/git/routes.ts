@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createGitService,
@@ -248,20 +248,35 @@ export function registerGit(
   );
 
   // --- software inventory as a CycloneDX SBOM (for vulnerability watchers such as an ISMS) -----
-  app.get<{ Params: { id: string } }>('/api/landscapes/:id/sbom', async (req, reply) => {
-    const snapshot = await svc.landscapes.snapshot(req.params.id);
-    const key = `${snapshot.landscape.id}|${snapshot.landscape.updatedAt}`;
-    try {
-      const bom = await sbomCache.get(key, async () => {
-        const s = createGitService({
-          hosts: cfg.hosts,
-          token: (h) => (h as GitHostConfig).token,
-          fetch: f,
-          cache,
-        });
-        const { inventories, notes } = await s.inventory(snapshot);
-        return toCycloneDx(snapshot.landscape, inventories, { version: options.version, notes });
+  /** A landscape's SBOM, read with the instance token only (cached until the landscape changes). */
+  const sbomOf = async (id: string) => {
+    const snapshot = await svc.landscapes.snapshot(id);
+    // Keyed on what the inventory is read from (objects' technologies and code links), so an edit shows at once:
+    // editing an object does not change the landscape's updatedAt.
+    const inputs = snapshot.objects.map((o) => [
+      o.id,
+      o.type,
+      o.external,
+      o.parentId,
+      o.technologies,
+      o.source,
+    ]);
+    const key = `${snapshot.landscape.id}|${createHash('sha256').update(JSON.stringify(inputs)).digest('base64url')}`;
+    return sbomCache.get(key, async () => {
+      const s = createGitService({
+        hosts: cfg.hosts,
+        token: (h) => (h as GitHostConfig).token,
+        fetch: f,
+        cache,
       });
+      const { inventories, notes } = await s.inventory(snapshot);
+      return toCycloneDx(snapshot.landscape, inventories, { version: options.version, notes });
+    });
+  };
+  app.get<{ Params: { id: string } }>('/api/landscapes/:id/sbom', async (req, reply) => {
+    await svc.landscapes.get(req.params.id);
+    try {
+      const bom = await sbomOf(req.params.id);
       req.log.info({ landscape: req.params.id, components: bom.components.length }, 'sbom served');
       reply.header('content-type', 'application/vnd.cyclonedx+json; version=1.6');
       reply.header('cache-control', 'private, max-age=60');
@@ -481,6 +496,7 @@ export function registerGit(
     }
     return flagged;
   }
+  return { sbomOf };
 }
 
 const uniq = <T>(xs: Iterable<T>) => [...new Set(xs)];

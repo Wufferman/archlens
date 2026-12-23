@@ -12,6 +12,8 @@ RUN --mount=type=secret,id=ca,required=false \
     [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
     npm install -g pnpm@10.28.0 --no-fund --no-audit
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+# The packed @atrium/sdk and @atrium/contract (docs/atrium.md).
+COPY vendor vendor
 COPY apps/server/package.json apps/server/
 COPY packages/model/package.json packages/model/
 COPY packages/core/package.json packages/core/
