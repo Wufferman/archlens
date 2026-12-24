@@ -53,6 +53,8 @@ export function archlensManifest(publicUrl: string, version = '0.1.0'): Manifest
     baseUrl: publicUrl,
     icon: '/favicon.svg',
     docs: 'https://github.com/wufferman/archlens',
+    // Quantum-safe tokens and event signatures from Atrium (ML-DSA-65) on Node 24.7 or later; RS256 before that.
+    tokenSigning: ['ML-DSA-65', 'RS256'],
     roles: ROLES.map((id) => ({ id, label: ROLE_LABELS[id] })),
     ui: {
       embed: 'iframe',
@@ -232,7 +234,7 @@ export function registerAtrium(app: FastifyInstance, svc: Services, o: AtriumOpt
 
 /**
  * Reports changed landscapes to Atrium as archlens.landscape.changed@1, at most once a minute per landscape (edits
- * come in bursts). Needs ATRIUM_CLIENT_SECRET; a no-op without it.
+ * come in bursts). Needs the client secret (from ATRIUM_CONNECT_TOKEN or ATRIUM_CLIENT_SECRET); a no-op without it.
  */
 export function landscapeEvents(
   settings: AtriumSettings,

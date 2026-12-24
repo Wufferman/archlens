@@ -4,7 +4,7 @@
 #   docker build -f apps/web/Dockerfile -t archlens-web .
 # The build output is static files, so it is built once on the builder's own platform, even
 # when the image is published for several (only the nginx stage is per platform).
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS build
 WORKDIR /repo
 ENV NODE_EXTRA_CA_CERTS=/run/secrets/ca
 RUN --mount=type=secret,id=ca,required=false \

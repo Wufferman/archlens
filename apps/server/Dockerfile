@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # archlens API server. Build from the repository root:
 #   docker build -f apps/server/Dockerfile -t archlens-server .
-ARG NODE_IMAGE=node:22-bookworm-slim
+ARG NODE_IMAGE=node:24-bookworm-slim
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /repo

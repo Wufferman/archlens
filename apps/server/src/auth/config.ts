@@ -308,7 +308,7 @@ export function emailAllowed(cfg: AuthConfig, email: string | undefined): boolea
 }
 
 /**
- * The "atrium" provider: with ATRIUM_URL and ATRIUM_CLIENT_SECRET, people sign in through Atrium (client id
+ * The "atrium" provider: with ATRIUM_URL and ATRIUM_CONNECT_TOKEN (or ATRIUM_CLIENT_SECRET), people sign in through Atrium (client id
  * "archlens"), which sends their archlens role in the "roles" claim and lets in only people with one.
  */
 function atriumProvider(
@@ -319,6 +319,7 @@ function atriumProvider(
   try {
     settings = atriumSettings({
       ATRIUM_URL: get('ATRIUM_URL'),
+      ATRIUM_CONNECT_TOKEN: get('ATRIUM_CONNECT_TOKEN'),
       ATRIUM_CLIENT_SECRET: get('ATRIUM_CLIENT_SECRET'),
     });
   } catch (e) {

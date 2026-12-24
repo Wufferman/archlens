@@ -164,4 +164,4 @@ With sign-in off, everyone is an admin (as before).
 Roles apply to the whole instance, not per landscape. Read-only share links also require sign-in
 while it is on. See the roadmap in the README.
 
-To sign in through [Atrium](atrium.md), set `ATRIUM_URL` and `ATRIUM_CLIENT_SECRET` instead of an `OAUTH_*` provider.
+To sign in through [Atrium](atrium.md), set `ATRIUM_URL` and `ATRIUM_CONNECT_TOKEN` instead of an `OAUTH_*` provider.
