@@ -25,11 +25,12 @@ themselves; approve them in Atrium and give yourself roles. It also shows sign-i
    In the separate images, set `ATRIUM_URL` on both `archlens-server` and `archlens-web`. archlens registers itself
    when it starts; the administrator approves it in Atrium and gives people archlens roles.
 
-3. On archlens's page in Atrium, the administrator creates a client secret. Set it and restart:
+   That is all: archlens's client secret, for sign-in and events, follows from the connect token. (If the
+   administrator creates a separate client secret on archlens's page in Atrium, set it as `ATRIUM_CLIENT_SECRET`.)
 
-   ```sh
-   ATRIUM_CLIENT_SECRET=…
-   ```
+Atrium signs the tokens and events it sends archlens with ML-DSA-65, which is quantum safe, when archlens runs on
+Node 24.7 or later (the images do); on an older Node, archlens asks for RS256. See Atrium's
+[QUANTUM-SAFETY.md](https://github.com/wufferman/atrium/blob/main/docs/QUANTUM-SAFETY.md).
 
 Run archlens and Atrium on subdomains of the same domain (`atrium.example.com`, `archlens.example.com`), so the
 session cookie works inside Atrium's frame.
@@ -39,7 +40,7 @@ session cookie works inside Atrium's frame.
 |           |                                                                                                                                                                                                                                                                                                                                     |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pages     | Landscapes and the Map appear in Atrium's navigation. The web container lets only Atrium's origin frame archlens (`frame-ancestors`).                                                                                                                                                                                               |
-| Sign-in   | With `ATRIUM_CLIENT_SECRET`, "Sign in with Atrium" turns sign-in on. Atrium lets in only people with an archlens role and sends that role; it is the person's role in archlens (shown as "from the sign-in provider"). `AUTH_ALLOWED_EMAILS` and `AUTH_ALLOWED_DOMAINS` do not apply to Atrium; other sign-in methods keep working. |
+| Sign-in   | With `ATRIUM_CONNECT_TOKEN`, "Sign in with Atrium" turns sign-in on. Atrium lets in only people with an archlens role and sends that role; it is the person's role in archlens (shown as "from the sign-in provider"). `AUTH_ALLOWED_EMAILS` and `AUTH_ALLOWED_DOMAINS` do not apply to Atrium; other sign-in methods keep working. |
 | Inventory | Provides `inventory.sbom@1` at `/api/atrium/sbom`: one CycloneDX document for every landscape (or one, with `scope`), the same software inventory as each landscape's SBOM. Fathom's CVE watch uses it.                                                                                                                             |
 | Search    | Provides `search@1` at `/api/atrium/search`: landscapes and the systems, apps and stores in them, for Atrium's global search.                                                                                                                                                                                                       |
 | Events    | A changed landscape is reported as `archlens.landscape.changed@1`, at most once a minute per landscape.                                                                                                                                                                                                                             |
@@ -51,13 +52,13 @@ session cookie works inside Atrium's frame.
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `ATRIUM_URL`           | Atrium's URL. Turns the integration on. https, or http for `localhost` and `*.localhost`. Needs `PUBLIC_URL`.      |
 | `ATRIUM_CONNECT_TOKEN` | The connect token from Atrium. Without it, archlens does not register itself or answer Atrium's connect challenge. |
-| `ATRIUM_CLIENT_SECRET` | archlens's client secret in Atrium: sign-in and events.                                                            |
+| `ATRIUM_CLIENT_SECRET` | Optional: a client secret created in Atrium. Without it, archlens uses the one from its connect token.             |
 | `ATRIUM_SIGN_IN_NAME`  | The sign-in button's label (default "Atrium").                                                                     |
 
 ## Checking it
 
 ```sh
-npx @atrium/cli check https://archlens.example.com --atrium-origin https://atrium.example.com
+docker run --rm ghcr.io/wufferman/atrium atrium check https://archlens.example.com --atrium-origin https://atrium.example.com
 ```
 
 ## The SDK

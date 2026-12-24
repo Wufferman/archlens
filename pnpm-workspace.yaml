@@ -3,4 +3,4 @@ packages:
   - packages/*
 # @atrium/sdk is vendored (not on npm yet); its @atrium/contract dependency comes from the same folder.
 overrides:
-  '@atrium/contract': 'file:vendor/atrium/atrium-contract-0.1.0.tgz'
+  '@atrium/contract': 'file:vendor/atrium/atrium-contract-0.2.0.tgz'

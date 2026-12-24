@@ -93,7 +93,7 @@ async function main() {
   });
   if (config.atrium.enabled)
     log(
-      `Part of Atrium at ${config.atrium.origin}${config.atrium.clientSecret ? '' : ' (set ATRIUM_CLIENT_SECRET for sign-in and events)'}`,
+      `Part of Atrium at ${config.atrium.origin}${config.atrium.clientSecret ? '' : ' (set ATRIUM_CONNECT_TOKEN for sign-in and events)'}`,
     );
   if (config.seedDemo) await services.landscapes.seedDemoIfEmpty();
 

@@ -63,7 +63,7 @@ export interface ServerConfig {
   logShipping: LogShippingConfig;
   /** Prometheus metrics at /metrics, only with credentials (null: no endpoint). */
   metrics: MetricsConfig | null;
-  /** Atrium, the parent application (ATRIUM_URL, ATRIUM_CONNECT_TOKEN, ATRIUM_CLIENT_SECRET); off when unset. */
+  /** Atrium, the parent application (ATRIUM_URL, ATRIUM_CONNECT_TOKEN, optionally ATRIUM_CLIENT_SECRET); off when unset. */
   atrium: AtriumSettings;
 }
 

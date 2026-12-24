@@ -40,6 +40,17 @@ describe('config', () => {
         decidesAccess: true,
       }),
     ]);
+    // With only the connect token, the client secret follows from it.
+    const fromToken = loadAuthConfig(
+      { ATRIUM_URL: ATRIUM, ATRIUM_CONNECT_TOKEN: CONNECT, AUTH_SESSION_SECRET: SECRET },
+      noFile,
+    );
+    expect(fromToken.providers[0]).toMatchObject({
+      id: 'atrium',
+      clientSecret: atriumSettings({ ATRIUM_URL: ATRIUM, ATRIUM_CONNECT_TOKEN: CONNECT })
+        .clientSecret,
+    });
+    expect(fromToken.providers[0]!.clientSecret).toMatch(/^atr_cs_/);
     // Other providers still need an allowlist.
     expect(() =>
       loadAuthConfig(

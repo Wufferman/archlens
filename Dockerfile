@@ -7,7 +7,7 @@
 # (DATABASE_URL, sign-in, MCP_TOKEN, …) and every BRAND_* variable works as in the separate
 # archlens-server and archlens-web images. Build from the repository root:
 #   docker build -t archlens .
-ARG NODE_IMAGE=node:22-bookworm-slim
+ARG NODE_IMAGE=node:24-bookworm-slim
 
 # --- API server ---------------------------------------------------------------
 FROM ${NODE_IMAGE} AS server
@@ -37,7 +37,7 @@ RUN --mount=type=secret,id=ca,required=false \
  && pnpm --filter @archlens/server deploy --prod --legacy /out
 
 # --- Web UI (static files: built once, on the builder's own platform) ----------
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web
 WORKDIR /repo
 ENV NODE_EXTRA_CA_CERTS=/run/secrets/ca
 RUN --mount=type=secret,id=ca,required=false \

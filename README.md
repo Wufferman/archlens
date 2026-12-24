@@ -248,19 +248,19 @@ DATABASE_URL=mongodb://archlens:secret@mongo.internal:27017/archlens?replicaSet=
 
 Other settings:
 
-| Variable                                                     | Default        | Purpose                                                                         |
-| ------------------------------------------------------------ | -------------- | ------------------------------------------------------------------------------- |
-| `DB_AUTO_MIGRATE`                                            | `true`         | Apply migrations at startup (after a backup)                                    |
-| `DB_BACKUP_DIR`                                              | next to data   | Where pre-migration backups go                                                  |
-| `DB_CONNECT_TIMEOUT_MS`                                      | `60000`        | Keep retrying the database this long at startup                                 |
-| `SEED_DEMO`                                                  | `true`         | Seed the demo landscape into an empty database                                  |
-| `MCP_ENABLED` / `MCP_TOKEN`                                  | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth                          |
-| `METRICS_TOKEN` (or `METRICS_USERNAME`/`_PASSWORD`)          | unset          | Prometheus `/metrics`, only with these credentials ([docs](docs/monitoring.md)) |
-| `LOKI_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`                    | unset          | Ship logs to Grafana Loki / OpenTelemetry ([docs](docs/monitoring.md))          |
-| `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`                            | sign-in off    | Sign-in, see [Authentication](#authentication)                                  |
-| `ATRIUM_URL`, `ATRIUM_CONNECT_TOKEN`, `ATRIUM_CLIENT_SECRET` | unset          | Join an Atrium ([docs](docs/atrium.md))                                         |
-| `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, …                       | archlens       | White labeling (web container), see the docs                                    |
-| `INSTANCE_NAME`                                              | archlens       | Name shown to connected instances, see the map docs                             |
+| Variable                                                               | Default        | Purpose                                                                         |
+| ---------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------- |
+| `DB_AUTO_MIGRATE`                                                      | `true`         | Apply migrations at startup (after a backup)                                    |
+| `DB_BACKUP_DIR`                                                        | next to data   | Where pre-migration backups go                                                  |
+| `DB_CONNECT_TIMEOUT_MS`                                                | `60000`        | Keep retrying the database this long at startup                                 |
+| `SEED_DEMO`                                                            | `true`         | Seed the demo landscape into an empty database                                  |
+| `MCP_ENABLED` / `MCP_TOKEN`                                            | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth                          |
+| `METRICS_TOKEN` (or `METRICS_USERNAME`/`_PASSWORD`)                    | unset          | Prometheus `/metrics`, only with these credentials ([docs](docs/monitoring.md)) |
+| `LOKI_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`                              | unset          | Ship logs to Grafana Loki / OpenTelemetry ([docs](docs/monitoring.md))          |
+| `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`                                      | sign-in off    | Sign-in, see [Authentication](#authentication)                                  |
+| `ATRIUM_URL`, `ATRIUM_CONNECT_TOKEN` (`ATRIUM_CLIENT_SECRET` optional) | unset          | Join an Atrium ([docs](docs/atrium.md))                                         |
+| `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, …                                 | archlens       | White labeling (web container), see the docs                                    |
+| `INSTANCE_NAME`                                                        | archlens       | Name shown to connected instances, see the map docs                             |
 
 ## Delivery view
 
