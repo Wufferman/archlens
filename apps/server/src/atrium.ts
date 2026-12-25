@@ -3,7 +3,8 @@
  * unless ATRIUM_URL is set; see docs/atrium.md.
  *
  * - /.well-known/atrium.json describes archlens; /.well-known/atrium-confirm proves it consents to that one Atrium.
- * - inventory.sbom@1 (/api/atrium/sbom) and search@1 (/api/atrium/search) answer Atrium's tokens.
+ * - inventory.sbom@1 (/api/atrium/sbom), inventory.services@1 (/api/atrium/services) and search@1
+ *   (/api/atrium/search) answer Atrium's tokens.
  * - Changed landscapes are reported as archlens.landscape.changed@1; /mcp also accepts Atrium's tokens.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -22,7 +23,7 @@ import {
   type AtriumToken,
   type Manifest,
 } from '@atrium/sdk';
-import type { ChangeEvent, Services } from '@archlens/core';
+import { runningServices, type ChangeEvent, type Services } from '@archlens/core';
 import { ROLE_LABELS, ROLES, type Role } from '@archlens/model';
 import { highestRole } from './access';
 
@@ -68,6 +69,12 @@ export function archlensManifest(publicUrl: string, version = '0.1.0'): Manifest
         capability: 'inventory.sbom@1',
         href: '/api/atrium/sbom',
         description: 'The software each landscape runs, read from the code linked to its apps.',
+      },
+      {
+        capability: 'inventory.services@1',
+        href: '/api/atrium/services',
+        description:
+          'Apps, stores and systems per environment, with their addresses and dependencies, for uptime monitors.',
       },
       { capability: 'search@1', href: '/api/atrium/search' },
     ],
@@ -174,6 +181,33 @@ export function registerAtrium(app: FastifyInstance, svc: Services, o: AtriumOpt
       components,
     };
   });
+
+  // inventory.services@1: what runs where, and what it needs; every landscape, or one with `scope`.
+  app.get<{ Querystring: { scope?: string; environment?: string } }>(
+    '/api/atrium/services',
+    async (req, reply) => {
+      if (!(await guard(req, reply, 'inventory:read'))) return reply;
+      const all = await svc.landscapes.list();
+      const wanted = req.query.scope
+        ? all.filter((l) => l.id === req.query.scope || l.name === req.query.scope)
+        : all;
+      if (req.query.scope && !wanted.length)
+        return reply
+          .status(404)
+          .send({ error: 'NOT_FOUND', message: `No landscape "${req.query.scope}"` });
+      const services = [];
+      for (const l of wanted)
+        services.push(
+          ...runningServices(
+            await svc.landscapes.snapshot(l.id),
+            `${o.publicUrl}/l/${l.id}`,
+            req.query.environment,
+          ),
+        );
+      reply.header('cache-control', 'private, max-age=60');
+      return { services };
+    },
+  );
 
   // search@1: landscapes and the objects in them (systems, apps, stores, …), by name, description or technology.
   app.get<{ Querystring: { q?: string; limit?: string } }>(
