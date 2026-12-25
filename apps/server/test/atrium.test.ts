@@ -76,7 +76,7 @@ describe('with ATRIUM_URL', () => {
 
   const token = (claims: Record<string, unknown>) =>
     new SignJWT(claims)
-      .setProtectedHeader({ alg: 'RS256', typ: 'at+jwt', kid })
+      .setProtectedHeader({ alg: 'ML-DSA-65', typ: 'at+jwt', kid })
       .setIssuer(`${ATRIUM}/oidc`)
       .setAudience('archlens')
       .setIssuedAt()
@@ -124,10 +124,10 @@ describe('with ATRIUM_URL', () => {
   }) as unknown as typeof fetch;
 
   beforeAll(async () => {
-    const pair = await generateKeyPair('RS256');
+    const pair = await generateKeyPair('ML-DSA-65'); // what Atrium signs with for archlens
     key = pair.privateKey as CryptoKey;
     const jwks = createLocalJWKSet({
-      keys: [{ ...(await exportJWK(pair.publicKey)), kid, alg: 'RS256', use: 'sig' }],
+      keys: [{ ...(await exportJWK(pair.publicKey)), kid, alg: 'ML-DSA-65', use: 'sig' }],
     });
     const env = {
       ATRIUM_URL: ATRIUM,
