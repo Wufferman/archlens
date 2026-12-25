@@ -163,6 +163,7 @@ describe('with ATRIUM_URL', () => {
     });
     expect(m.provides.map((p: { capability: string }) => p.capability)).toEqual([
       'inventory.sbom@1',
+      'inventory.services@1',
       'search@1',
     ]);
     const challenge = { atrium: ATRIUM, system: 'archlens', nonce: '0123456789abcdef0123' };
@@ -199,6 +200,21 @@ describe('with ATRIUM_URL', () => {
       headers: { authorization: `Bearer ${await systemToken('inventory:read')}` },
     });
     expect(missing.statusCode).toBe(404);
+
+    const services = await app.inject({
+      url: '/api/atrium/services',
+      headers: { authorization: `Bearer ${await systemToken('inventory:read')}` },
+    });
+    expect(services.statusCode).toBe(200);
+    expect(services.json().services).toEqual([
+      expect.objectContaining({
+        name: 'Checkout',
+        kind: 'system',
+        group: 'Shop',
+        dependsOn: [],
+        link: `http://archlens.test/l/${landscapeId}`,
+      }),
+    ]);
 
     const found = await app.inject({
       url: '/api/atrium/search?q=payments',
