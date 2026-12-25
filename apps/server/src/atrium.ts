@@ -17,6 +17,7 @@ import {
   manifestResponse,
   registerWithAtrium,
   verifyAtriumToken,
+  MANIFEST_DEFAULTS,
   type AtriumSettings,
   type AtriumToken,
   type Manifest,
@@ -53,8 +54,6 @@ export function archlensManifest(publicUrl: string, version = '0.1.0'): Manifest
     baseUrl: publicUrl,
     icon: '/favicon.svg',
     docs: 'https://github.com/wufferman/archlens',
-    // Quantum-safe tokens and event signatures from Atrium (ML-DSA-65) on Node 24.7 or later; RS256 before that.
-    tokenSigning: ['ML-DSA-65', 'RS256'],
     roles: ROLES.map((id) => ({ id, label: ROLE_LABELS[id] })),
     ui: {
       embed: 'iframe',
@@ -93,7 +92,12 @@ export function registerAtrium(app: FastifyInstance, svc: Services, o: AtriumOpt
   const manifest = archlensManifest(o.publicUrl, o.version);
   const { settings } = o;
   const verify = (token: string, scope: string) =>
-    verifyAtriumToken(settings, token, { systemId: SYSTEM_ID, scope, jwks: o.jwks });
+    verifyAtriumToken(settings, token, {
+      systemId: SYSTEM_ID,
+      scope,
+      jwks: o.jwks,
+      algorithms: MANIFEST_DEFAULTS.tokenSigning, // quantum-safe ML-DSA-65 only
+    });
 
   app.get(manifestPath, async (_req, reply) => {
     const r = manifestResponse(manifest);

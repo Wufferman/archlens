@@ -253,11 +253,11 @@ importers:
 packages:
 
   '@atrium/contract@file:vendor/atrium/atrium-contract-0.2.0.tgz':
-    resolution: {integrity: sha512-k7OHoFe39zvH6kP9eumfGaCligRZhhOSCPTdl6xM3tBCMoifTUNRenF8A0J1UWQakaKHr3KxKGE9Nx9PoQyHCg==, tarball: file:vendor/atrium/atrium-contract-0.2.0.tgz}
+    resolution: {integrity: sha512-Zw6EEQrottZPS20bqWvUPwN3C7FmdnsRPSnNaBqFTGNd0r+qVRjYaEbnVJp3O3NFu+pSpiDMdNKCjdovpfsaGA==, tarball: file:vendor/atrium/atrium-contract-0.2.0.tgz}
     version: 0.2.0
 
   '@atrium/sdk@file:vendor/atrium/atrium-sdk-0.2.0.tgz':
-    resolution: {integrity: sha512-tPf5dDcu0eUCpE9e4zFXC2u4/UncY4aHYVOQzR/RMZLkKReZs2NlWHIZ4AgyhPKZGHRK3X2dAunoFZrqG2JDAg==, tarball: file:vendor/atrium/atrium-sdk-0.2.0.tgz}
+    resolution: {integrity: sha512-7tcgyUdgvh1TNXAaZ2Yh/DuQVerN70rx+37AtparhdZabPzODWjN/RAAsIZaX/Lff3LYSGqMML8wxC16VYHPuw==, tarball: file:vendor/atrium/atrium-sdk-0.2.0.tgz}
     version: 0.2.0
 
   '@babel/code-frame@7.29.7':
