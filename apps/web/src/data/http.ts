@@ -209,6 +209,7 @@ export class HttpClient implements DataClient {
     readme: (repo, ref, path) => this.get(`/git/readme?${qs({ repo, ref, path })}`),
     commits: (repo, ref, path) => this.get(`/git/commits?${qs({ repo, ref, path })}`),
     pulls: (repo) => this.get(`/git/pulls?${qs({ repo })}`),
+    repositories: (host, q) => this.get(`/git/repositories?${qs({ host, q })}`),
     // Reading a whole repository takes a while.
     scan: (landscapeId, objectId) =>
       this.req('POST', `/landscapes/${landscapeId}/scan`, { objectId }, 120_000),

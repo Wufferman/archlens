@@ -139,6 +139,7 @@ export class LocalClient implements LocalDataClient {
       readme: (repo, ref, path) => service.readme(repo, ref, path),
       commits: (repo, ref, path) => service.commits(repo, ref, path),
       pulls: (repo) => service.pulls(repo),
+      repositories: (host, q) => service.repositories(host, q),
       scan: async (landscapeId, objectId) =>
         json(await service.scan(await this.svc.landscapes.snapshot(landscapeId), objectId)),
       activity: async () => ({}),

@@ -36,6 +36,8 @@ export interface ToolbarProps {
   level: DiagramLevel;
   onAdd: (type: ObjectType) => void;
   onAddExisting: () => void;
+  /** Add systems or apps from a Git host's repositories (absent: no host, or not on this diagram). */
+  onAddFromGit?: () => void;
   onLayout: () => void;
   onExport: (format: 'svg' | 'png') => void;
   onToggleFlows: () => void;
@@ -91,6 +93,15 @@ export function Toolbar(p: ToolbarProps) {
           >
             ＋ <span className="hidden xl:inline">Existing</span>
           </ToolButton>
+          {p.onAddFromGit && (
+            <ToolButton
+              title="Add from Git: pick repositories (G)"
+              onClick={p.onAddFromGit}
+              testId="add-from-git"
+            >
+              ⎇ <span className="hidden xl:inline">From Git</span>
+            </ToolButton>
+          )}
           <ToolButton title="Auto-layout (L)" onClick={p.onLayout} testId="auto-layout">
             ⌗ <span className="hidden xl:inline">Layout</span>
           </ToolButton>

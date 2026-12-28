@@ -14,6 +14,8 @@ import { ModelTree } from '../components/ModelTree';
 import { Toolbar } from '../components/Toolbar';
 import { FlowPanel } from '../components/FlowPanel';
 import { AddExistingDialog } from '../components/AddExistingDialog';
+import { AddRepoDialog } from '../components/AddRepoDialog';
+import { useHosts } from '../components/CodePanel';
 import { ShortcutsHelp } from '../components/ShortcutsHelp';
 import {
   Breadcrumbs,
@@ -44,7 +46,7 @@ import { TYPE_LABELS } from '../lib/c4';
 import { exportLandscapeJson, importLandscapeJson } from './landscapeIO';
 
 /** Shortcuts that change the model (ignored for people who can only view). */
-const EDIT_KEYS = new Set(['a', 'A', 'l', 'L', 'F2', 'Delete']);
+const EDIT_KEYS = new Set(['a', 'A', 'g', 'G', 'l', 'L', 'F2', 'Delete']);
 
 function isTyping(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
@@ -66,6 +68,12 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
   const diagramFlows = snapshot.flows.filter((f) => f.diagramId === diagramId && f.steps.length);
   const flowPlay = useStore((s) => s.flowPlay);
   const [addExisting, setAddExisting] = useState(false);
+  const [addFromGit, setAddFromGit] = useState(false);
+  const hosts = useHosts();
+  // Repositories become systems on the context diagram and apps inside a system.
+  const repoType =
+    view?.diagram.level === 'context' ? 'system' : view?.diagram.level === 'app' ? 'app' : null;
+  const canAddFromGit = canEdit && !!hosts.length && !!repoType;
   const [help, setHelp] = useState(false);
   const [treeOpen, setTreeOpen] = useState(() => window.innerWidth > 900);
 
@@ -157,6 +165,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
       if (e.key === '?') setHelp(true);
       else if (e.key === 'Escape') useStore.setState({ selection: null, editingObjectId: null });
       else if (e.key === 'a' || e.key === 'A') setAddExisting(true);
+      else if ((e.key === 'g' || e.key === 'G') && canAddFromGit) setAddFromGit(true);
       else if (e.key === 'l' || e.key === 'L') void layout();
       else if (e.key === 'f' || e.key === 'F') setFlowsOpen((v) => !v);
       else if ((e.key === 'z' || e.key === 'Z' || e.key === 'Enter') && sel?.kind === 'object') {
@@ -308,6 +317,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
             level={view.diagram.level}
             onAdd={addType}
             onAddExisting={() => setAddExisting(true)}
+            onAddFromGit={canAddFromGit ? () => setAddFromGit(true) : undefined}
             onLayout={layout}
             onExport={exportImage}
             onToggleFlows={() => setFlowsOpen((v) => !v)}
@@ -348,6 +358,15 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
           diagram={view.diagram}
           at={center()}
           onClose={() => setAddExisting(false)}
+        />
+      )}
+      {addFromGit && repoType && (
+        <AddRepoDialog
+          diagram={view.diagram}
+          type={repoType}
+          hosts={hosts}
+          at={center()}
+          onClose={() => setAddFromGit(false)}
         />
       )}
       {help && <ShortcutsHelp onClose={() => setHelp(false)} />}

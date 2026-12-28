@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { highlightLines, languageOf, TOKEN_CLASS } from '../lib/highlight';
 import type { GitCommit, GitFile, GitHostInfo, GitPull, ScanProposal } from '@archlens/core';
 import {
   indexById,
@@ -663,7 +664,7 @@ export function Markdown({ text }: { text: string }) {
   };
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]!;
-    const fence = /^\s*(```|~~~)/.exec(l);
+    const fence = /^\s*(```|~~~)\s*([\w#+-]*)/.exec(l);
     if (fence) {
       flush();
       const code: string[] = [];
@@ -674,7 +675,20 @@ export function Markdown({ text }: { text: string }) {
           key={blocks.length}
           className="overflow-auto rounded-lg bg-slate-50 p-2 font-mono text-xs dark:bg-slate-950"
         >
-          {code.join('\n')}
+          {highlightLines(languageOf(`x.${fenceLang(fence[2] ?? '')}`), code).map((line, n) => (
+            <div key={n}>
+              {line.map((t, j) =>
+                t.kind === 'plain' ? (
+                  t.text
+                ) : (
+                  <span key={j} className={TOKEN_CLASS[t.kind]}>
+                    {t.text}
+                  </span>
+                ),
+              )}
+              {line.length === 1 && !line[0]!.text && '\u00a0'}
+            </div>
+          ))}
         </pre>,
       );
       continue;
@@ -718,3 +732,21 @@ export function Markdown({ text }: { text: string }) {
     </div>
   );
 }
+
+/** A Markdown fence's language name as a file extension. */
+const fenceLang = (l: string) =>
+  ({
+    typescript: 'ts',
+    javascript: 'js',
+    csharp: 'cs',
+    'c#': 'cs',
+    python: 'py',
+    bash: 'sh',
+    shell: 'sh',
+    console: 'sh',
+    dockerfile: 'Dockerfile',
+    yml: 'yaml',
+    golang: 'go',
+    rust: 'rs',
+    kotlin: 'kt',
+  })[l.toLowerCase()] ?? l.toLowerCase();

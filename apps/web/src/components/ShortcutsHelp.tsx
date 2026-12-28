@@ -12,6 +12,7 @@ const SHORTCUTS: [string[], string][] = [
   [['Ctrl/⌘', 'Z'], 'Undo'],
   [['Ctrl/⌘', 'Shift', 'Z'], 'Redo'],
   [['A'], 'Add an existing object'],
+  [['G'], 'Add systems or apps from Git repositories'],
   [['L'], 'Auto-layout the diagram'],
   [['F'], 'Toggle the flows panel'],
   [['←', '→'], 'Step through a playing flow'],

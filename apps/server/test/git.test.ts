@@ -24,6 +24,37 @@ function fakeGitHub() {
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     if (url.pathname === '/login/oauth/access_token')
       return json({ access_token: 'user-token', expires_in: 28800, refresh_token: 'r1' });
+    if (url.pathname === '/api/v1/repos/search')
+      return json({
+        ok: true,
+        data: [
+          {
+            full_name: 'acme/shop',
+            html_url: 'https://git.example.com/acme/shop',
+            description: 'Shop',
+            private: true,
+            default_branch: 'main',
+            updated_at: '2026-12-01T00:00:00Z',
+          },
+          { full_name: 'acme/old', html_url: 'https://git.example.com/acme/old', archived: true },
+          {
+            full_name: 'acme/billing',
+            html_url: 'https://git.example.com/acme/billing/',
+            description: null,
+            private: false,
+            default_branch: 'dev',
+          },
+        ].filter((r) => r.full_name.includes(url.searchParams.get('q') ?? '')),
+      });
+    if (url.pathname === '/user/repos')
+      return json([
+        {
+          full_name: 'ada/notes',
+          html_url: 'https://github.com/ada/notes',
+          description: 'Notes',
+          private: false,
+        },
+      ]);
     const p = url.pathname.replace('/repos/acme/shop', '');
     if (p === '')
       return json({
@@ -154,6 +185,42 @@ describe('git routes', () => {
     const elsewhere = await app.inject({ url: '/api/git/repo?repo=https://evil.test/a/b' });
     expect(elsewhere.statusCode).toBe(400);
     expect(gh.calls.some((c) => c.url.includes('evil.test'))).toBe(false);
+  });
+
+  it('lists the repositories a host lets the token see, to add them to the model', async () => {
+    const { app, gh } = await setup({
+      GITEA_URL: 'https://git.example.com',
+      GITEA_TOKEN: 'gitea-token',
+      GITHUB_TOKEN: 'gh-token',
+    });
+    const gitea = await app.inject({ url: '/api/git/repositories?host=gitea' });
+    expect(gitea.statusCode).toBe(200);
+    expect(gitea.json()).toEqual([
+      {
+        fullName: 'acme/shop',
+        webUrl: 'https://git.example.com/acme/shop',
+        description: 'Shop',
+        private: true,
+        defaultBranch: 'main',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+      {
+        fullName: 'acme/billing',
+        webUrl: 'https://git.example.com/acme/billing',
+        description: '',
+        private: false,
+        defaultBranch: 'dev',
+        updatedAt: '',
+      },
+    ]);
+    expect(gh.calls.at(-1)).toMatchObject({ auth: 'token gitea-token' });
+    expect(gh.calls.at(-1)!.url).toContain('/api/v1/repos/search?q=&limit=50');
+    const filtered = await app.inject({ url: '/api/git/repositories?host=gitea&q=bill' });
+    expect(filtered.json().map((r: { fullName: string }) => r.fullName)).toEqual(['acme/billing']);
+    const github = await app.inject({ url: '/api/git/repositories?host=github' });
+    expect(github.json()).toEqual([expect.objectContaining({ fullName: 'ada/notes' })]);
+    const unknown = await app.inject({ url: '/api/git/repositories?host=nope' });
+    expect(unknown.statusCode).toBe(404);
   });
 
   it('does not lend the instance token for reading code when told not to', async () => {

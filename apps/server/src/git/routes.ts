@@ -223,6 +223,18 @@ export function registerGit(
     '/api/git/commits',
     read((s, q) => s.commits(need(q.repo, 'repo'), q.ref ?? '', q.path ?? '')),
   );
+  app.get<{ Querystring: { host?: string; q?: string } }>(
+    '/api/git/repositories',
+    async (req, reply) => {
+      try {
+        const s = await serviceFor(req, reply, 'read');
+        reply.header('cache-control', 'private, max-age=30');
+        return await s.repositories(need(req.query.host, 'host'), req.query.q ?? '');
+      } catch (e) {
+        return fail(reply, e);
+      }
+    },
+  );
   app.get<Q>(
     '/api/git/pulls',
     read((s, q) => s.pulls(need(q.repo, 'repo'))),
