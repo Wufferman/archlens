@@ -246,7 +246,7 @@ export function InfrastructurePage({ landscapeId }: { landscapeId: string }) {
   return (
     <>
       <HeaderBar>
-        <Logo />
+        <Logo inLandscape />
         <HeaderDivider />
         <ViewTabs active="infrastructure" />
         <HeaderTitle>{snapshot.landscape.name}</HeaderTitle>

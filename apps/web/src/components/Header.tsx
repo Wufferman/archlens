@@ -39,7 +39,8 @@ export function BrandMark({ size = 22 }: { size?: number }) {
   );
 }
 
-export function Logo() {
+/** In a landscape, phones reach "All landscapes" from the view menu, so the logo makes room there. */
+export function Logo({ inLandscape = false }: { inLandscape?: boolean }) {
   const b = branding();
   return (
     <a
@@ -48,7 +49,7 @@ export function Logo() {
         e.preventDefault();
         navigate('/landscapes');
       }}
-      className="flex items-center gap-2 font-semibold tracking-tight text-slate-900 dark:text-white"
+      className={`${inLandscape ? 'hidden sm:flex' : 'flex'} shrink-0 items-center gap-2 font-semibold tracking-tight text-slate-900 dark:text-white`}
       aria-label={`${b.name} home`}
     >
       <BrandMark />
@@ -73,7 +74,7 @@ export function Breadcrumbs({
   return (
     <nav
       aria-label="Breadcrumb"
-      className="flex min-w-0 items-center gap-1 text-sm"
+      className="flex min-w-0 flex-1 items-center gap-1 text-sm"
       data-testid="breadcrumbs"
     >
       <span className="hidden truncate text-slate-500 sm:inline">{snapshot.landscape.name}</span>
@@ -81,8 +82,12 @@ export function Breadcrumbs({
         const last = i === trail.length - 1;
         const label = d.level === 'context' ? 'Context' : diagramTitle(d, index);
         return (
-          <span key={d.id} className="flex min-w-0 items-center gap-1">
-            <span className="text-slate-300 dark:text-slate-600">›</span>
+          // Phones show only where you are; the model tree (☰) leads anywhere else.
+          <span
+            key={d.id}
+            className={`min-w-0 items-center gap-1 ${last ? 'flex' : 'hidden sm:flex'}`}
+          >
+            <span className="hidden text-slate-300 sm:inline dark:text-slate-600">›</span>
             {last ? (
               <span
                 className="truncate font-semibold text-slate-900 dark:text-white"
@@ -145,7 +150,7 @@ export function InstallButton() {
 
 export function HeaderBar({ children }: { children: ReactNode }) {
   return (
-    <header className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-slate-900">
+    <header className="flex h-12 min-w-0 shrink-0 items-center gap-1.5 border-b border-slate-200 bg-white px-3 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-slate-900">
       {children}
       <UptimeChip />
       <PresenceBar />
@@ -338,36 +343,123 @@ export function ViewTabs({
     },
     { key: 'history', label: 'History', short: 'History', path: historyPathFor(L) },
   ] as const;
+  const current = tabs.find((t) => t.key === active)!;
   return (
-    <nav
-      className="flex shrink-0 rounded-lg bg-slate-100 p-0.5 text-[13px] sm:text-sm dark:bg-slate-800"
-      aria-label="Views"
-    >
-      {tabs.map((t) => (
-        <a
-          key={t.key}
-          href={t.path ? href(t.path) : undefined}
-          aria-current={active === t.key ? 'page' : undefined}
-          onClick={(e) => {
-            e.preventDefault();
-            if (t.path) navigate(t.path);
-          }}
-          className={`rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition sm:px-2.5 ${
-            active === t.key
-              ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white'
-              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-          }`}
+    <>
+      {/* Phones: one button with the current view, opening the others (five tabs do not fit). */}
+      <ViewMenu
+        current={current.label}
+        items={[
+          { key: 'home', label: 'All landscapes', on: false, go: () => navigate('/landscapes') },
+          ...tabs.map((t) => ({
+            key: t.key,
+            label: t.label,
+            on: t.key === active,
+            go: () => t.path && navigate(t.path),
+          })),
+        ]}
+      />
+      <nav
+        className="hidden shrink-0 rounded-lg bg-slate-100 p-0.5 text-sm sm:flex dark:bg-slate-800"
+        aria-label="Views"
+      >
+        {tabs.map((t) => (
+          <a
+            key={t.key}
+            href={t.path ? href(t.path) : undefined}
+            aria-current={active === t.key ? 'page' : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              if (t.path) navigate(t.path);
+            }}
+            className={`rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition sm:px-2.5 ${
+              active === t.key
+                ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white'
+                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            {t.short === t.label ? (
+              t.label
+            ) : (
+              <>
+                <span className="hidden md:inline">{t.label}</span>
+                <span className="md:hidden">{t.short}</span>
+              </>
+            )}
+          </a>
+        ))}
+      </nav>
+    </>
+  );
+}
+
+/** The view switcher on phones: the current view, and a menu with all of them. */
+function ViewMenu({
+  current,
+  items,
+}: {
+  current: string;
+  items: { key: string; label: string; on: boolean; go: () => void }[];
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  return (
+    <div className="relative shrink-0 sm:hidden">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`View: ${current}. Change view`}
+        data-testid="view-menu"
+        className="flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[13px] font-medium text-slate-900 dark:bg-slate-800 dark:text-white"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {current}
+        <span
+          aria-hidden
+          className={`text-[10px] text-slate-500 transition ${open ? 'rotate-180' : ''}`}
         >
-          {t.short === t.label ? (
-            t.label
-          ) : (
-            <>
-              <span className="hidden sm:inline">{t.label}</span>
-              <span className="sm:hidden">{t.short}</span>
-            </>
-          )}
-        </a>
-      ))}
-    </nav>
+          ▼
+        </span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div
+            role="menu"
+            aria-label="Views"
+            className="absolute left-0 top-9 z-50 w-48 rounded-xl border border-slate-200 bg-white p-1.5 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900"
+          >
+            {items.map((t, i) => (
+              <button
+                key={t.key}
+                // "All landscapes" stands apart from the views
+                data-first={i === 0 || undefined}
+                type="button"
+                role="menuitemradio"
+                aria-checked={t.on}
+                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left data-[first]:mb-1 data-[first]:rounded-b-none data-[first]:border-b data-[first]:border-slate-100 data-[first]:text-slate-500 dark:data-[first]:border-slate-800 ${
+                  t.on
+                    ? 'bg-brand-50 font-medium text-brand-700 dark:bg-brand-950 dark:text-brand-300'
+                    : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
+                }`}
+                onClick={() => {
+                  setOpen(false);
+                  t.go();
+                }}
+              >
+                {t.label}
+                {t.on && <span aria-hidden>✓</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }

@@ -313,7 +313,7 @@ export function UmlPage({
   return (
     <>
       <HeaderBar>
-        <Logo />
+        <Logo inLandscape />
         <HeaderDivider />
         <ViewTabs active="uml" />
         <HeaderTitle>{snapshot.landscape.name}</HeaderTitle>

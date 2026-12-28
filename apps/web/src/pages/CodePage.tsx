@@ -87,7 +87,7 @@ export function CodePage({ landscapeId, objectId }: { landscapeId: string; objec
   return (
     <>
       <HeaderBar>
-        <Logo />
+        <Logo inLandscape />
         <HeaderDivider />
         <ViewTabs active="diagrams" />
         <nav

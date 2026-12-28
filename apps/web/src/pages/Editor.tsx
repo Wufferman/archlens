@@ -214,7 +214,7 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
   return (
     <>
       <HeaderBar>
-        <Logo />
+        <Logo inLandscape />
         <HeaderDivider />
         <ViewTabs active="diagrams" />
         <button
