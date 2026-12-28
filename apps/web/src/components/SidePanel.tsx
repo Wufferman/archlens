@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { UptimeSection } from './Uptime';
 import {
   childDiagramOf,
   computeDiagramView,
@@ -197,6 +198,7 @@ function ObjectPanel({
           )}
         </>
       )}
+      <UptimeSection objectId={object.id} />
       {object.links.length > 0 && (
         <Section title="Links">
           {object.links.map((l) => (

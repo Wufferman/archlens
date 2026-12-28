@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SnapshotBuilder } from '@archlens/model';
-import { runningServices } from '../src';
+import { runningServices, uptimeOf, worstUptime } from '../src';
 
 describe('running services', () => {
   const b = new SnapshotBuilder('Shop');
@@ -60,5 +60,93 @@ describe('running services', () => {
     expect(runningServices(snap, '', 'staging').map((s) => s.id)).toEqual([
       `${web.id}@${stage.id}`,
     ]);
+  });
+});
+
+describe('uptime from a monitor', () => {
+  const b = new SnapshotBuilder('Shop');
+  const web = b.object('app', 'Storefront');
+  const db = b.object('store', 'Orders DB');
+  const prod = b.environment('Production');
+  const stage = b.environment('Staging');
+  b.deployment(prod, web, { url: 'https://shop.example.com' });
+  b.deployment(stage, web, { url: 'https://staging.shop.example.com' });
+  const snap = b.build();
+  const [webId, dbId] = [web, db].map((n) => snap.objects.find((o) => o.name === n.name)!.id);
+  const prodId = snap.environments.find((e) => e.name === 'Production')!.id;
+
+  it("keeps this landscape's services by the id they were made from, and their incidents", () => {
+    const u = uptimeOf(
+      snap,
+      {
+        monitors: [
+          {
+            id: 'a',
+            name: 'Storefront (Production)',
+            status: 'down',
+            source: { system: 'archlens', ref: `${webId}@${prodId}` },
+          },
+          {
+            id: 'b',
+            name: 'Orders DB',
+            status: 'degraded',
+            uptime30d: 99.9,
+            source: { system: 'archlens', ref: dbId! },
+          },
+          {
+            id: 'c',
+            name: 'Other system',
+            status: 'down',
+            source: { system: 'gitea', ref: dbId! },
+          },
+          {
+            id: 'd',
+            name: 'Elsewhere',
+            status: 'down',
+            source: { system: 'archlens', ref: 'gone@x' },
+          },
+        ],
+        incidents: [
+          {
+            id: 'i',
+            title: 'Shop down',
+            status: 'open',
+            openedAt: '2026-12-28T10:00:00Z',
+            monitors: ['a', 'c'],
+          },
+          {
+            id: 'j',
+            title: 'Not ours',
+            status: 'open',
+            openedAt: '2026-12-28T10:00:00Z',
+            monitors: ['c'],
+          },
+        ],
+      },
+      'archlens',
+      'Watchkeeper',
+    );
+    if (!u.available) throw new Error('expected statuses');
+    expect(u.services).toEqual([
+      expect.objectContaining({
+        objectId: webId,
+        environmentId: prodId,
+        status: 'down',
+        uptime30d: null,
+      }),
+      expect.objectContaining({
+        objectId: dbId,
+        environmentId: null,
+        status: 'degraded',
+        uptime30d: 99.9,
+      }),
+    ]);
+    expect(u.incidents.map((i) => [i.id, i.objectIds])).toEqual([['i', [webId]]]);
+  });
+
+  it('shows the worst status of several deployments', () => {
+    expect(worstUptime(['up', 'degraded', 'up'])).toBe('degraded');
+    expect(worstUptime(['maintenance', 'down'])).toBe('down');
+    expect(worstUptime([])).toBeNull();
   });
 });

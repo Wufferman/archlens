@@ -120,8 +120,83 @@ describe('with ATRIUM_URL', () => {
         roles: codes.get(code)!.roles,
       });
     }
+    // Atrium's broker and Watchkeeper, for uptime.status@1.
+    if (url.pathname === '/api/broker/providers')
+      return json({
+        providers: [
+          {
+            id: 'watchkeeper',
+            name: 'Watchkeeper',
+            baseUrl: 'https://wk.test',
+            href: '/api/atrium/uptime',
+            scope: 'uptime:read',
+          },
+        ],
+      });
+    if (url.href === `${ATRIUM}/api/broker/token`)
+      return json({
+        access_token: 'wk-token',
+        expires_in: 300,
+        provider: {
+          id: 'watchkeeper',
+          name: 'Watchkeeper',
+          baseUrl: 'https://wk.test',
+          href: '/api/atrium/uptime',
+          scope: 'uptime:read',
+        },
+      });
+    if (url.origin === 'https://wk.test' && url.pathname === '/api/atrium/uptime') {
+      uptimeCalls.push(url.search);
+      return json({
+        status: 'outage',
+        monitors: [
+          {
+            id: 'm1',
+            name: 'Checkout',
+            status: 'down',
+            since: '2026-12-28T10:00:00Z',
+            uptime30d: 99.5,
+            source: { system: 'archlens', ref: checkoutId },
+            link: 'https://wk.test/monitors/m1',
+          },
+          // Another landscape's service, and a monitor made by hand: not this landscape's.
+          { id: 'm2', name: 'Other', status: 'up', source: { system: 'archlens', ref: 'nope' } },
+          { id: 'm3', name: 'By hand', status: 'up' },
+        ],
+        incidents: [
+          {
+            id: 'i1',
+            title: 'Checkout is down',
+            status: 'open',
+            openedAt: '2026-12-28T10:00:00Z',
+            monitors: ['m1'],
+          },
+        ],
+      });
+    }
     return json({ error: 'not found' }, 404);
   }) as unknown as typeof fetch;
+  const uptimeCalls: string[] = [];
+  let checkoutId = '';
+  const signIn = async (roles: string[]) => {
+    const start = await app.inject('/api/auth/login/atrium?returnTo=%2F');
+    const to = new URL(String(start.headers.location));
+    expect(to.origin + to.pathname).toBe(`${ATRIUM}/oidc/auth`);
+    expect(to.searchParams.get('scope')).toBe('openid email profile roles');
+    expect(to.searchParams.has('prompt')).toBe(false); // Atrium rejects select_account
+    const code = `c${codes.size}`;
+    codes.set(code, { challenge: to.searchParams.get('code_challenge')!, roles });
+    const flow = String(start.headers['set-cookie']).split(';')[0]!;
+    const back = await app.inject({
+      url: `/api/auth/callback/atrium?code=${code}&state=${to.searchParams.get('state')}`,
+      headers: { cookie: flow },
+    });
+    const raw = back.headers['set-cookie'];
+    const session = (Array.isArray(raw) ? raw : [String(raw ?? '')])
+      .find((c) => c.startsWith('archlens_session='))
+      ?.split(';')[0];
+    return { back, session };
+  };
 
   beforeAll(async () => {
     const pair = await generateKeyPair('ML-DSA-65'); // what Atrium signs with for archlens
@@ -151,8 +226,43 @@ describe('with ATRIUM_URL', () => {
       description: 'Takes payments',
       technologies: ['Node.js'],
     });
+    checkoutId = (await built.services.landscapes.snapshot(landscapeId)).objects.find(
+      (o) => o.name === 'Checkout',
+    )!.id;
   });
   afterAll(() => app.close());
+
+  it("asks Watchkeeper through Atrium which of the landscape's services are up", async () => {
+    const m = (await app.inject('/.well-known/atrium.json')).json();
+    expect(m.requires).toEqual([
+      expect.objectContaining({ capability: 'uptime.status@1', optional: true }),
+    ]);
+    const { session } = await signIn(['viewer']);
+    const cookie = { cookie: session! };
+    const res = await app.inject({ url: `/api/landscapes/${landscapeId}/uptime`, headers: cookie });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      available: true,
+      provider: 'Watchkeeper',
+      services: [
+        {
+          ref: checkoutId,
+          objectId: checkoutId,
+          environmentId: null,
+          status: 'down',
+          uptime30d: 99.5,
+        },
+      ],
+      incidents: [{ id: 'i1', objectIds: [checkoutId] }],
+    });
+    expect(res.json().services).toHaveLength(1);
+    expect(uptimeCalls).toEqual(['?system=archlens']);
+    // Shared for 30 seconds.
+    await app.inject({ url: `/api/landscapes/${landscapeId}/uptime`, headers: cookie });
+    expect(uptimeCalls).toHaveLength(1);
+    // Not without signing in.
+    expect((await app.inject(`/api/landscapes/${landscapeId}/uptime`)).statusCode).toBe(401);
+  });
 
   it('serves a valid manifest and answers the connect challenge for its own Atrium only', async () => {
     const m = (await app.inject('/.well-known/atrium.json')).json();
@@ -256,25 +366,6 @@ describe('with ATRIUM_URL', () => {
   });
 
   it('signs people in through Atrium with HTTP Basic client auth, taking their role from Atrium', async () => {
-    const signIn = async (roles: string[]) => {
-      const start = await app.inject('/api/auth/login/atrium?returnTo=%2F');
-      const to = new URL(String(start.headers.location));
-      expect(to.origin + to.pathname).toBe(`${ATRIUM}/oidc/auth`);
-      expect(to.searchParams.get('scope')).toBe('openid email profile roles');
-      expect(to.searchParams.has('prompt')).toBe(false); // Atrium rejects select_account
-      const code = `c${codes.size}`;
-      codes.set(code, { challenge: to.searchParams.get('code_challenge')!, roles });
-      const flow = String(start.headers['set-cookie']).split(';')[0]!;
-      const back = await app.inject({
-        url: `/api/auth/callback/atrium?code=${code}&state=${to.searchParams.get('state')}`,
-        headers: { cookie: flow },
-      });
-      const raw = back.headers['set-cookie'];
-      const session = (Array.isArray(raw) ? raw : [String(raw ?? '')])
-        .find((c) => c.startsWith('archlens_session='))
-        ?.split(';')[0];
-      return { back, session };
-    };
     const { session } = await signIn(['architect']);
     expect(tokenAuth.at(-1)).toBe(
       `Basic ${Buffer.from('archlens:client-secret').toString('base64')}`,
@@ -319,5 +410,15 @@ describe('landscape events', () => {
     expect(() =>
       landscapeEvents(atriumSettings({ ATRIUM_URL: ATRIUM }))({ landscapeIds: ['a'], changes }),
     ).not.toThrow();
+  });
+});
+
+describe('without Atrium', () => {
+  it('says there is no uptime, and why', async () => {
+    const built = buildApp(new MemoryRepository(), {});
+    const id = (await built.services.landscapes.create({ name: 'Shop' })).data.landscape.id;
+    const res = await built.app.inject(`/api/landscapes/${id}/uptime`);
+    expect(res.json()).toMatchObject({ available: false, reason: 'off' });
+    await built.app.close();
   });
 });

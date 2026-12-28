@@ -4,6 +4,7 @@ import type { ModelObject } from '@archlens/model';
 import { colorFor, TYPE_LABELS, TypeIcon } from '../lib/c4';
 import { usePeersOn } from '../components/Presence';
 import { useStore } from '../store';
+import { UptimeBadge } from '../components/Uptime';
 
 export type ObjectNodeData = {
   object: ModelObject;
@@ -109,9 +110,11 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             {o.external && (
               <span className="text-slate-400 normal-case tracking-normal">· external</span>
             )}
+            <span className="flex-1" />
+            <UptimeBadge objectId={o.id} inside />
             {o.source?.repo && (
               <span
-                className="ml-auto font-mono normal-case tracking-normal text-slate-400"
+                className="font-mono normal-case tracking-normal text-slate-400"
                 title={`Code: ${o.source.repo}${o.source.path ? ` / ${o.source.path}` : ''}`}
                 data-testid="code-badge"
               >
@@ -120,7 +123,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             )}
             {push && (
               <span
-                className={`${o.source?.repo ? '' : 'ml-auto '}h-2 w-2 rounded-full ${push.structural ? 'bg-amber-500' : 'bg-sky-500'}`}
+                className={`h-2 w-2 rounded-full ${push.structural ? 'bg-amber-500' : 'bg-sky-500'}`}
                 title={`Code changed: ${push.message || push.sha.slice(0, 7)}${push.author ? ` (${push.author})` : ''}${push.structural ? ' · rescan suggested' : ''}`}
                 data-testid="code-changed"
               />

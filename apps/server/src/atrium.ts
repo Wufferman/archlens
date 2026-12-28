@@ -6,6 +6,7 @@
  * - inventory.sbom@1 (/api/atrium/sbom), inventory.services@1 (/api/atrium/services) and search@1
  *   (/api/atrium/search) answer Atrium's tokens.
  * - Changed landscapes are reported as archlens.landscape.changed@1; /mcp also accepts Atrium's tokens.
+ * - Uses uptime.status@1 when a system provides it (Watchkeeper), to show which services are up, degraded or down.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -23,11 +24,20 @@ import {
   type AtriumToken,
   type Manifest,
 } from '@atrium/sdk';
-import { runningServices, type ChangeEvent, type Services } from '@archlens/core';
+import {
+  runningServices,
+  type ChangeEvent,
+  type Services,
+  type UptimeAnswer,
+} from '@archlens/core';
 import { ROLE_LABELS, ROLES, type Role } from '@archlens/model';
 import { highestRole } from './access';
 
 export const SYSTEM_ID = 'archlens';
+
+export type UptimeResult =
+  | { ok: true; provider: string; answer: UptimeAnswer }
+  | { ok: false; reason: 'off' | 'none' | 'error'; message: string };
 
 type Jwks = Parameters<typeof verifyAtriumToken>[2]['jwks'];
 
@@ -77,6 +87,14 @@ export function archlensManifest(publicUrl: string, version = '0.1.0'): Manifest
           'Apps, stores and systems per environment, with their addresses and dependencies, for uptime monitors.',
       },
       { capability: 'search@1', href: '/api/atrium/search' },
+    ],
+    requires: [
+      {
+        capability: 'uptime.status@1',
+        optional: true,
+        description:
+          'Shows on the diagrams and the infrastructure view which services are up, degraded or down, from the monitors made from inventory.services@1.',
+      },
     ],
     events: { emits: ['archlens.landscape.changed@1'] },
     mcp: { url: '/mcp', description: 'Read and edit architecture models (C4) in archlens.' },
@@ -256,7 +274,50 @@ export function registerAtrium(app: FastifyInstance, svc: Services, o: AtriumOpt
       });
   });
 
+  const client = settings.clientSecret
+    ? atriumClient(settings, SYSTEM_ID, { fetch: o.fetch })
+    : null;
+  let cached: { at: number; value: Promise<UptimeResult> } | null = null;
+  /** uptime.status@1 for archlens's services, shared by everyone for 30 seconds (monitors check about once a minute). */
+  const uptime = (): Promise<UptimeResult> => {
+    if (!client)
+      return Promise.resolve({
+        ok: false,
+        reason: 'off',
+        message:
+          'archlens needs ATRIUM_CONNECT_TOKEN (or ATRIUM_CLIENT_SECRET) to ask Atrium for uptime',
+      });
+    if (cached && Date.now() - cached.at < 30_000) return cached.value;
+    const value = (async (): Promise<UptimeResult> => {
+      try {
+        const [provider] = await client.providers('uptime.status@1');
+        if (!provider)
+          return {
+            ok: false,
+            reason: 'none',
+            message: 'No system in Atrium provides uptime.status@1 (Watchkeeper does)',
+          };
+        const res = await client.call('uptime.status@1', {
+          provider: provider.id,
+          params: { system: SYSTEM_ID },
+          init: { signal: AbortSignal.timeout(8000) },
+        });
+        if (!res.ok) throw new Error(`${provider.name} answered ${res.status}`);
+        return { ok: true, provider: provider.name, answer: (await res.json()) as UptimeAnswer };
+      } catch (e) {
+        return { ok: false, reason: 'error', message: (e as Error).message };
+      }
+    })();
+    cached = { at: Date.now(), value };
+    // Failures are not kept as long: try again on the next view.
+    void value.then((r) => {
+      if (!r.ok && cached?.value === value) cached.at = Date.now() - 25_000;
+    });
+    return value;
+  };
+
   return {
+    uptime,
     /** For /mcp: the role an Atrium token (scope mcp) gives, or null when it is not a valid one. */
     async mcpRole(authorization: string | undefined): Promise<Role | null> {
       const t = /^Bearer (.+)$/i.exec(authorization ?? '')?.[1];

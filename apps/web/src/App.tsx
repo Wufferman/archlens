@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { parseRoute, usePath, navigate, diagramPathFor } from './lib/router';
 import { client, errorMessage, loadLandscape, toast, useStore } from './store';
+import { useUptime } from './components/Uptime';
 import { Editor } from './pages/Editor';
 import { ViewPage } from './pages/ViewPage';
 import { DeliveryPage } from './pages/DeliveryPage';
@@ -63,6 +64,7 @@ function LandscapeGate({
   const snapshot = useStore((s) => s.snapshot);
   const loading = useStore((s) => s.loading);
   const loadError = useStore((s) => s.loadError);
+  useUptime(landscapeId);
   useEffect(() => {
     if (snapshot?.landscape.id !== landscapeId) void loadLandscape(landscapeId);
   }, [landscapeId, snapshot?.landscape.id]);

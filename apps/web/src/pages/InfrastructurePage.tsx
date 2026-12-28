@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { UptimeBadge } from '../components/Uptime';
 import {
   computeImpact,
   computeResilience,
@@ -483,6 +484,7 @@ function HostCard({
                         : 'border-slate-200 hover:border-brand-300 hover:bg-brand-50 dark:border-slate-700 dark:hover:border-brand-700 dark:hover:bg-brand-950'
                     }`}
                   >
+                    <UptimeBadge objectId={o.id} environmentId={envId ?? undefined} dot />
                     <ObjectChip object={o} />
                   </button>
                 </li>
