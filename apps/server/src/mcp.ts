@@ -1,8 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Services } from '@archlens/core';
-import { createArchlensMcpServer, type McpBackend } from '@archlens/mcp';
+import type { McpBackend } from '@archlens/mcp';
+import type * as McpTools from '@archlens/mcp';
+import type * as McpHttp from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { can, type Role } from '@archlens/model';
 
 /** Header values are ASCII: names with other characters arrive URI-encoded. */
@@ -19,6 +20,14 @@ function tokenMatches(header: string | undefined, token: string): boolean {
   const wanted = Buffer.from(token);
   return given.length === wanted.length && timingSafeEqual(given, wanted);
 }
+
+/** The MCP SDK and tools, loaded at the first MCP request: an archlens nobody's agent uses saves the memory. */
+let mcpModules: Promise<[typeof McpTools, typeof McpHttp]> | undefined;
+const loadMcp = () =>
+  (mcpModules ??= Promise.all([
+    import('@archlens/mcp'),
+    import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+  ]));
 
 /**
  * MCP over Streamable HTTP at POST /mcp, stateless: every request gets a fresh MCP server bound to
@@ -68,6 +77,7 @@ export function registerMcpRoute(
     const fallback =
       (typeof header === 'string' ? header : undefined) ??
       (typeof query.landscape === 'string' ? query.landscape : undefined);
+    const [{ createArchlensMcpServer }, { StreamableHTTPServerTransport }] = await loadMcp();
     const server = createArchlensMcpServer(backend, {
       name: options.name,
       can: (permission) => can(role, permission),

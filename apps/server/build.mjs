@@ -19,6 +19,9 @@ const result = await build({
   ],
   outdir: 'dist',
   bundle: true,
+  // Code loaded on first use (the MCP tools) goes in its own chunk, so the server does not load it at startup.
+  splitting: true,
+  chunkNames: 'chunks/[name]-[hash]',
   platform: 'node',
   format: 'esm',
   target: 'node22',

@@ -65,6 +65,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/*
 # Reported by /api/health; the publish workflow sets it to the release (or branch) name.
 ARG ARCHLENS_VERSION=""
+# Memory: a small young generation (2 MB semi-spaces instead of 16) and two malloc arenas keep a quiet server
+# around 90-100 MB instead of peaking 30-40 MB higher; old-space (the real data) is not capped.
+ENV NODE_OPTIONS="--max-semi-space-size=2" MALLOC_ARENA_MAX=2
 ENV NODE_ENV=production \
     ARCHLENS_VERSION=${ARCHLENS_VERSION} \
     PORT=3000 \
