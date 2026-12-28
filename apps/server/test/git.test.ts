@@ -285,6 +285,42 @@ describe('git routes', () => {
     ]);
   });
 
+  it('streams how far a scan is as NDJSON, ending with the proposal or the error', async () => {
+    const { app, services, landscapeId, systemId } = await setup();
+    const ask = (objectId: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/landscapes/${landscapeId}/scan`,
+        headers: { accept: 'application/x-ndjson' },
+        payload: { objectId },
+      });
+    const r = await ask(systemId);
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toContain('application/x-ndjson');
+    expect(r.headers['x-accel-buffering']).toBe('no');
+    const lines = r.body
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    expect(lines[0]).toEqual({ type: 'progress', read: 0, total: 0 });
+    const last = lines.at(-1);
+    expect(last.type).toBe('done');
+    expect(last.proposal.sha).toBe('abc123');
+    const progress = lines.filter((l) => l.type === 'progress');
+    expect(progress.at(-1)).toMatchObject({ read: progress.at(-1).total });
+    // A failure arrives as the last line (the status is already sent).
+    const loose = await services.objects.create(landscapeId, { type: 'system', name: 'Loose' });
+    const failed = (await ask(loose.data.object.id)).body
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    expect(failed.at(-1)).toMatchObject({
+      type: 'error',
+      error: 'GIT',
+      message: expect.stringContaining('not linked'),
+    });
+  });
+
   it('serves the software inventory as a CycloneDX SBOM, read with the instance token', async () => {
     const { app, gh, landscapeId, systemId } = await setup({ GITHUB_TOKEN: 'instance-token' });
     const r = await app.inject({ method: 'GET', url: `/api/landscapes/${landscapeId}/sbom` });

@@ -430,12 +430,15 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
     error?: unknown;
   }>({});
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ read: number; total: number } | null>(null);
 
   useEffect(() => {
     let live = true;
     (async () => {
       try {
-        const proposal = await client().git.scan(landscapeId, object.id);
+        const proposal = await client().git.scan(landscapeId, object.id, (p) => {
+          if (live) setProgress(p);
+        });
         const r = await client().landscapes.sync(landscapeId, proposal.spec, { dryRun: true });
         if (live) setState({ proposal, plan: r.data.plan });
       } catch (error) {
@@ -469,9 +472,39 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
     <Modal title={`Scan code: ${object.name}`} onClose={onClose} wide="xl">
       <div className="space-y-3 text-sm" data-testid="scan-dialog">
         {!proposal && !error && (
-          <Spinner
-            label={`Reading ${resolved ? shortRepo(resolved.repo) : 'the repository'}${resolved?.path ? ` / ${resolved.path}` : ''}…`}
-          />
+          <>
+            <Spinner
+              label={`Reading ${resolved ? shortRepo(resolved.repo) : 'the repository'}${resolved?.path ? ` / ${resolved.path}` : ''}…`}
+            />
+            {progress && (
+              <div className="space-y-1" data-testid="scan-progress">
+                <div
+                  className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+                  role="progressbar"
+                  aria-label="Files read"
+                  aria-valuemin={0}
+                  aria-valuemax={progress.total || undefined}
+                  aria-valuenow={progress.total ? progress.read : undefined}
+                >
+                  <div
+                    className={`h-full rounded-full bg-indigo-500 transition-[width] duration-300 ${progress.total ? '' : 'w-1/3 animate-pulse'}`}
+                    style={
+                      progress.total
+                        ? { width: `${Math.round((progress.read / progress.total) * 100)}%` }
+                        : undefined
+                    }
+                  />
+                </div>
+                <p className="text-xs text-slate-500">
+                  {!progress.total
+                    ? 'Listing the repository…'
+                    : progress.read < progress.total
+                      ? `Reading files: ${progress.read} of ${progress.total}. A slow Git host takes a while; it keeps going.`
+                      : 'Read everything; working out what it found…'}
+                </p>
+              </div>
+            )}
+          </>
         )}
         {error ? <GitProblem error={error} hosts={hosts} repo={resolved?.repo ?? ''} /> : null}
         {proposal && plan && (

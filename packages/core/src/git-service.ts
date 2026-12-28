@@ -50,8 +50,12 @@ export interface GitClient {
   pulls(repo: string): Promise<GitPull[]>;
   /** Repositories on a host to add to the model (see listRepositories). */
   repositories(hostId: string, query: string): Promise<RepoListing[]>;
-  /** Read the code bound to a system or app and propose the model from it. */
-  scan(landscapeId: string, objectId: string): Promise<ScanProposal>;
+  /** Read the code bound to a system or app and propose the model from it, saying how far it is meanwhile. */
+  scan(
+    landscapeId: string,
+    objectId: string,
+    onProgress?: (p: ScanProgress) => void,
+  ): Promise<ScanProposal>;
   /** Pushes to bound code since someone last looked (from webhooks); empty without a server. */
   activity(landscapeId: string): Promise<CodeActivity>;
   dismissActivity(landscapeId: string, objectId: string): Promise<void>;
@@ -79,16 +83,14 @@ export interface GitServiceOptions {
   limits?: Partial<ScanLimits>;
   /** Short-lived cache shared by requests (keyed with the token, so never across people). */
   cache?: TtlCache;
-  /**
-   * Cache for file contents, which never change for a given commit: kept longer, so scanning again (after a scan
-   * that ran out of time) carries on rather than starting over. Defaults to `cache`.
-   */
+  /** File contents, which never change for a commit: kept longer, so scanning again is quick. Defaults to `cache`. */
   fileCache?: TtlCache;
-  /**
-   * How long a scan may read files before it answers with what it has (default 30 s): under the 60 s most reverse
-   * proxies wait, so a slow Git host makes a partial scan rather than a 504.
-   */
-  scanBudgetMs?: number;
+}
+
+/** How far a scan is: files read of those it will read (total is 0 while the repository is being listed). */
+export interface ScanProgress {
+  read: number;
+  total: number;
 }
 
 /** A tiny in-memory cache with a time-to-live per entry. */
@@ -128,7 +130,11 @@ export interface GitService {
   commits(repo: string, ref: string, path: string): Promise<GitCommit[]>;
   pulls(repo: string): Promise<GitPull[]>;
   repositories(hostId: string, query: string): Promise<RepoListing[]>;
-  scan(snapshot: LandscapeSnapshot, objectId: string): Promise<ScanProposal>;
+  scan(
+    snapshot: LandscapeSnapshot,
+    objectId: string,
+    onProgress?: (p: ScanProgress) => void,
+  ): Promise<ScanProposal>;
   /**
    * What each app and store runs: packages from lockfiles and manifests, images from
    * Dockerfiles, compose and Kubernetes files, plus versioned technology tags in the model.
@@ -139,17 +145,12 @@ export interface GitService {
   ): Promise<{ inventories: ObjectInventory[]; notes: string[] }>;
 }
 
-async function pool<T, R>(
-  items: T[],
-  n: number,
-  fn: (t: T) => Promise<R>,
-  stop: () => boolean = () => false,
-): Promise<R[]> {
+async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(n, items.length) }, async () => {
-      while (next < items.length && !stop()) {
+      while (next < items.length) {
         const i = next++;
         out[i] = await fn(items[i]!);
       }
@@ -205,7 +206,7 @@ export function createGitService(opts: GitServiceOptions): GitService {
     commits: (repo, ref, path) =>
       cached(repo, `commits|${ref}|${clean(path)}`, (api) => api.commits(ref, clean(path), 10)),
     pulls: (repo) => cached(repo, 'pulls', (api) => api.pulls(10)),
-    async scan(snapshot, objectId) {
+    async scan(snapshot, objectId, onProgress) {
       const src = resolveSource(snapshot, objectId);
       if (!src) throw new GitError('This object is not linked to a repository yet', 400);
       const o = snapshot.objects.find((x) => x.id === objectId)!;
@@ -213,29 +214,25 @@ export function createGitService(opts: GitServiceOptions): GitService {
         throw new GitError('Scan a system or an app: they are what code maps into', 400);
       const r = resolve(src.repo);
       const ref = src.ref || (await service.repo(src.repo)).defaultBranch;
+      onProgress?.({ read: 0, total: 0 });
       const tree = await cache.get(`${r.key}|tree|${ref}`, () => r.api.tree(ref));
       const components = o.type !== 'system';
       const wanted = filesToRead(tree.files, src.path, { components, limits: opts.limits });
       const texts = new Map<string, string>();
-      const until = Date.now() + (opts.scanBudgetMs ?? 30_000);
-      let tried = 0;
-      await pool(
-        wanted,
-        8,
-        async (p) => {
-          tried++;
-          try {
-            const f = await fileCache.get(`${r.key}|file|${tree.sha}|${p}`, () =>
-              r.api.file(tree.sha, p),
-            );
-            if (f.text !== null) texts.set(p, f.text);
-          } catch (e) {
-            if (e instanceof GitError && e.status === 429) throw e;
-            // One unreadable file does not stop the scan.
-          }
-        },
-        () => Date.now() > until,
-      );
+      let read = 0;
+      onProgress?.({ read, total: wanted.length });
+      await pool(wanted, 8, async (p) => {
+        try {
+          const f = await fileCache.get(`${r.key}|file|${tree.sha}|${p}`, () =>
+            r.api.file(tree.sha, p),
+          );
+          if (f.text !== null) texts.set(p, f.text);
+        } catch (e) {
+          if (e instanceof GitError && e.status === 429) throw e;
+          // One unreadable file does not stop the scan.
+        }
+        onProgress?.({ read: ++read, total: wanted.length });
+      });
       const facts = scanFacts({
         root: src.path,
         paths: tree.files.map((f) => f.path),
@@ -245,10 +242,6 @@ export function createGitService(opts: GitServiceOptions): GitService {
       });
       if (tree.truncated)
         facts.notes.push('The repository is very large: only part of it was listed.');
-      if (tried < wanted.length)
-        facts.notes.push(
-          `${r.host.name} is slow: ${tried} of ${wanted.length} files were read in time. Scan again to read the rest (what was read is kept for 15 minutes).`,
-        );
       if (
         !tree.files.some((f) => f.path === src.path || f.path.startsWith(`${src.path}/`)) &&
         src.path

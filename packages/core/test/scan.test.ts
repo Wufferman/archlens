@@ -381,7 +381,7 @@ describe('createGitService.scan', () => {
     expect(requested).toContain('docker-compose.yml');
   });
 
-  it('answers in time on a slow host, and a second scan carries on from what was read', async () => {
+  it('says how far it is while reading, and reads each file once across scans', async () => {
     const requested: string[] = [];
     const fetchFn = (async (input: string | URL) => {
       const p = new URL(String(input)).pathname;
@@ -398,7 +398,6 @@ describe('createGitService.scan', () => {
       if (m) {
         const path = decodeURIComponent(m[1]!);
         requested.push(path);
-        await new Promise((r) => setTimeout(r, 30)); // a slow Git host
         return json({
           path,
           size: 10,
@@ -413,28 +412,18 @@ describe('createGitService.scan', () => {
       source: { repo: 'https://github.com/acme/webshop', ref: 'main', path: '' },
     });
     const fileCache = new TtlCache(60_000, 1000);
-    const svc = createGitService({
-      hosts: [GITHUB_COM],
-      token: () => undefined,
-      fetch: fetchFn,
-      fileCache,
-      scanBudgetMs: 40,
-    });
-    const first = await svc.scan(b.snapshot, shop.id);
-    const partial = first.notes.find((n) => n.includes('files were read in time'));
-    expect(partial).toMatch(/^GitHub is slow: \d+ of \d+ files were read in time\. Scan again/);
-    const readFirst = requested.length;
-    // Again (with time enough): only files not read before are fetched, and the scan is complete.
-    const again = createGitService({
-      hosts: [GITHUB_COM],
-      token: () => undefined,
-      fetch: fetchFn,
-      fileCache,
-    });
-    const second = await again.scan(b.snapshot, shop.id);
-    expect(second.notes.some((n) => n.includes('files were read in time'))).toBe(false);
-    expect(new Set(requested).size).toBe(requested.length);
-    expect(requested.length).toBeGreaterThan(readFirst);
-    expect(second.spec.systems![0]!.apps!.length).toBe(6);
+    const svc = () =>
+      createGitService({ hosts: [GITHUB_COM], token: () => undefined, fetch: fetchFn, fileCache });
+    const steps: { read: number; total: number }[] = [];
+    const first = await svc().scan(b.snapshot, shop.id, (p) => steps.push(p));
+    // Listing first (total unknown), then one step per file, up to all of them.
+    expect(steps[0]).toEqual({ read: 0, total: 0 });
+    const total = steps.at(-1)!.total;
+    expect(total).toBe(requested.length);
+    expect(steps.slice(1).map((s) => s.read)).toEqual([...Array(total + 1).keys()]);
+    // Scanning again reads nothing from the host: file contents of a commit are cached.
+    const second = await svc().scan(b.snapshot, shop.id);
+    expect(requested.length).toBe(total);
+    expect(second.spec).toEqual(first.spec);
   });
 });
