@@ -392,7 +392,11 @@ export function proposeFromScan(
       const from = compPath.get(l.from);
       const to = compPath.get(l.to);
       if (!from || !to) continue;
-      connections.push({ from, to, description: `imports (${l.count})` });
+      const uses = l.uses ?? [];
+      const description = uses.length
+        ? `Uses ${uses.slice(0, 3).join(', ')}${uses.length > 3 ? ` and ${uses.length - 3} more` : ''}`
+        : `imports (${l.count})`;
+      connections.push({ from, to, description });
       findings.push({ label: `${from} → ${to}`, evidence: [l.evidence] });
     }
     // What the app talks to, from its configuration.

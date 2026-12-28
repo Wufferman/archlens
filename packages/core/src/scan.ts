@@ -89,7 +89,10 @@ export interface ComponentFact {
 export interface ComponentLinkFact {
   from: string;
   to: string;
+  /** Imports pointing into the other component. */
   count: number;
+  /** Types of the other component this one uses (injected, constructed, called), found by name. */
+  uses?: string[];
   evidence: Evidence;
 }
 
@@ -1317,7 +1320,87 @@ function scanComponents(
         });
     }
   }
+  // Code also uses other components without an import that names their folder: C# global usings or one root
+  // namespace, same-package Java/Kotlin/Go, Blazor's @inject, dependency injection. Link by the types each
+  // component declares (classes, interfaces, records…) when another component's code names them.
+  const declared = new Map<string, ComponentFact | null>(); // type name -> its component (null: in several)
+  for (const [file, text] of texts) {
+    const c = componentOf(file);
+    if (!c || !isCode(file) || TESTISH.test(file)) continue;
+    for (const name of declaredTypes(file, text)) {
+      const cur = declared.get(name);
+      declared.set(name, cur === undefined || cur === c ? c : null);
+    }
+  }
+  for (const [file, text] of texts) {
+    const from = componentOf(file);
+    if (!from || !isCode(file) || TESTISH.test(file)) continue;
+    const code = withoutComments(text);
+    const seen = new Set<string>();
+    for (const m of code.matchAll(/\b[A-Z][A-Za-z0-9_]{3,}\b/g)) {
+      const name = m[0];
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const target = declared.get(name);
+      if (!target || target === from) continue;
+      const id = `${from.key}→${target.key}`;
+      const cur = counts.get(id);
+      if (cur) {
+        cur.uses ??= [];
+        if (!cur.uses.includes(name)) cur.uses.push(name);
+      } else
+        counts.set(id, {
+          from: from.key,
+          to: target.key,
+          count: 0,
+          uses: [name],
+          evidence: { file, line: lineOf(text, name), note: `uses ${name}` },
+        });
+    }
+  }
   return { components, componentLinks: [...counts.values()] };
+}
+
+/** Names too general to say which component is meant. */
+const GENERIC_TYPES = new Set(
+  'Program Startup Options Config Configuration Settings Module Service Services Controller Handler Request Response Result Error Exception Base Helper Helpers Utils Util Extensions Constants Mapper Model Models Entity Context Factory Provider Manager Client Item Items Data Info Type Types Index Main App Application Component Props State Store Page View Layout Default Value Values Event Events Message Messages Command Query Status Options Resources Strings'.split(
+    ' ',
+  ),
+);
+
+/** The types a file declares, by name (only distinctive ones: at least 5 characters, not GENERIC_TYPES). */
+export function declaredTypes(file: string, text: string): string[] {
+  const ext = extOf(file);
+  const re =
+    ext === 'py'
+      ? /^\s*class\s+([A-Z]\w+)/gm
+      : ext === 'go'
+        ? /^type\s+([A-Z]\w+)\s+(?:struct|interface)\b/gm
+        : ext === 'rs'
+          ? /\b(?:struct|enum|trait)\s+([A-Z]\w+)/g
+          : /\b(?:class|interface|record|struct|enum|trait|object|protocol|type)\s+([A-Z][A-Za-z0-9_]+)/g;
+  const out = new Set<string>();
+  for (const m of withoutComments(text).matchAll(re)) {
+    const name = m[1]!;
+    if (name.length >= 5 && !GENERIC_TYPES.has(name)) out.add(name);
+  }
+  // A Blazor/Razor component is a type named after its file.
+  if (ext === 'razor') {
+    const name = baseOf(file).replace(/\.razor$/, '');
+    if (/^[A-Z]\w{4,}$/.test(name) && !GENERIC_TYPES.has(name)) out.add(name);
+  }
+  return [...out];
+}
+
+/** Code without line, block and hash comments (so a type named in a comment is not a use). */
+function withoutComments(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/(^|[^:\\])\/\/.*$/gm, '$1')
+    .replace(
+      /^\s*#(?!\s*(?:include|import|region|endregion|if|else|endif|define|pragma)).*$/gm,
+      '',
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

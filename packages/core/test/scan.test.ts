@@ -175,6 +175,44 @@ describe('scanFacts', () => {
       f.componentLinks.map((l) => `${l.from.split('/').at(-1)} → ${l.to.split('/').at(-1)}`),
     ).toEqual(['billing → orders']);
   });
+
+  it('links components by the types they use, without imports (C# DI, Blazor @inject)', () => {
+    const files: Record<string, string> = {
+      'Shop.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>',
+      'Controllers/OrdersController.cs':
+        'namespace Shop;\n// OrderRepository is not used here\npublic class OrdersController(IOrderService orders) : ControllerBase {}\n',
+      'Controllers/HealthController.cs':
+        'namespace Shop;\npublic class HealthController : ControllerBase {}\n',
+      'Services/OrderService.cs':
+        'namespace Shop;\npublic interface IOrderService {}\npublic class OrderService(OrderRepository repo, Program p) : IOrderService {}\n',
+      'Services/Program.cs': 'namespace Shop;\npublic class Program {}\n',
+      'Data/OrderRepository.cs': 'namespace Shop;\npublic class OrderRepository {}\n',
+      'Data/ShopDbContext.cs': 'namespace Shop;\npublic class ShopDbContext {}\n',
+      'Pages/Orders.razor': '@page "/orders"\n@inject IOrderService Orders\n<OrderRow />\n',
+      'Pages/OrderRow.razor': '<tr></tr>\n',
+    };
+    const paths = Object.keys(files);
+    const f = scanFacts({
+      root: '',
+      paths,
+      read: (p) => files[p] ?? '',
+      repoName: 'shop',
+      components: true,
+    });
+    const links = f.componentLinks
+      .map((l) => `${l.from} → ${l.to}: ${(l.uses ?? []).join(', ')}`)
+      .sort();
+    expect(links).toEqual([
+      'Controllers → Services: IOrderService',
+      'Pages → Services: IOrderService',
+      'Services → Data: OrderRepository',
+    ]);
+    expect(f.componentLinks.find((l) => l.from === 'Controllers')!.evidence).toMatchObject({
+      file: 'Controllers/OrdersController.cs',
+      line: 3,
+      note: 'uses IOrderService',
+    });
+  });
 });
 
 describe('filesToRead', () => {
