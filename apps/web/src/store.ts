@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { applyChanges, removedRecords, type ChangeSet, type MutationResult } from '@archlens/core';
 import { can, isModelError, type LandscapeSnapshot, type Permission } from '@archlens/model';
 import type { AccessInfo, DataClient } from './data/client';
-import type { CodeActivity, PresencePeer } from '@archlens/core';
+import type { CodeActivity, LandscapeUptime, PresencePeer } from '@archlens/core';
 
 export type Selection =
   | { kind: 'object'; id: string }
@@ -65,6 +65,8 @@ interface State {
   flash: Record<string, number>;
   /** Pushes to the code of objects in this landscape (from Git webhooks), per object. */
   codeActivity: CodeActivity;
+  /** What an uptime monitor (Watchkeeper, through Atrium) says about this landscape's services. */
+  uptime: (LandscapeUptime & { landscapeId: string }) | null;
 }
 
 export const useStore = create<State>(() => ({
@@ -91,6 +93,7 @@ export const useStore = create<State>(() => ({
   peers: [],
   me: null,
   codeActivity: {},
+  uptime: null,
   agentEditing: null,
   flash: {},
 }));

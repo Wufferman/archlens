@@ -3,7 +3,11 @@ import {
   createServices,
   GITHUB_COM,
   presenceColor,
+  runningServices,
+  uptimeOf,
   type GitClient,
+  type LandscapeUptime,
+  type UptimeAnswer,
   type ChangeEvent,
   type LiveEvent,
   type PresenceLocation,
@@ -154,6 +158,53 @@ export class LocalClient implements LocalDataClient {
 
   async map() {
     return json({ local: await this.svc.workspace(), remotes: [] });
+  }
+
+  /**
+   * The demo has no Watchkeeper: it makes up what one would say. Everything is up, except that in production the
+   * first app another service needs is down (with an open incident) and the first store (or else another app) is degraded, so the views
+   * show all three states.
+   */
+  async uptime(landscapeId: string): Promise<LandscapeUptime> {
+    const snap = await this.svc.landscapes.snapshot(landscapeId);
+    const services = runningServices(snap, '').sort((a, b) =>
+      `${a.name}|${a.environment ?? ''}`.localeCompare(`${b.name}|${b.environment ?? ''}`),
+    );
+    const prod = (x: (typeof services)[number]) => /prod/i.test(x.environment ?? '');
+    const needed = new Set(services.flatMap((x) => x.dependsOn));
+    const down = services.find((x) => prod(x) && x.kind === 'app' && needed.has(x.id));
+    const degraded =
+      services.find((x) => prod(x) && x.kind === 'store' && x !== down) ??
+      services.find((x) => prod(x) && x.kind === 'app' && x !== down);
+    const now = Date.now();
+    const watchkeeper = 'https://wufferman.github.io/watchkeeper/';
+    const answer: UptimeAnswer = {
+      monitors: services.map((x, i) => ({
+        id: `m${i}`,
+        name: x.environment ? `${x.name} (${x.environment})` : x.name,
+        status: x === down ? 'down' : x === degraded ? 'degraded' : 'up',
+        since: new Date(
+          now - (x === down ? 7 : x === degraded ? 23 : 60 * 24 * 9) * 60_000,
+        ).toISOString(),
+        uptime30d: x === down ? 99.41 : x === degraded ? 99.87 : 100 - (i % 4) * 0.01,
+        source: { system: 'archlens', ref: x.id },
+        link: watchkeeper,
+      })),
+      incidents: down
+        ? [
+            {
+              id: 'i1',
+              title: `${down.name} is down`,
+              status: 'open',
+              severity: 'critical',
+              openedAt: new Date(now - 7 * 60_000).toISOString(),
+              monitors: [`m${services.indexOf(down)}`],
+              link: watchkeeper,
+            },
+          ]
+        : [],
+    };
+    return json(uptimeOf(snap, answer, 'archlens', 'Watchkeeper (simulated in the demo)'));
   }
 
   private bind() {

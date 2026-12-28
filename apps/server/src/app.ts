@@ -5,7 +5,7 @@ import Fastify, {
   type FastifyRequest,
   type FastifyServerOptions,
 } from 'fastify';
-import { createServices, type Services } from '@archlens/core';
+import { createServices, uptimeOf, type LandscapeUptime, type Services } from '@archlens/core';
 import {
   AGENT_AUTHOR,
   computeDiagramView,
@@ -330,8 +330,31 @@ export function buildApp(
   );
 
   const atrium = options.atrium?.settings.enabled
-    ? registerAtrium(app, svc, { ...options.atrium, version: options.version, sbomOf: git.sbomOf })
+    ? registerAtrium(app, svc, {
+        ...options.atrium,
+        fetch: options.atrium.fetch ?? options.fetch,
+        version: options.version,
+        sbomOf: git.sbomOf,
+      })
     : null;
+
+  // Which services are up, from an uptime monitor through Atrium (uptime.status@1); says why when there is none.
+  app.get<{ Params: Params }>(
+    '/api/landscapes/:id/uptime',
+    async (req): Promise<LandscapeUptime> => {
+      const snap = await svc.landscapes.snapshot(req.params.id);
+      if (!atrium)
+        return {
+          available: false,
+          reason: 'off',
+          message:
+            'Connect archlens to Atrium, with Watchkeeper there, to see which services are up',
+        };
+      const r = await atrium.uptime();
+      if (!r.ok) return { available: false, reason: r.reason, message: r.message };
+      return uptimeOf(snap, r.answer, 'archlens', r.provider);
+    },
+  );
 
   if (options.mcp?.enabled !== false)
     registerMcpRoute(app, svc, {

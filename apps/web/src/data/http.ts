@@ -1,5 +1,5 @@
 import { ModelError, type ModelErrorCode } from '@archlens/model';
-import type { GitClient, LiveEvent, PresenceLocation } from '@archlens/core';
+import type { GitClient, LandscapeUptime, LiveEvent, PresenceLocation } from '@archlens/core';
 import type {
   AccessInfo,
   AdminClient,
@@ -188,6 +188,7 @@ export class HttpClient implements DataClient {
   };
 
   map = () => this.get<MapData>('/map');
+  uptime = (id: string) => this.get<LandscapeUptime>(`/landscapes/${id}/uptime`);
 
   access = () => this.get<AccessInfo>('/access/me');
 

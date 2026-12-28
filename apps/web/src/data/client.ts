@@ -1,4 +1,10 @@
-import type { GitClient, LiveEvent, PresenceLocation, Services } from '@archlens/core';
+import type {
+  GitClient,
+  LandscapeUptime,
+  LiveEvent,
+  PresenceLocation,
+  Services,
+} from '@archlens/core';
 import type {
   CatalogLandscape,
   LandscapeLink,
@@ -116,6 +122,11 @@ export interface DataClient {
   info(): Promise<{ driver: string; persistent: boolean }>;
   /** Real-time updates and presence for one landscape at a time. */
   live(): LiveTransport;
+  /**
+   * Which services are up, degraded or down, from an uptime monitor through Atrium (uptime.status@1, served by
+   * Watchkeeper); simulated in the demo.
+   */
+  uptime(landscapeId: string): Promise<LandscapeUptime>;
 }
 
 /**
