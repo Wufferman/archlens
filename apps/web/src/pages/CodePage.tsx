@@ -34,6 +34,7 @@ import { Button, Spinner } from '../components/ui';
 import { client, useStore } from '../store';
 import { diagramPathFor, navigate } from '../lib/router';
 import { outline, type CodeSymbol } from '../lib/outline';
+import { highlightLines, languageOf, TOKEN_CLASS } from '../lib/highlight';
 
 const link = 'text-brand-600 hover:underline';
 
@@ -410,6 +411,11 @@ function SourceFile({
     return l;
   }, [text]);
   const symbols = useMemo(() => (text ? outline(path, text) : []), [path, text]);
+  // Very large files stay plain: colouring them would slow the page down.
+  const tokens = useMemo(
+    () => (lines.length <= 5000 ? highlightLines(languageOf(path), lines) : null),
+    [path, lines],
+  );
   const jump = (n: number) => {
     setLine(n);
     document.getElementById(`L${n}`)?.scrollIntoView({ block: 'center' });
@@ -458,7 +464,19 @@ function SourceFile({
                   <span className="w-12 shrink-0 select-none pr-3 text-right text-slate-400">
                     {i + 1}
                   </span>
-                  <span className="whitespace-pre pr-3">{l}</span>
+                  <span className="whitespace-pre pr-3">
+                    {tokens
+                      ? tokens[i]!.map((t, j) =>
+                          t.kind === 'plain' ? (
+                            t.text
+                          ) : (
+                            <span key={j} className={TOKEN_CLASS[t.kind]}>
+                              {t.text}
+                            </span>
+                          ),
+                        )
+                      : l}
+                  </span>
                 </div>
               ))}
             </code>

@@ -165,6 +165,12 @@ export function registerAtrium(app: FastifyInstance, svc: Services, o: AtriumOpt
     for (const l of wanted) {
       try {
         const bom = await o.sbomOf(l.id);
+        // What could not be read (a private repository without a token, …): passed on, so the reader can say so.
+        const meta = (bom as { metadata?: { properties?: { name: string; value: string }[] } })
+          .metadata;
+        for (const p of meta?.properties ?? [])
+          if (p.name === 'archlens:note')
+            notes.push({ name: 'archlens:note', value: `${l.name}: ${p.value}` });
         for (const c of bom.components as Record<string, unknown>[])
           components.push({
             ...c,

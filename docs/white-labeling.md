@@ -17,6 +17,19 @@ You can rebrand archlens with your own name, logo, favicon and colour scheme wit
 and dark mode. The C4 element colours stay fixed, because they tell readers what kind of element
 they are looking at.
 
+## In the app (admins)
+
+Administrators open **Branding** (on the landscapes page, or in the account menu) and set the name, accent
+colour, logo, favicon, support link and "Powered by archlens", with a live preview. Logos and favicons can be
+uploaded (PNG, JPEG, GIF, WebP, SVG or ICO, at most 400 kB) or given as an `https://` address. It is stored on
+the server (`PUT /api/admin/branding`, admins only; `GET /api/branding` is public so the sign-in page is branded)
+and applies to everyone at their next page load. Only what differs from the deployment's branding is stored:
+**Reset to the deployment's** goes back to `branding.json` and `BRAND_*`. In the browser demo it is kept in
+the browser.
+
+Precedence, lowest first: the built-in defaults, `VITE_BRAND_*`, `branding.json` (`BRAND_*`), then what admins
+set in the app.
+
 ## The installed app
 
 archlens is installable (a web app manifest, app icons and a service worker). The manifest

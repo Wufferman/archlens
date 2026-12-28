@@ -10,6 +10,7 @@ import { LandscapesPage } from './pages/LandscapesPage';
 import { MapPage } from './pages/MapPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { UsersPage } from './pages/UsersPage';
+import { BrandingPage } from './pages/BrandingPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { UmlPage } from './pages/UmlPage';
 import { CodePage } from './pages/CodePage';
@@ -146,6 +147,9 @@ export function App() {
       break;
     case 'users':
       page = <UsersPage />;
+      break;
+    case 'branding':
+      page = <BrandingPage />;
       break;
     case 'diagram':
       page = (

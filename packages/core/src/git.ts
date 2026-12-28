@@ -331,3 +331,103 @@ export async function readmeOf(api: GitApi, ref: string, path: string): Promise<
     entries.find((e) => e.type === 'file' && /^readme(\.\w+)?$/i.test(e.name));
   return readme ? api.file(ref, readme.path) : null;
 }
+
+/** A repository someone can pick to add to the model. */
+export interface RepoListing {
+  /** owner/name */
+  fullName: string;
+  webUrl: string;
+  description: string;
+  private: boolean;
+  defaultBranch: string;
+  updatedAt: string;
+}
+
+/**
+ * The repositories on a host the token can see (most recently changed first), filtered by `query`.
+ * Gitea: its repository search, which includes private repositories the token may read. GitHub: the token's own
+ * repositories; anonymously, a search for `query` (nothing without one).
+ */
+export async function listRepositories(
+  host: GitHost,
+  token: string | undefined,
+  query = '',
+  fetchFn: typeof fetch = fetch,
+): Promise<RepoListing[]> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (host.kind === 'github') {
+    headers.Accept = 'application/vnd.github+json';
+    headers['X-GitHub-Api-Version'] = '2022-11-28';
+  }
+  if (token) headers.Authorization = host.kind === 'gitea' ? `token ${token}` : `Bearer ${token}`;
+  const q = query.trim().slice(0, 100);
+  let url: string;
+  if (host.kind === 'gitea')
+    url = `${host.apiUrl}/repos/search?${new URLSearchParams({ q, limit: '50', sort: 'updated', order: 'desc' })}`;
+  else if (token) url = `${host.apiUrl}/user/repos?per_page=100&sort=updated`;
+  else if (q)
+    url = `${host.apiUrl}/search/repositories?${new URLSearchParams({ q, per_page: '30' })}`;
+  else return [];
+  let res: Response;
+  try {
+    res = await fetchFn(url, { headers });
+  } catch (e) {
+    throw new GitError(`Could not reach ${host.name}: ${(e as Error).message}`, 0);
+  }
+  if (!res.ok)
+    throw new GitError(
+      res.status === 401 || res.status === 403
+        ? `${host.name} refused the repository list: check the token or connect your account`
+        : `${host.name} answered ${res.status}`,
+      res.status,
+      res.status === 401 || res.status === 403,
+    );
+  let body = (await res.json()) as unknown;
+  // Anonymous GitHub search matches names: a query that is an account name also lists that account's repositories.
+  if (host.kind === 'github' && !token && /^[\w-]{1,39}$/.test(q)) {
+    const own = await fetchFn(
+      `${host.apiUrl}/users/${encodeURIComponent(q)}/repos?per_page=100&sort=updated`,
+      {
+        headers,
+      },
+    ).catch(() => null);
+    if (own?.ok) {
+      const items = ((body as { items?: unknown[] }).items ?? []) as { full_name?: string }[];
+      const mine = (await own.json()) as { full_name?: string }[];
+      body = [...mine, ...items.filter((i) => !mine.some((m) => m.full_name === i.full_name))];
+    }
+  }
+  const raw = (
+    Array.isArray(body)
+      ? body
+      : ((body as { data?: unknown[]; items?: unknown[] }).data ??
+        (body as { items?: unknown[] }).items ??
+        [])
+  ) as {
+    full_name?: string;
+    html_url?: string;
+    description?: string | null;
+    private?: boolean;
+    default_branch?: string;
+    updated_at?: string;
+    archived?: boolean;
+  }[];
+  const needle = q.toLowerCase();
+  return raw
+    .filter((r) => r.full_name && r.html_url && !r.archived)
+    .filter(
+      (r) =>
+        !needle ||
+        host.kind !== 'github' ||
+        !token ||
+        `${r.full_name} ${r.description ?? ''}`.toLowerCase().includes(needle),
+    )
+    .map((r) => ({
+      fullName: r.full_name!,
+      webUrl: r.html_url!.replace(/\/+$/, ''),
+      description: r.description ?? '',
+      private: !!r.private,
+      defaultBranch: r.default_branch ?? '',
+      updatedAt: r.updated_at ?? '',
+    }));
+}

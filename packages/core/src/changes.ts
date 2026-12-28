@@ -23,6 +23,7 @@ const SNAPSHOT_KEYS: Record<SnapshotEntityName, keyof Omit<LandscapeSnapshot, 'l
   diagramObjects: 'diagramObjects',
   diagramConnections: 'diagramConnections',
   flows: 'flows',
+  zones: 'zones',
   environments: 'environments',
   pipelines: 'pipelines',
   deployments: 'deployments',

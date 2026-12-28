@@ -29,6 +29,7 @@ for (const s of buildDemoWorkspace())
     await tx.diagramObjects.insert(s.diagramObjects);
     await tx.diagramConnections.insert(s.diagramConnections);
     await tx.flows.insert(s.flows);
+    await tx.zones.insert(s.zones);
     await tx.environments.insert(s.environments);
     await tx.pipelines.insert(s.pipelines);
     await tx.deployments.insert(s.deployments);

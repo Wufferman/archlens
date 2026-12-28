@@ -12,8 +12,11 @@ import { fetchAuth, SIGNED_OUT_EVENT, takeAuthError, type AuthInfo } from './lib
 import { LoginPage } from './pages/LoginPage';
 import { watchForUpdates } from './lib/version';
 import { setUpInstall } from './lib/pwa';
+import { connectAtriumFrame } from './lib/atrium-frame';
 
 const DEMO_BUILD = import.meta.env.VITE_DEMO_MODE === 'true';
+// Inside Atrium: change pages in place when Atrium's menu is used, and tell Atrium where we are.
+connectAtriumFrame();
 const root = createRoot(document.getElementById('root')!);
 
 async function startLocal(opts: { inMemory?: boolean } = {}): Promise<DataClient> {

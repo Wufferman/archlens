@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createGitService,
   GitError,
+  hostFor,
   toCycloneDx,
   TtlCache,
   type CodeActivity,
@@ -223,6 +224,18 @@ export function registerGit(
     '/api/git/commits',
     read((s, q) => s.commits(need(q.repo, 'repo'), q.ref ?? '', q.path ?? '')),
   );
+  app.get<{ Querystring: { host?: string; q?: string } }>(
+    '/api/git/repositories',
+    async (req, reply) => {
+      try {
+        const s = await serviceFor(req, reply, 'read');
+        reply.header('cache-control', 'private, max-age=30');
+        return await s.repositories(need(req.query.host, 'host'), req.query.q ?? '');
+      } catch (e) {
+        return fail(reply, e);
+      }
+    },
+  );
   app.get<Q>(
     '/api/git/pulls',
     read((s, q) => s.pulls(need(q.repo, 'repo'))),
@@ -270,6 +283,17 @@ export function registerGit(
         cache,
       });
       const { inventories, notes } = await s.inventory(snapshot);
+      // The SBOM is read with the instance's own token (no person asks): without one, only public code is read.
+      const used = new Set(
+        snapshot.objects.flatMap((o) =>
+          o.source?.repo ? [hostFor(cfg.hosts, o.source.repo)?.host.id] : [],
+        ),
+      );
+      const tokenless = cfg.hosts.filter((h) => !h.token && used.has(h.id));
+      if (notes.some((n) => n.includes('could not read')) && tokenless.length)
+        notes.push(
+          `${tokenless.map((h) => h.name).join(', ')} has no instance token (${tokenless.map((h) => `${h.id.toUpperCase()}_TOKEN`).join(', ')}): archlens reads code for SBOMs with its own token, so private repositories cannot be read.`,
+        );
       return toCycloneDx(snapshot.landscape, inventories, { version: options.version, notes });
     });
   };

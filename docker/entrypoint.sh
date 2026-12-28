@@ -16,7 +16,8 @@ API_UPSTREAM="http://127.0.0.1:${PORT}" envsubst '${API_UPSTREAM}' \
   < /etc/archlens/nginx.conf.template \
   | sed "s/listen 80;/listen ${WEB_PORT};/" > /tmp/nginx/conf.d/default.conf
 
-node --enable-source-maps /app/dist/main.js &
+# No --enable-source-maps: it keeps every source map in memory (about 17 MB).
+node /app/dist/main.js &
 server=$!
 nginx -e stderr -c /etc/archlens/nginx.conf -g 'daemon off;' &
 web=$!

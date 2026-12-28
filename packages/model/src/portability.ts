@@ -21,6 +21,7 @@ export function toExportDocument(snapshot: LandscapeSnapshot): ExportDocument {
     diagramObjects: snapshot.diagramObjects,
     diagramConnections: snapshot.diagramConnections,
     flows: snapshot.flows,
+    zones: snapshot.zones,
     environments: snapshot.environments,
     pipelines: snapshot.pipelines,
     deployments: snapshot.deployments,
@@ -78,6 +79,8 @@ export const EXPORT_UPGRADERS: Record<
         }))
       : doc.objects,
   }),
+  // v7 → v8 (archlens 0.10): coloured zones that group systems.
+  7: (doc) => ({ ...doc, version: 8, zones: doc.zones ?? [] }),
 };
 
 /** Bring an older export document up to the current format version. */
@@ -140,6 +143,7 @@ export function integrityProblems(s: LandscapeSnapshot): string[] {
     ...s.diagramObjects,
     ...s.diagramConnections,
     ...s.flows,
+    ...s.zones,
     ...s.environments,
     ...s.pipelines,
     ...s.deployments,
@@ -183,6 +187,9 @@ export function integrityProblems(s: LandscapeSnapshot): string[] {
         problems.push(`flow ${f.name}: step connection missing`);
     }
   }
+  for (const z of s.zones)
+    for (const oid of z.objectIds)
+      if (!objects.has(oid)) problems.push(`zone ${z.name}: object ${oid} missing`);
   const environments = indexById(s.environments);
   for (const p of s.pipelines) {
     for (const oid of p.objectIds)
@@ -290,6 +297,12 @@ export function remapSnapshot(
       landscapeId,
       diagramId: id(f.diagramId),
       steps: f.steps.map((st) => ({ ...st, id: id(st.id), connectionId: id(st.connectionId) })),
+    })),
+    zones: s.zones.map((z) => ({
+      ...z,
+      id: id(z.id),
+      landscapeId,
+      objectIds: z.objectIds.map(id),
     })),
     environments: s.environments.map((e) => ({ ...e, id: id(e.id), landscapeId })),
     pipelines: s.pipelines.map((p) => ({

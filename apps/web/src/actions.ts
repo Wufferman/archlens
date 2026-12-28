@@ -285,6 +285,23 @@ export async function setConnectionBend(
   );
 }
 
+// --- Zones (coloured groups of systems on the system landscape) -------------------------------
+
+export async function createZone(input: { name: string; color: string; objectIds?: string[] }) {
+  return (await mutate(() => client().zones.create(L(), input)))?.data ?? null;
+}
+
+export async function saveZone(
+  id: string,
+  patch: { name?: string; description?: string; color?: string; objectIds?: string[] },
+) {
+  return (await mutate(() => client().zones.update(id, patch)))?.data ?? null;
+}
+
+export async function deleteZone(id: string) {
+  await mutate(() => client().zones.delete(id));
+}
+
 // --- Flows (not part of undo history; edited in their own panel) -------------------------------
 
 export async function createFlow(diagramId: string, name: string) {
@@ -302,4 +319,41 @@ export async function saveFlow(
 export async function deleteFlow(id: string) {
   await mutate(() => client().flows.delete(id));
   useStore.setState({ flowPlay: null });
+}
+
+/** Objects for repositories picked from a Git host: one per repository, bound to it, placed in a row. */
+export async function createObjectsFromRepos(
+  type: ObjectType,
+  repos: { name: string; repo: string; description: string }[],
+  diagramId: string,
+  x: number,
+  y: number,
+) {
+  const inputs = repos.map((r, i) => ({
+    id: uuidv7(),
+    type,
+    name: r.name,
+    description: r.description.slice(0, 500),
+    source: { repo: r.repo, ref: '', path: '' },
+    placement: { id: uuidv7(), diagramId, x: x + (i % 4) * 260, y: y + Math.floor(i / 4) * 160 },
+  }));
+  const created: string[] = [];
+  await perform(`add ${repos.length} from Git`, async () => {
+    for (const input of inputs) {
+      const r = await mutate(() => client().objects.create(L(), input));
+      if (ok(r)) created.push(input.id);
+    }
+    if (!created.length) return null;
+    return {
+      undo: async () => {
+        for (const id of created) await mutate(() => client().objects.delete(id));
+      },
+      redo: async () => {
+        for (const input of inputs.filter((i) => created.includes(i.id)))
+          await mutate(() => client().objects.create(L(), input));
+      },
+    };
+  });
+  if (created.length === 1) useStore.setState({ selection: { kind: 'object', id: created[0]! } });
+  return created.length;
 }

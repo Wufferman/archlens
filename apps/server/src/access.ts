@@ -48,6 +48,8 @@ export interface UserView extends UserRecord {
 export function permissionFor(method: string, route: string | undefined): Permission | null {
   if (!route || !route.startsWith('/api/')) return null;
   if (route === '/api/health' || route.startsWith('/api/auth')) return null;
+  // Branding is shown on the sign-in page; changing it is /api/admin/branding.
+  if (route === '/api/branding' && method === 'GET') return null;
   // Other archlens instances authenticate with their connection key.
   if (route.startsWith('/api/federation/peer/')) return null;
   // Git push webhooks are signed with GIT_WEBHOOK_SECRET.

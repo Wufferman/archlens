@@ -24,6 +24,7 @@ import { changeCount, registerMetrics } from './observability/metrics';
 import { registerFederation } from './federation';
 import { loadIdentity, newIdentity, type Identity, type StoredIdentity } from './federation-crypto';
 import { registerAccess, type Access } from './access';
+import { registerBranding } from './branding';
 import { DEFAULT_GIT, type GitConfig } from './git/config';
 import { registerGit } from './git/routes';
 import { landscapeEvents, registerAtrium, type AtriumOptions } from './atrium';
@@ -111,6 +112,7 @@ export function buildApp(
   });
   // Roles: who may do what (after sign-in has identified the caller), and sharing settings.
   const access = registerAccess(app, repo, svc, auth);
+  registerBranding(app, access);
 
   app.setErrorHandler((err, req, reply) => {
     if (isModelError(err)) {
@@ -260,6 +262,13 @@ export function buildApp(
     svc.flows.update(req.params.id, req.body),
   );
   app.delete<{ Params: Params }>('/api/flows/:id', (req) => svc.flows.delete(req.params.id));
+  app.post<{ Params: Params }>('/api/landscapes/:id/zones', async (req, reply) =>
+    reply.status(201).send(await svc.zones.create(req.params.id, req.body)),
+  );
+  app.patch<{ Params: Params }>('/api/zones/:id', (req) =>
+    svc.zones.update(req.params.id, req.body),
+  );
+  app.delete<{ Params: Params }>('/api/zones/:id', (req) => svc.zones.delete(req.params.id));
 
   // Declarative sync (used by the MCP server and the AI prompt helper)
   app.get<{ Params: Params }>('/api/landscapes/:id/spec', (req) =>

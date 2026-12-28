@@ -110,6 +110,7 @@ function makeTx(db: Db): RepositoryTx {
       EntityMap['diagramConnections']
     >,
     flows: store(db, 'flows') as ScopedStore<EntityMap['flows']>,
+    zones: store(db, 'zones') as ScopedStore<EntityMap['zones']>,
     environments: store(db, 'environments') as ScopedStore<EntityMap['environments']>,
     pipelines: store(db, 'pipelines') as ScopedStore<EntityMap['pipelines']>,
     deployments: store(db, 'deployments') as ScopedStore<EntityMap['deployments']>,
@@ -131,6 +132,7 @@ export class SqlRepository implements Repository {
   readonly diagramObjects: RepositoryTx['diagramObjects'];
   readonly diagramConnections: RepositoryTx['diagramConnections'];
   readonly flows: RepositoryTx['flows'];
+  readonly zones: RepositoryTx['zones'];
   readonly environments: RepositoryTx['environments'];
   readonly pipelines: RepositoryTx['pipelines'];
   readonly deployments: RepositoryTx['deployments'];
@@ -154,6 +156,7 @@ export class SqlRepository implements Repository {
     this.diagramObjects = tx.diagramObjects;
     this.diagramConnections = tx.diagramConnections;
     this.flows = tx.flows;
+    this.zones = tx.zones;
     this.environments = tx.environments;
     this.pipelines = tx.pipelines;
     this.deployments = tx.deployments;

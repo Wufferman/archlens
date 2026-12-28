@@ -44,6 +44,8 @@ A complex landscape: one system of the demo's Retail Group, with what calls it a
 - **Editor.** Drag-and-drop, inline rename, side panel, model tree with search, add existing
   objects, auto-layout (ELK), undo/redo, keyboard shortcuts, dark mode.
 - **Flows.** Step-by-step stories over the connections of a diagram, with a play mode.
+- **Zones.** Coloured groups of systems on the system landscape (a network, a business area, a trust
+  boundary). A system can be in several zones; their frames cross on the diagram.
 - **UML views, derived from the model.** Open **UML** next to **Diagrams** for sequence
   diagrams (System Sequence Diagrams, or the apps or components inside), use case, component
   (with provided interfaces) and deployment diagrams. Nothing to draw: they come from your

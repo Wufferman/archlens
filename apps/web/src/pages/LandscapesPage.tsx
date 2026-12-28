@@ -51,6 +51,15 @@ export function LandscapesPage() {
               Users
             </Button>
           )}
+          {isAdmin && (
+            <Button
+              variant="ghost"
+              onClick={() => navigate('/branding')}
+              data-testid="open-branding"
+            >
+              Branding
+            </Button>
+          )}
           {canManage && (
             <Button variant="ghost" onClick={importLandscapeJson}>
               Import JSON

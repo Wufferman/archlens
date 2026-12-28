@@ -7,6 +7,7 @@ import {
   GitError,
   gitApi,
   hostFor,
+  listRepositories,
   readmeOf,
   type GitApi,
   type GitCommit,
@@ -15,6 +16,7 @@ import {
   type GitHost,
   type GitPull,
   type RepoInfo,
+  type RepoListing,
 } from './git';
 import {
   inventoryFilesToRead,
@@ -46,6 +48,8 @@ export interface GitClient {
   readme(repo: string, ref: string, path: string): Promise<GitFile | null>;
   commits(repo: string, ref: string, path: string): Promise<GitCommit[]>;
   pulls(repo: string): Promise<GitPull[]>;
+  /** Repositories on a host to add to the model (see listRepositories). */
+  repositories(hostId: string, query: string): Promise<RepoListing[]>;
   /** Read the code bound to a system or app and propose the model from it. */
   scan(landscapeId: string, objectId: string): Promise<ScanProposal>;
   /** Pushes to bound code since someone last looked (from webhooks); empty without a server. */
@@ -113,6 +117,7 @@ export interface GitService {
   readme(repo: string, ref: string, path: string): Promise<GitFile | null>;
   commits(repo: string, ref: string, path: string): Promise<GitCommit[]>;
   pulls(repo: string): Promise<GitPull[]>;
+  repositories(hostId: string, query: string): Promise<RepoListing[]>;
   scan(snapshot: LandscapeSnapshot, objectId: string): Promise<ScanProposal>;
   /**
    * What each app and store runs: packages from lockfiles and manifests, images from
@@ -173,6 +178,14 @@ export function createGitService(opts: GitServiceOptions): GitService {
       cached(repo, `file|${ref}|${clean(path)}`, (api) => api.file(ref, clean(path))),
     readme: (repo, ref, path) =>
       cached(repo, `readme|${ref}|${clean(path)}`, (api) => readmeOf(api, ref, clean(path))),
+    repositories: (hostId, query) => {
+      const host = opts.hosts.find((h) => h.id === hostId);
+      if (!host) throw new GitError(`No Git host ${hostId} is set up`, 404);
+      const token = opts.token(host);
+      return cache.get(`${token ? `t:${token}` : 'anon'}|${host.id}|repos|${query}`, () =>
+        listRepositories(host, token, query, opts.fetch),
+      );
+    },
     commits: (repo, ref, path) =>
       cached(repo, `commits|${ref}|${clean(path)}`, (api) => api.commits(ref, clean(path), 10)),
     pulls: (repo) => cached(repo, 'pulls', (api) => api.pulls(10)),

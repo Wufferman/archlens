@@ -1,5 +1,5 @@
 import { descendantsOf } from './rules';
-import type { Flow, Host, LandscapeSnapshot, Pipeline } from './schemas';
+import type { Flow, Host, LandscapeSnapshot, Pipeline, Zone } from './schemas';
 
 /** The set of records a delete operation removes or rewrites. Computed purely from a snapshot. */
 export interface DeletionPlan {
@@ -17,6 +17,8 @@ export interface DeletionPlan {
   deploymentIds: string[];
   /** Pipelines that survive but lose references to deleted objects or environments. */
   pipelineUpdates: Pipeline[];
+  /** Zones that survive but lose deleted objects. */
+  zoneUpdates: Zone[];
   /** Hosts removed (host deletion: the host and every host nested in it). */
   hostIds: string[];
   /** Hosts that survive but lose references to deleted objects or environments. */
@@ -37,6 +39,7 @@ export function emptyPlan(): DeletionPlan {
     environmentIds: [],
     deploymentIds: [],
     pipelineUpdates: [],
+    zoneUpdates: [],
     hostIds: [],
     hostUpdates: [],
     linkIds: [],
@@ -77,6 +80,11 @@ function finishPlan(
     const kept = p.objectIds.filter((id) => !objectIds.has(id));
     if (kept.length !== p.objectIds.length) pipelineUpdates.push({ ...p, objectIds: kept });
   }
+  const zoneUpdates: Zone[] = [];
+  for (const z of snapshot.zones) {
+    const kept = z.objectIds.filter((id) => !objectIds.has(id));
+    if (kept.length !== z.objectIds.length) zoneUpdates.push({ ...z, objectIds: kept });
+  }
   const hostUpdates: Host[] = [];
   for (const h of snapshot.hosts) {
     const kept = h.objectIds.filter((id) => !objectIds.has(id));
@@ -93,6 +101,7 @@ function finishPlan(
     environmentIds: [],
     deploymentIds,
     pipelineUpdates,
+    zoneUpdates,
     hostIds: [],
     hostUpdates,
     linkIds: snapshot.links
@@ -213,6 +222,7 @@ export function planIsEmpty(plan: DeletionPlan): boolean {
       plan.environmentIds.length +
       plan.deploymentIds.length +
       plan.pipelineUpdates.length +
+      plan.zoneUpdates.length +
       plan.hostIds.length +
       plan.hostUpdates.length +
       plan.linkIds.length ===

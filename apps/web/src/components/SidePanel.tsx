@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { UptimeSection } from './Uptime';
+import { saveZone } from '../actions';
 import {
   childDiagramOf,
   computeDiagramView,
@@ -199,6 +200,9 @@ function ObjectPanel({
         </>
       )}
       <UptimeSection objectId={object.id} />
+      {(object.type === 'system' || object.type === 'actor') && (
+        <ZoneChips objectId={object.id} readOnly={ro} />
+      )}
       {object.links.length > 0 && (
         <Section title="Links">
           {object.links.map((l) => (
@@ -500,5 +504,51 @@ export function SidePanel(props: Props) {
       </button>
       {content}
     </aside>
+  );
+}
+
+/** The zones a system is in: click one to take it in or out (zones are made in the Zones panel). */
+function ZoneChips({ objectId, readOnly }: { objectId: string; readOnly: boolean }) {
+  const zones = useStore((s) => s.snapshot?.zones ?? []);
+  if (!zones.length) return null;
+  const sorted = [...zones].sort((a, b) => a.name.localeCompare(b.name));
+  const shown = readOnly ? sorted.filter((z) => z.objectIds.includes(objectId)) : sorted;
+  if (!shown.length) return null;
+  return (
+    <div className="space-y-1.5" data-testid="object-zones">
+      <div className="text-xs font-medium text-slate-500">Zones</div>
+      <div className="flex flex-wrap gap-1.5">
+        {shown.map((z) => {
+          const inZone = z.objectIds.includes(objectId);
+          return (
+            <button
+              key={z.id}
+              type="button"
+              disabled={readOnly}
+              aria-pressed={inZone}
+              title={
+                readOnly ? z.name : inZone ? `Take it out of ${z.name}` : `Put it in ${z.name}`
+              }
+              className="rounded-full border px-2 py-0.5 text-xs font-medium transition disabled:cursor-default"
+              style={
+                inZone
+                  ? { borderColor: z.color, background: `${z.color}22`, color: z.color }
+                  : { borderColor: `${z.color}55`, color: 'var(--muted, #94a3b8)' }
+              }
+              onClick={() =>
+                void saveZone(z.id, {
+                  objectIds: inZone
+                    ? z.objectIds.filter((id) => id !== objectId)
+                    : [...z.objectIds, objectId],
+                })
+              }
+            >
+              {inZone ? '✓ ' : '+ '}
+              {z.name}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

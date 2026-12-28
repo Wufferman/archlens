@@ -260,6 +260,21 @@ const V7_TABLES: Record<string, [string, ColumnKind][]> = {
 };
 const V7_INDEXES: Record<string, string[]> = { landscape_commits: ['landscape_id'] };
 
+/** Schema version 10 additions (frozen): zones on the system landscape. */
+const V10_TABLES: Record<string, [string, ColumnKind][]> = {
+  zones: [
+    ['id', 'id'],
+    ['landscape_id', 'ref'],
+    ['name', 'name'],
+    ['description', 'text'],
+    ['zone_color', 'short'],
+    ['object_ids', 'json'],
+    ['created_at', 'time'],
+    ['updated_at', 'time'],
+  ],
+};
+const V10_INDEXES: Record<string, string[]> = { zones: ['landscape_id'] };
+
 async function createTables(
   db: Kysely<any>,
   driver: SqlDriver,
@@ -377,6 +392,13 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
         .alterTable('model_objects')
         .addColumn('code_source', sql.raw(columnType('json')) as any)
         .execute();
+    },
+  },
+  {
+    // archlens 0.10: coloured zones that group systems (a system may be in several). New table only.
+    name: '0010_zones',
+    async up(db, driver) {
+      await createTables(db, driver, V10_TABLES, V10_INDEXES);
     },
   },
   // Append new migrations here.

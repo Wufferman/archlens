@@ -140,6 +140,39 @@ export const SyncHostSchema = z
   })
   .strict();
 
+/**
+ * A flow: steps along connections, played on one diagram. `diagram` is the object whose diagram shows it
+ * (a system for its apps); without it, the context diagram. Each step names a connection by its ends, one listed
+ * in this spec or already in the model.
+ */
+export const SyncFlowSchema = z
+  .object({
+    name: SName,
+    description: SDescription.optional(),
+    diagram: SPath.optional(),
+    steps: z
+      .array(
+        z.object({ from: SPath, to: SPath, description: z.string().max(500).optional() }).strict(),
+      )
+      .min(1)
+      .max(50),
+  })
+  .strict();
+
+/** A zone on the system landscape: a coloured group of systems (and people); a system may be in several zones. */
+export const SyncZoneSchema = z
+  .object({
+    name: SName,
+    description: SDescription.optional(),
+    color: z
+      .string()
+      .trim()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    systems: z.array(SPath).max(1000),
+  })
+  .strict();
+
 export const SyncSpecSchema = z
   .object({
     actors: z.array(SyncActorSchema).max(500).optional(),
@@ -149,6 +182,8 @@ export const SyncSpecSchema = z
     pipelines: z.array(SyncPipelineSchema).max(200).optional(),
     deployments: z.array(SyncDeploymentSchema).max(2000).optional(),
     hosts: z.array(SyncHostSchema).max(500).optional(),
+    flows: z.array(SyncFlowSchema).max(200).optional(),
+    zones: z.array(SyncZoneSchema).max(200).optional(),
   })
   .strict();
 export type SyncSpec = z.infer<typeof SyncSpecSchema>;
@@ -178,6 +213,8 @@ export type SyncOperation =
   | { op: 'deleteObject'; id: string; name: string }
   | {
       op: 'createConnection';
+      /** Lets a flow in the same plan step along this connection. */
+      key: string;
       from: SyncRef;
       to: SyncRef;
       label: string;
@@ -190,6 +227,21 @@ export type SyncOperation =
       patch: Partial<Pick<Connection, 'description' | 'technology' | 'direction'>>;
     }
   | { op: 'deleteConnection'; id: string; label: string }
+  | {
+      op: 'upsertFlow';
+      id: string | null;
+      name: string;
+      /** The object whose diagram shows the flow; null: the context diagram. */
+      diagram: SyncRef | null;
+      description?: string;
+      steps: { connection: SyncRef; description: string }[];
+    }
+  | {
+      op: 'upsertZone';
+      id: string | null;
+      name: string;
+      fields: { description?: string; color?: string; members?: SyncRef[] };
+    }
   | { op: 'createEnvironment'; key: string; name: string; description: string }
   | { op: 'updateEnvironment'; id: string; name: string; patch: { description: string } }
   | {
@@ -454,6 +506,9 @@ export function planSync(
   // --- connections ---------------------------------------------------------
   const keepConnections = new Set<string>();
   const listedIds = new Set<string>();
+  const refKey = (r: SyncRef) => ('id' in r ? `id:${r.id}` : `key:${r.key}`);
+  /** "from→to" (by ref) → the connection, existing or created in this plan. */
+  const connectionRefs = new Map<string, SyncRef>();
   for (const c of spec.connections ?? []) {
     const from = resolve(c.from, 'connection from');
     const to = resolve(c.to, 'connection to');
@@ -485,6 +540,7 @@ export function planSync(
       ) ?? candidates[0];
     if (existing) {
       keepConnections.add(existing.id);
+      connectionRefs.set(`${refKey(from.ref)}→${refKey(to.ref)}`, { id: existing.id });
       const patch: Partial<Pick<Connection, 'description' | 'technology' | 'direction'>> = {};
       if (c.description !== undefined && c.description !== existing.description)
         patch.description = c.description;
@@ -498,8 +554,11 @@ export function planSync(
       }
       continue;
     }
+    const key = `connection:${ops.length}`;
+    connectionRefs.set(`${refKey(from.ref)}→${refKey(to.ref)}`, { key });
     ops.push({
       op: 'createConnection',
+      key,
       from: from.ref,
       to: to.ref,
       label,
@@ -738,6 +797,100 @@ export function planSync(
     }
   }
 
+  // --- flows -----------------------------------------------------------------
+  for (const f of spec.flows ?? []) {
+    const what = `flow ${f.name}`;
+    const scope = f.diagram ? resolve(f.diagram, what) : null;
+    if (f.diagram && !scope) continue;
+    const steps: { connection: SyncRef; description: string }[] = [];
+    for (const st of f.steps) {
+      const from = resolve(st.from, what);
+      const to = resolve(st.to, what);
+      if (!from || !to) continue;
+      let connection = connectionRefs.get(`${refKey(from.ref)}→${refKey(to.ref)}`);
+      if (!connection && 'id' in from.ref && 'id' in to.ref) {
+        const fromId = from.ref.id;
+        const toId = to.ref.id;
+        const c = snapshot.connections.find((x) => x.originId === fromId && x.targetId === toId);
+        if (c) connection = { id: c.id };
+      }
+      if (!connection) {
+        warnings.push(`${what}: no connection ${from.path} → ${to.path}; that step is left out`);
+        continue;
+      }
+      steps.push({ connection, description: st.description ?? '' });
+    }
+    if (!steps.length) continue;
+    const existing = snapshot.flows.find((x) => norm(x.name) === norm(f.name));
+    if (
+      existing &&
+      existing.steps.length === steps.length &&
+      steps.every((st, i) => {
+        const cur = existing.steps[i]!;
+        return (
+          'id' in st.connection &&
+          st.connection.id === cur.connectionId &&
+          st.description === cur.description
+        );
+      })
+    )
+      continue;
+    ops.push({
+      op: 'upsertFlow',
+      id: existing?.id ?? null,
+      name: existing?.name ?? f.name,
+      diagram: scope?.ref ?? null,
+      ...(f.description !== undefined ? { description: f.description } : {}),
+      steps,
+    });
+    summary.push(
+      `${existing ? '~' : '+'} flow ${f.name} (${steps.length} step${steps.length === 1 ? '' : 's'})`,
+    );
+  }
+
+  // --- zones -----------------------------------------------------------------
+  for (const zn of spec.zones ?? []) {
+    const what = `zone ${zn.name}`;
+    const existing = snapshot.zones.find((x) => norm(x.name) === norm(zn.name));
+    const fields: Extract<SyncOperation, { op: 'upsertZone' }>['fields'] = {};
+    const changed: string[] = [];
+    if (zn.description !== undefined && (!existing || existing.description !== zn.description)) {
+      fields.description = zn.description;
+      changed.push('description');
+    }
+    const color = zn.color?.toLowerCase();
+    if (color !== undefined && (!existing || existing.color !== color)) {
+      fields.color = color;
+      changed.push('color');
+    }
+    const members = zn.systems
+      .map((p) => resolve(p, what))
+      .filter((n): n is Node => {
+        if (!n) return false;
+        if (n.type === 'system' || n.type === 'actor') return true;
+        warnings.push(`${what}: ${n.path} is not a system or person; it is left out`);
+        return false;
+      })
+      .map((n) => n.ref);
+    const same =
+      existing &&
+      members.every((r) => 'id' in r) &&
+      sameList([...existing.objectIds].sort(), members.map((r) => (r as { id: string }).id).sort());
+    if (!same) {
+      fields.members = members;
+      changed.push('systems');
+    }
+    if (!existing) {
+      ops.push({ op: 'upsertZone', id: null, name: zn.name, fields });
+      summary.push(
+        `+ zone ${zn.name} (${members.length} system${members.length === 1 ? '' : 's'})`,
+      );
+    } else if (changed.length) {
+      ops.push({ op: 'upsertZone', id: existing.id, name: existing.name, fields });
+      summary.push(`~ zone ${existing.name}: ${changed.join(', ')}`);
+    }
+  }
+
   return { operations: ops, summary, warnings };
 }
 
@@ -921,6 +1074,12 @@ export function toSyncSpec(s: LandscapeSnapshot): SyncSpec {
           runs: h.objectIds.filter((id) => index.has(id)).map((id) => pathOf(index.get(id)!)),
         }));
     })(),
+    zones: [...s.zones].sort(byName).map((z) => ({
+      name: z.name,
+      ...(z.description ? { description: z.description } : {}),
+      color: z.color,
+      systems: z.objectIds.filter((id) => index.has(id)).map((id) => pathOf(index.get(id)!)),
+    })),
   };
   return spec;
 }

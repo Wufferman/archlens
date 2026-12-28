@@ -142,6 +142,40 @@ export const FlowSchema = z.object({
 });
 export type Flow = z.infer<typeof FlowSchema>;
 
+/** A zone's colour: #rrggbb. */
+export const ZoneColorSchema = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, 'Use a colour such as #0ea5e9')
+  .transform((c) => c.toLowerCase());
+export const ZONE_COLORS = [
+  '#0ea5e9',
+  '#22c55e',
+  '#f59e0b',
+  '#ef4444',
+  '#a855f7',
+  '#14b8a6',
+  '#ec4899',
+  '#64748b',
+];
+
+/**
+ * A zone groups systems on the system landscape (a network, a business area, a trust boundary…). A system can be in
+ * several zones, so zones may overlap; each is drawn as a coloured frame around its systems.
+ */
+export const ZoneSchema = z.object({
+  id: IdSchema,
+  landscapeId: IdSchema,
+  name: Name,
+  description: Description.default(''),
+  color: ZoneColorSchema.default('#0ea5e9'),
+  /** The systems (and people) in it. */
+  objectIds: z.array(IdSchema).max(1000).default([]),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type Zone = z.infer<typeof ZoneSchema>;
+
 // ---------------------------------------------------------------------------
 // Delivery: where code lives, how it is built and deployed, and what each environment talks to.
 // Kept deliberately small so it stays easy to maintain: environments, pipelines (one per
@@ -332,6 +366,7 @@ export const LandscapeSnapshotSchema = z.object({
   diagramObjects: z.array(DiagramObjectSchema).default([]),
   diagramConnections: z.array(DiagramConnectionSchema).default([]),
   flows: z.array(FlowSchema).default([]),
+  zones: z.array(ZoneSchema).default([]),
   environments: z.array(EnvironmentSchema).default([]),
   pipelines: z.array(PipelineSchema).default([]),
   deployments: z.array(DeploymentSchema).default([]),
@@ -341,7 +376,7 @@ export const LandscapeSnapshotSchema = z.object({
 export type LandscapeSnapshot = z.infer<typeof LandscapeSnapshotSchema>;
 
 export const EXPORT_FORMAT = 'archlens.landscape';
-export const EXPORT_VERSION = 7;
+export const EXPORT_VERSION = 8;
 
 export const ExportDocumentSchema = LandscapeSnapshotSchema.extend({
   format: z.literal(EXPORT_FORMAT),
@@ -491,6 +526,26 @@ export const UpdateFlowInputSchema = z
   .partial()
   .strict();
 export type UpdateFlowInput = z.infer<typeof UpdateFlowInputSchema>;
+
+export const CreateZoneInputSchema = z.object({
+  id: IdSchema.optional(),
+  name: Name,
+  description: Description.optional(),
+  color: ZoneColorSchema.optional(),
+  objectIds: z.array(IdSchema).max(1000).optional(),
+});
+export type CreateZoneInput = z.infer<typeof CreateZoneInputSchema>;
+
+export const UpdateZoneInputSchema = z
+  .object({
+    name: Name,
+    description: Description,
+    color: ZoneColorSchema,
+    objectIds: z.array(IdSchema).max(1000),
+  })
+  .partial()
+  .strict();
+export type UpdateZoneInput = z.infer<typeof UpdateZoneInputSchema>;
 
 // --- delivery inputs ---
 

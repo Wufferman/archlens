@@ -15,6 +15,7 @@ import type {
   LandscapeSnapshot,
   ModelObject,
   ObjectType,
+  Zone,
 } from './schemas';
 
 export interface BuilderObjectOptions {
@@ -46,6 +47,7 @@ export class SnapshotBuilder {
       diagramObjects: [],
       diagramConnections: [],
       flows: [],
+      zones: [],
       environments: [],
       pipelines: [],
       deployments: [],
@@ -164,6 +166,21 @@ export class SnapshotBuilder {
     };
     this.snapshot.flows.push(f);
     return f;
+  }
+
+  zone(name: string, color: string, members: ModelObject[], description = ''): Zone {
+    const z: Zone = {
+      id: uuidv7(),
+      landscapeId: this.landscapeId,
+      name,
+      description,
+      color,
+      objectIds: members.map((o) => o.id),
+      createdAt: this.now,
+      updatedAt: this.now,
+    };
+    this.snapshot.zones.push(z);
+    return z;
   }
 
   environment(name: string, description = ''): Environment {

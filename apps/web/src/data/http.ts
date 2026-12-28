@@ -143,6 +143,12 @@ export class HttpClient implements DataClient {
     delete: (id) => this.del(`/flows/${id}`),
   };
 
+  zones: DataClient['zones'] = {
+    create: (landscapeId, input) => this.post(`/landscapes/${landscapeId}/zones`, input),
+    update: (id, input) => this.patch(`/zones/${id}`, input),
+    delete: (id) => this.del(`/zones/${id}`),
+  };
+
   private crud<K extends 'environments' | 'pipelines' | 'deployments' | 'hosts'>(
     kind: K,
   ): DataClient[K] {
@@ -199,6 +205,7 @@ export class HttpClient implements DataClient {
     removeUser: (key) => this.del(`/admin/users/${encodeURIComponent(key)}`),
     sharing: () => this.get('/admin/sharing'),
     setSharing: (landscapeId, rule) => this.put(`/admin/sharing/${landscapeId}`, rule),
+    setBranding: (b) => this.put('/admin/branding', b),
   };
 
   git: GitClient = {
@@ -209,6 +216,7 @@ export class HttpClient implements DataClient {
     readme: (repo, ref, path) => this.get(`/git/readme?${qs({ repo, ref, path })}`),
     commits: (repo, ref, path) => this.get(`/git/commits?${qs({ repo, ref, path })}`),
     pulls: (repo) => this.get(`/git/pulls?${qs({ repo })}`),
+    repositories: (host, q) => this.get(`/git/repositories?${qs({ host, q })}`),
     // Reading a whole repository takes a while.
     scan: (landscapeId, objectId) =>
       this.req('POST', `/landscapes/${landscapeId}/scan`, { objectId }, 120_000),

@@ -44,6 +44,8 @@ export interface AdminClient {
     landscapes: (CatalogLandscape & { rule: SharingRule })[];
   }>;
   setSharing(landscapeId: string, rule: SharingRule): Promise<SharingRule>;
+  /** Branding set in the app (empty fields fall back to the deployment's). */
+  setBranding(branding: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
 /** Everything the landscape map is drawn from. */
@@ -100,6 +102,7 @@ export interface DataClient {
   diagrams: Services['diagrams'];
   placements: Services['placements'];
   flows: Services['flows'];
+  zones: Services['zones'];
   environments: Services['environments'];
   pipelines: Services['pipelines'];
   deployments: Services['deployments'];

@@ -33,6 +33,9 @@ RUN --mount=type=secret,id=ca,required=false \
 FROM ${NODE_IMAGE} AS runtime
 # Reported by /api/health; the publish workflow sets it to the release (or branch) name.
 ARG ARCHLENS_VERSION=""
+# Memory: a small young generation (2 MB semi-spaces instead of 16) and two malloc arenas keep a quiet server
+# around 90-100 MB instead of peaking 30-40 MB higher; old-space (the real data) is not capped.
+ENV NODE_OPTIONS="--max-semi-space-size=2" MALLOC_ARENA_MAX=2
 ENV NODE_ENV=production \
     ARCHLENS_VERSION=${ARCHLENS_VERSION} \
     PORT=3000 \
@@ -48,4 +51,5 @@ VOLUME ["/data"]
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=6 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["node", "--enable-source-maps", "dist/main.js"]
+# No --enable-source-maps: it keeps every source map in memory (about 17 MB). Stack traces name the bundle.
+CMD ["node", "dist/main.js"]

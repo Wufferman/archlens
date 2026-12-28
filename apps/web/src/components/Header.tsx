@@ -274,6 +274,18 @@ export function UserMenu() {
                 Users and roles
               </button>
             )}
+            {access?.permissions.includes('admin') && (
+              <button
+                type="button"
+                className="w-full rounded-lg px-2.5 py-1.5 text-left text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                onClick={() => {
+                  setOpen(false);
+                  navigate('/branding');
+                }}
+              >
+                Branding
+              </button>
+            )}
             <button
               type="button"
               className="w-full rounded-lg px-2.5 py-1.5 text-left text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
