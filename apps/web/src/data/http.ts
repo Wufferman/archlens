@@ -199,6 +199,7 @@ export class HttpClient implements DataClient {
     removeUser: (key) => this.del(`/admin/users/${encodeURIComponent(key)}`),
     sharing: () => this.get('/admin/sharing'),
     setSharing: (landscapeId, rule) => this.put(`/admin/sharing/${landscapeId}`, rule),
+    setBranding: (b) => this.put('/admin/branding', b),
   };
 
   git: GitClient = {

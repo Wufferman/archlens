@@ -181,11 +181,41 @@ export function anchorAssetUrls(b: Branding, base: string): Branding {
   };
 }
 
-export async function loadBranding(): Promise<Branding> {
-  const b = anchorAssetUrls(
-    resolveBranding(buildTimeBranding(), await runtimeBranding()),
-    import.meta.env.BASE_URL,
-  );
+/** Where the demo keeps the branding an admin set (it has no server). */
+export const DEMO_BRANDING_KEY = 'archlens.branding';
+
+/** What admins set in Settings → Branding: the server's copy, or the demo's in this browser. */
+async function storedBranding(): Promise<unknown> {
+  if (import.meta.env.VITE_DEMO_MODE === 'true') {
+    try {
+      return JSON.parse(localStorage.getItem(DEMO_BRANDING_KEY) ?? '{}');
+    } catch {
+      return {};
+    }
+  }
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}api/branding`, { cache: 'no-cache' });
+    return res.ok ? await res.json() : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The deployment's branding (build time and branding.json), without what admins set in the app. */
+let deployment: unknown[] = [];
+export function deploymentBranding(): Branding {
+  return anchorAssetUrls(resolveBranding(...deployment), import.meta.env.BASE_URL);
+}
+
+/** Applies branding with `stored` (what an admin set) over the deployment's. */
+export function applyStoredBranding(stored: unknown): Branding {
+  const b = anchorAssetUrls(resolveBranding(...deployment, stored), import.meta.env.BASE_URL);
   applyBranding(b);
   return b;
+}
+
+export async function loadBranding(): Promise<Branding> {
+  const [runtime, stored] = await Promise.all([runtimeBranding(), storedBranding()]);
+  deployment = [buildTimeBranding(), runtime];
+  return applyStoredBranding(stored);
 }

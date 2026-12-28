@@ -24,6 +24,7 @@ import { changeCount, registerMetrics } from './observability/metrics';
 import { registerFederation } from './federation';
 import { loadIdentity, newIdentity, type Identity, type StoredIdentity } from './federation-crypto';
 import { registerAccess, type Access } from './access';
+import { registerBranding } from './branding';
 import { DEFAULT_GIT, type GitConfig } from './git/config';
 import { registerGit } from './git/routes';
 import { landscapeEvents, registerAtrium, type AtriumOptions } from './atrium';
@@ -111,6 +112,7 @@ export function buildApp(
   });
   // Roles: who may do what (after sign-in has identified the caller), and sharing settings.
   const access = registerAccess(app, repo, svc, auth);
+  registerBranding(app, access);
 
   app.setErrorHandler((err, req, reply) => {
     if (isModelError(err)) {
