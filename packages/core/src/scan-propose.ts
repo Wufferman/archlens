@@ -235,17 +235,18 @@ export function proposeFromScan(
         `${libraries.length} shared librar${libraries.length === 1 ? 'y' : 'ies'} found; scan an app to see its components.`,
       );
     spec.systems = [{ name: target.name, apps }];
+    const endOf = (ref: string, note = true): string | undefined => {
+      if (ref.startsWith('unit:')) return unitPath.get(ref.slice(5));
+      const host = ref.slice(5);
+      const o = byHost(host);
+      if (o && o.id !== target.id) return pathOf(o);
+      if (!o && note) unresolved.add(host);
+      return undefined;
+    };
     for (const l of facts.links) {
       const from = unitPath.get(l.from);
       if (!from) continue;
-      let to: string | undefined;
-      if (l.to.startsWith('unit:')) to = unitPath.get(l.to.slice(5));
-      else {
-        const host = l.to.slice(5);
-        const o = byHost(host);
-        if (o && o.id !== target.id) to = pathOf(o);
-        else if (!o) unresolved.add(host);
-      }
+      const to = endOf(l.to);
       if (!to || to === from) continue;
       connections.push({
         from,
@@ -255,6 +256,30 @@ export function proposeFromScan(
       });
       findings.push({ label: `${from} → ${to}`, evidence: [l.evidence] });
     }
+
+    // Flows found in the code: a front-end's calls to one resource and what serves them, on this system's diagram.
+    const flows: NonNullable<SyncSpec['flows']> = [];
+    for (const f of facts.flows) {
+      const steps = f.steps
+        .map((st) => ({
+          from: unitPath.get(st.from),
+          to: endOf(st.to, false),
+          description: st.description,
+        }))
+        .filter(
+          (st): st is { from: string; to: string; description: string } =>
+            !!st.from && !!st.to && st.from !== st.to,
+        );
+      if (!steps.length) continue;
+      const start = steps[0]!.from.slice(steps[0]!.from.lastIndexOf('/') + 1);
+      const name = `${humanize(f.name)} (${start})`;
+      flows.push({ name, diagram: target.name, steps });
+      findings.push({
+        label: `flow ${name}: ${[steps[0]!.from, ...steps.map((x) => x.to)].join(' → ')}`,
+        evidence: [f.evidence],
+      });
+    }
+    if (flows.length) spec.flows = flows;
 
     // CI workflows → pipelines shipping the apps they build.
     const repoName = parseRepoUrl(source.repo)?.name ?? 'repo';

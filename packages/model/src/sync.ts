@@ -140,6 +140,25 @@ export const SyncHostSchema = z
   })
   .strict();
 
+/**
+ * A flow: steps along connections, played on one diagram. `diagram` is the object whose diagram shows it
+ * (a system for its apps); without it, the context diagram. Each step names a connection by its ends, one listed
+ * in this spec or already in the model.
+ */
+export const SyncFlowSchema = z
+  .object({
+    name: SName,
+    description: SDescription.optional(),
+    diagram: SPath.optional(),
+    steps: z
+      .array(
+        z.object({ from: SPath, to: SPath, description: z.string().max(500).optional() }).strict(),
+      )
+      .min(1)
+      .max(50),
+  })
+  .strict();
+
 export const SyncSpecSchema = z
   .object({
     actors: z.array(SyncActorSchema).max(500).optional(),
@@ -149,6 +168,7 @@ export const SyncSpecSchema = z
     pipelines: z.array(SyncPipelineSchema).max(200).optional(),
     deployments: z.array(SyncDeploymentSchema).max(2000).optional(),
     hosts: z.array(SyncHostSchema).max(500).optional(),
+    flows: z.array(SyncFlowSchema).max(200).optional(),
   })
   .strict();
 export type SyncSpec = z.infer<typeof SyncSpecSchema>;
@@ -178,6 +198,8 @@ export type SyncOperation =
   | { op: 'deleteObject'; id: string; name: string }
   | {
       op: 'createConnection';
+      /** Lets a flow in the same plan step along this connection. */
+      key: string;
       from: SyncRef;
       to: SyncRef;
       label: string;
@@ -190,6 +212,15 @@ export type SyncOperation =
       patch: Partial<Pick<Connection, 'description' | 'technology' | 'direction'>>;
     }
   | { op: 'deleteConnection'; id: string; label: string }
+  | {
+      op: 'upsertFlow';
+      id: string | null;
+      name: string;
+      /** The object whose diagram shows the flow; null: the context diagram. */
+      diagram: SyncRef | null;
+      description?: string;
+      steps: { connection: SyncRef; description: string }[];
+    }
   | { op: 'createEnvironment'; key: string; name: string; description: string }
   | { op: 'updateEnvironment'; id: string; name: string; patch: { description: string } }
   | {
@@ -454,6 +485,9 @@ export function planSync(
   // --- connections ---------------------------------------------------------
   const keepConnections = new Set<string>();
   const listedIds = new Set<string>();
+  const refKey = (r: SyncRef) => ('id' in r ? `id:${r.id}` : `key:${r.key}`);
+  /** "from→to" (by ref) → the connection, existing or created in this plan. */
+  const connectionRefs = new Map<string, SyncRef>();
   for (const c of spec.connections ?? []) {
     const from = resolve(c.from, 'connection from');
     const to = resolve(c.to, 'connection to');
@@ -485,6 +519,7 @@ export function planSync(
       ) ?? candidates[0];
     if (existing) {
       keepConnections.add(existing.id);
+      connectionRefs.set(`${refKey(from.ref)}→${refKey(to.ref)}`, { id: existing.id });
       const patch: Partial<Pick<Connection, 'description' | 'technology' | 'direction'>> = {};
       if (c.description !== undefined && c.description !== existing.description)
         patch.description = c.description;
@@ -498,8 +533,11 @@ export function planSync(
       }
       continue;
     }
+    const key = `connection:${ops.length}`;
+    connectionRefs.set(`${refKey(from.ref)}→${refKey(to.ref)}`, { key });
     ops.push({
       op: 'createConnection',
+      key,
       from: from.ref,
       to: to.ref,
       label,
@@ -736,6 +774,57 @@ export function planSync(
     if (!isValidParent(op.type, parent)) {
       throw new ModelError('INVALID_PARENT', `${op.name} cannot be placed inside ${parent?.name}`);
     }
+  }
+
+  // --- flows -----------------------------------------------------------------
+  for (const f of spec.flows ?? []) {
+    const what = `flow ${f.name}`;
+    const scope = f.diagram ? resolve(f.diagram, what) : null;
+    if (f.diagram && !scope) continue;
+    const steps: { connection: SyncRef; description: string }[] = [];
+    for (const st of f.steps) {
+      const from = resolve(st.from, what);
+      const to = resolve(st.to, what);
+      if (!from || !to) continue;
+      let connection = connectionRefs.get(`${refKey(from.ref)}→${refKey(to.ref)}`);
+      if (!connection && 'id' in from.ref && 'id' in to.ref) {
+        const fromId = from.ref.id;
+        const toId = to.ref.id;
+        const c = snapshot.connections.find((x) => x.originId === fromId && x.targetId === toId);
+        if (c) connection = { id: c.id };
+      }
+      if (!connection) {
+        warnings.push(`${what}: no connection ${from.path} → ${to.path}; that step is left out`);
+        continue;
+      }
+      steps.push({ connection, description: st.description ?? '' });
+    }
+    if (!steps.length) continue;
+    const existing = snapshot.flows.find((x) => norm(x.name) === norm(f.name));
+    if (
+      existing &&
+      existing.steps.length === steps.length &&
+      steps.every((st, i) => {
+        const cur = existing.steps[i]!;
+        return (
+          'id' in st.connection &&
+          st.connection.id === cur.connectionId &&
+          st.description === cur.description
+        );
+      })
+    )
+      continue;
+    ops.push({
+      op: 'upsertFlow',
+      id: existing?.id ?? null,
+      name: existing?.name ?? f.name,
+      diagram: scope?.ref ?? null,
+      ...(f.description !== undefined ? { description: f.description } : {}),
+      steps,
+    });
+    summary.push(
+      `${existing ? '~' : '+'} flow ${f.name} (${steps.length} step${steps.length === 1 ? '' : 's'})`,
+    );
   }
 
   return { operations: ops, summary, warnings };

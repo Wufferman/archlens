@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { callPath, callsIn, filesToRead, pathScore, routesIn, scanFacts, typesIn } from '../src';
+import { planSync, SnapshotBuilder } from '@archlens/model';
+import {
+  callPath,
+  callsIn,
+  filesToRead,
+  pathScore,
+  proposeFromScan,
+  routesIn,
+  scanFacts,
+  typesIn,
+} from '../src';
 
 /** A Blazor WebAssembly front-end, an ASP.NET Core API, a React admin and an Express service. */
 const REPO: Record<string, string> = {
@@ -21,6 +31,9 @@ const REPO: Record<string, string> = {
   'src/Shop.Shared/Shop.Shared.csproj': '<Project Sdk="Microsoft.NET.Sdk"></Project>',
   'src/Shop.Shared/OrderDto.cs': 'public record OrderDto(int Id, string Customer, decimal Total);',
   'src/Shop.Api/Shop.Api.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>',
+  'src/Shop.Api/appsettings.json': JSON.stringify({
+    ConnectionStrings: { Orders: 'Host=orders-db;Database=orders' },
+  }),
   'src/Shop.Api/Controllers/OrdersController.cs': [
     '[ApiController]',
     '[Route("api/[controller]")]',
@@ -159,5 +172,46 @@ describe('HTTP calls to routes', () => {
     );
     expect(link('admin', 'mailer')!.description).toBe('Calls POST /send');
     expect(f.notes.join(' ')).toContain('Matched 6 HTTP calls');
+  });
+
+  it('discovers flows per resource from each front-end, onward to what the back-end uses, and proposes them', () => {
+    const f = scan();
+    const name = (k: string) => f.units.find((u) => u.key === k.replace(/^unit:/, ''))?.name ?? k;
+    expect(
+      f.flows.map(
+        (x) =>
+          `${name(x.start)}: ${x.name}: ${x.steps.map((s) => `${name(s.from)}→${name(s.to)} ${s.description}`).join(' | ')}`,
+      ),
+    ).toEqual([
+      'admin: orders: admin→Shop.Api GET /api/Orders | Shop.Api→host:orders-db ConnectionStrings:Orders',
+      'admin: stock: admin→Shop.Api GET /api/stock/{sku} | Shop.Api→host:orders-db ConnectionStrings:Orders',
+      'admin: send: admin→mailer POST /send',
+      'Shop.Client: orders: Shop.Client→Shop.Api GET /api/Orders, POST /api/Orders, DELETE /api/Orders/{id:int} | Shop.Api→host:orders-db ConnectionStrings:Orders',
+    ]);
+    const b = new SnapshotBuilder('Shop');
+    const shop = b.object('system', 'Shop', {
+      source: { repo: 'https://github.com/acme/shop', ref: '', path: '' },
+    });
+    const p = proposeFromScan(
+      b.snapshot,
+      shop.id,
+      f,
+      { repo: 'https://github.com/acme/shop', ref: '', path: '' },
+      'sha',
+    );
+    expect(p.spec.flows?.find((x) => x.name === 'Orders (Shop Client)')).toEqual({
+      name: 'Orders (Shop Client)',
+      diagram: 'Shop',
+      steps: [
+        {
+          from: 'Shop/Shop Client',
+          to: 'Shop/Shop API',
+          description: 'GET /api/Orders, POST /api/Orders, DELETE /api/Orders/{id:int}',
+        },
+      ],
+    });
+    const plan = planSync(b.snapshot, p.spec);
+    expect(plan.warnings).toEqual([]);
+    expect(plan.summary).toContain('+ flow Orders (Shop Client) (1 step)');
   });
 });

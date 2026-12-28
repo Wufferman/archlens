@@ -426,9 +426,11 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
         const originId = idOf(op.from);
         const targetId = idOf(op.to);
         assertValidConnection(originId, targetId, objects, landscapeId);
+        const id = uuidv7();
+        keys.set(op.key, id);
         await ctx.insert('connections', [
           {
-            id: uuidv7(),
+            id,
             landscapeId,
             originId,
             targetId,
@@ -437,6 +439,42 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
             updatedAt: now,
           },
         ]);
+        break;
+      }
+      case 'upsertFlow': {
+        const scopeId = op.diagram ? idOf(op.diagram) : null;
+        const diagram = diagrams.find((d) =>
+          scopeId ? d.scopeObjectId === scopeId : d.level === 'context',
+        );
+        if (!diagram)
+          throw new ModelError('VALIDATION', `Flow ${op.name}: that object has no diagram`);
+        const steps = op.steps.map((st) => ({
+          id: uuidv7(),
+          connectionId: idOf(st.connection),
+          description: st.description,
+        }));
+        const current = op.id ? await ctx.tx.flows.get(op.id) : undefined;
+        if (current)
+          await ctx.update('flows', {
+            ...current,
+            diagramId: diagram.id,
+            steps,
+            ...(op.description !== undefined ? { description: op.description } : {}),
+            updatedAt: now,
+          });
+        else
+          await ctx.insert('flows', [
+            {
+              id: uuidv7(),
+              landscapeId,
+              diagramId: diagram.id,
+              name: op.name,
+              description: op.description ?? '',
+              steps,
+              createdAt: now,
+              updatedAt: now,
+            },
+          ]);
         break;
       }
       case 'updateConnection': {

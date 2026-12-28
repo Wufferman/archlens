@@ -48,6 +48,21 @@ export interface LinkFact {
   technology: string;
   description: string;
   evidence: Evidence;
+  /** HTTP endpoints this link calls, when it was found from calls in code. */
+  endpoints?: { method: string; path: string }[];
+}
+
+/**
+ * A path through the code: a front-end's calls to one resource (orders, customers…) and what the back-end that
+ * serves them uses (its stores and services). Steps are links of this scan, from unit to unit or host.
+ */
+export interface FlowFact {
+  /** The resource, as in the route ("orders"). */
+  name: string;
+  /** The unit the flow starts in. */
+  start: string;
+  steps: { from: string; to: string; description: string }[];
+  evidence: Evidence;
 }
 
 export interface PipelineFact {
@@ -85,6 +100,7 @@ export interface ScanFacts {
   pipelines: PipelineFact[];
   components: ComponentFact[];
   componentLinks: ComponentLinkFact[];
+  flows: FlowFact[];
   notes: string[];
 }
 
@@ -1109,13 +1125,15 @@ export function scanFacts(input: ScanInput): ScanFacts {
       .filter((l) => keep.has(l.from) && l.to !== `unit:${l.from}`),
   );
 
+  const finalUnits = result.map(({ mergedKeys: _m, ...u }) => u);
   const facts: ScanFacts = {
     root,
-    units: result.map(({ mergedKeys: _m, ...u }) => u),
+    units: finalUnits,
     links: finalLinks,
     pipelines,
     components: [],
     componentLinks: [],
+    flows: discoverFlows(finalUnits, finalLinks),
     notes,
   };
   if (input.components) Object.assign(facts, scanComponents(paths, texts, root));
@@ -1305,6 +1323,65 @@ function scanComponents(
 // ---------------------------------------------------------------------------------------------
 // Helpers
 
+const uniqBy = <T>(xs: T[], key: (x: T) => string) => {
+  const seen = new Set<string>();
+  return xs.filter((x) => !seen.has(key(x)) && !!seen.add(key(x)));
+};
+
+/** The resource a route is about: the first segment that is not api, a version or a parameter. */
+export function resourceOf(path: string): string {
+  return (
+    path
+      .split('/')
+      .filter(Boolean)
+      .find((s) => !/^(api|apis|rest|v\d+(\.\d+)?|\{.*\}|:.*|<.*>|\[.*\]|\*)$/i.test(s))
+      ?.toLowerCase() ?? ''
+  );
+}
+
+/**
+ * Flows from code: for each front-end (or, without one, each caller), one flow per resource it calls on a
+ * back-end, followed by what that back-end uses (its stores and the services it calls), one level deep.
+ */
+export function discoverFlows(units: UnitFact[], links: LinkFact[]): FlowFact[] {
+  const byKey = new Map(units.map((u) => [u.key, u]));
+  const called = links.filter((l) => l.endpoints?.length && l.to.startsWith('unit:'));
+  const hasFrontend = called.some((l) => byKey.get(l.from)?.frontend);
+  const flows: FlowFact[] = [];
+  for (const l of called) {
+    if (hasFrontend && !byKey.get(l.from)?.frontend) continue;
+    const target = l.to.slice(5);
+    const onward = links.filter((x) => x.from === target && x.to !== `unit:${l.from}`);
+    const groups = new Map<string, { method: string; path: string }[]>();
+    for (const e of l.endpoints!) {
+      const r = resourceOf(e.path);
+      if (r) groups.set(r, [...(groups.get(r) ?? []), e]);
+    }
+    for (const [name, eps] of groups) {
+      const what = eps.map((e) => `${e.method} ${e.path}`);
+      flows.push({
+        name,
+        start: l.from,
+        steps: [
+          {
+            from: l.from,
+            to: l.to,
+            description: what.slice(0, 3).join(', ') + (what.length > 3 ? ', …' : ''),
+          },
+          ...onward
+            .filter(
+              (x) => !x.endpoints?.length || x.endpoints.some((e) => resourceOf(e.path) === name),
+            )
+            .slice(0, 4)
+            .map((x) => ({ from: x.from, to: x.to, description: x.description || x.technology })),
+        ],
+        evidence: l.evidence,
+      });
+    }
+  }
+  return flows.slice(0, 30);
+}
+
 /** Connections from HTTP calls in one unit's code to routes in another's, grouped per pair of units. */
 function endpointLinks(
   files: string[],
@@ -1351,6 +1428,13 @@ function endpointLinks(
       out.push({
         from,
         to: `unit:${to}`,
+        endpoints: uniqBy(
+          ms.map((m) => ({
+            method: m.call.method === 'ANY' ? m.route.method : m.call.method,
+            path: m.route.path,
+          })),
+          (e) => `${e.method} ${e.path}`,
+        ),
         technology: 'HTTP/JSON',
         description: `Calls ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}`,
         evidence: {
@@ -1503,7 +1587,10 @@ function dedupeLinks(links: LinkFact[]): LinkFact[] {
   for (const l of links) {
     const id = `${l.from}→${l.to}`;
     const cur = out.get(id);
-    if (!cur || (!cur.technology && l.technology)) out.set(id, l);
+    // Calls found in code say more than an address in configuration: keep them, with the other's technology.
+    if (l.endpoints?.length && !cur?.endpoints?.length)
+      out.set(id, cur ? { ...l, description: l.description || cur.description } : l);
+    else if (!cur || (!cur.technology && l.technology && !cur.endpoints?.length)) out.set(id, l);
   }
   return [...out.values()];
 }

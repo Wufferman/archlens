@@ -22,6 +22,50 @@ for (const target of targets) {
       return { svc, L };
     }
 
+    it('creates flows along connections listed in the spec or already there, once', async () => {
+      const { svc, L } = await setup();
+      const spec: SyncSpec = {
+        systems: [
+          {
+            name: 'Shop',
+            apps: [{ name: 'Web' }, { name: 'API' }, { name: 'DB', type: 'store' }],
+          },
+        ],
+        connections: [
+          { from: 'Shop/Web', to: 'Shop/API', technology: 'HTTP/JSON' },
+          { from: 'Shop/API', to: 'Shop/DB' },
+        ],
+        flows: [
+          {
+            name: 'Orders (Web)',
+            diagram: 'Shop',
+            steps: [
+              { from: 'Shop/Web', to: 'Shop/API', description: 'GET /api/orders' },
+              { from: 'Shop/API', to: 'Shop/DB' },
+              { from: 'Shop/DB', to: 'Shop/Web' },
+            ],
+          },
+        ],
+      };
+      const first = await svc.landscapes.sync(L, spec);
+      expect(first.data.plan.summary).toContain('+ flow Orders (Web) (2 steps)');
+      expect(first.data.plan.warnings).toEqual([
+        'flow Orders (Web): no connection Shop/DB → Shop/Web; that step is left out',
+      ]);
+      const s = await svc.landscapes.snapshot(L);
+      const shop = s.objects.find((o) => o.name === 'Shop')!;
+      const flow = s.flows.find((f) => f.name === 'Orders (Web)')!;
+      expect(s.diagrams.find((d) => d.id === flow.diagramId)!.scopeObjectId).toBe(shop.id);
+      const ends = flow.steps.map((st) => {
+        const c = s.connections.find((x) => x.id === st.connectionId)!;
+        return `${s.objects.find((o) => o.id === c.originId)!.name}→${s.objects.find((o) => o.id === c.targetId)!.name} ${st.description}`.trim();
+      });
+      expect(ends).toEqual(['Web→API GET /api/orders', 'API→DB']);
+      const again = await svc.landscapes.sync(L, spec);
+      expect(again.data.plan.summary.filter((l) => l.includes('flow'))).toEqual([]);
+      expect((await svc.landscapes.snapshot(L)).flows.length).toBe(1);
+    });
+
     it('builds a landscape from a spec, placed on diagrams, and is idempotent', async () => {
       const { svc, L } = await setup();
       const first = await svc.landscapes.sync(L, SYNC_SPEC_EXAMPLE);
