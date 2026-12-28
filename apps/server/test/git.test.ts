@@ -306,6 +306,29 @@ describe('git routes', () => {
     ).toBe(true);
   });
 
+  it('says in the SBOM which repositories it could not read, and that the instance has no token', async () => {
+    const { app, services, landscapeId } = await setup();
+    await services.objects.create(landscapeId, {
+      type: 'system',
+      name: 'Secret',
+      source: { repo: 'https://github.com/acme/private-nobody-has', ref: '', path: '' },
+    });
+    const bom = (
+      await app.inject({ method: 'GET', url: `/api/landscapes/${landscapeId}/sbom` })
+    ).json();
+    const notes = (bom.metadata.properties as { name: string; value: string }[]).map(
+      (p) => p.value,
+    );
+    expect(notes).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^Secret: could not read https:\/\/github\.com\/acme\/private-nobody-has/,
+        ),
+        expect.stringContaining('GitHub has no instance token (GITHUB_TOKEN)'),
+      ]),
+    );
+  });
+
   it('shows an edited technology in the SBOM at once', async () => {
     const { app, services, landscapeId, systemId } = await setup({
       GITHUB_TOKEN: 'instance-token',

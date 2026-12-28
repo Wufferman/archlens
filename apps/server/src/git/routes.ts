@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createGitService,
   GitError,
+  hostFor,
   toCycloneDx,
   TtlCache,
   type CodeActivity,
@@ -282,6 +283,17 @@ export function registerGit(
         cache,
       });
       const { inventories, notes } = await s.inventory(snapshot);
+      // The SBOM is read with the instance's own token (no person asks): without one, only public code is read.
+      const used = new Set(
+        snapshot.objects.flatMap((o) =>
+          o.source?.repo ? [hostFor(cfg.hosts, o.source.repo)?.host.id] : [],
+        ),
+      );
+      const tokenless = cfg.hosts.filter((h) => !h.token && used.has(h.id));
+      if (notes.some((n) => n.includes('could not read')) && tokenless.length)
+        notes.push(
+          `${tokenless.map((h) => h.name).join(', ')} has no instance token (${tokenless.map((h) => `${h.id.toUpperCase()}_TOKEN`).join(', ')}): archlens reads code for SBOMs with its own token, so private repositories cannot be read.`,
+        );
       return toCycloneDx(snapshot.landscape, inventories, { version: options.version, notes });
     });
   };
