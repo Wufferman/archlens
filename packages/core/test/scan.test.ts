@@ -9,6 +9,7 @@ import {
   proposeFromScan,
   scanFacts,
   targetOf,
+  TtlCache,
 } from '../src';
 
 /** A small polyglot monorepo. */
@@ -378,5 +379,51 @@ describe('createGitService.scan', () => {
     expect(p.spec.systems![0]!.apps!.length).toBe(6);
     expect(requested).not.toContain('services/orders/src/orders/place.ts');
     expect(requested).toContain('docker-compose.yml');
+  });
+
+  it('says how far it is while reading, and reads each file once across scans', async () => {
+    const requested: string[] = [];
+    const fetchFn = (async (input: string | URL) => {
+      const p = new URL(String(input)).pathname;
+      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+      if (p.endsWith('/commits'))
+        return json([{ sha: 'sha1', html_url: '', commit: { message: '' } }]);
+      if (p.endsWith('/git/trees/sha1'))
+        return json({
+          sha: 'sha1',
+          truncated: false,
+          tree: PATHS.map((path) => ({ path, type: 'blob', size: 10 })),
+        });
+      const m = /\/contents\/(.+)$/.exec(p);
+      if (m) {
+        const path = decodeURIComponent(m[1]!);
+        requested.push(path);
+        return json({
+          path,
+          size: 10,
+          sha: 'x',
+          content: Buffer.from(REPO[path] ?? '').toString('base64'),
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+    const b = new SnapshotBuilder('Shop');
+    const shop = b.object('system', 'Webshop', {
+      source: { repo: 'https://github.com/acme/webshop', ref: 'main', path: '' },
+    });
+    const fileCache = new TtlCache(60_000, 1000);
+    const svc = () =>
+      createGitService({ hosts: [GITHUB_COM], token: () => undefined, fetch: fetchFn, fileCache });
+    const steps: { read: number; total: number }[] = [];
+    const first = await svc().scan(b.snapshot, shop.id, (p) => steps.push(p));
+    // Listing first (total unknown), then one step per file, up to all of them.
+    expect(steps[0]).toEqual({ read: 0, total: 0 });
+    const total = steps.at(-1)!.total;
+    expect(total).toBe(requested.length);
+    expect(steps.slice(1).map((s) => s.read)).toEqual([...Array(total + 1).keys()]);
+    // Scanning again reads nothing from the host: file contents of a commit are cached.
+    const second = await svc().scan(b.snapshot, shop.id);
+    expect(requested.length).toBe(total);
+    expect(second.spec).toEqual(first.spec);
   });
 });

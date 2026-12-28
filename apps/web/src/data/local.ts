@@ -141,8 +141,10 @@ export class LocalClient implements LocalDataClient {
       commits: (repo, ref, path) => service.commits(repo, ref, path),
       pulls: (repo) => service.pulls(repo),
       repositories: (host, q) => service.repositories(host, q),
-      scan: async (landscapeId, objectId) =>
-        json(await service.scan(await this.svc.landscapes.snapshot(landscapeId), objectId)),
+      scan: async (landscapeId, objectId, onProgress) =>
+        json(
+          await service.scan(await this.svc.landscapes.snapshot(landscapeId), objectId, onProgress),
+        ),
       activity: async () => ({}),
       dismissActivity: async () => {},
     };

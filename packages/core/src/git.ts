@@ -163,9 +163,15 @@ export function gitApi(
   const get = async <T>(url: string): Promise<T> => {
     let res: Response;
     try {
-      res = await fetchFn(url, { headers });
+      // A request that hangs fails on its own instead of holding the page (or a scan) until the proxy gives up.
+      res = await fetchFn(url, { headers, signal: AbortSignal.timeout(60_000) });
     } catch (e) {
-      throw new GitError(`Could not reach ${host.name}: ${(e as Error).message}`, 0);
+      throw new GitError(
+        (e as Error).name === 'TimeoutError'
+          ? `${host.name} did not answer within 60 seconds`
+          : `Could not reach ${host.name}: ${(e as Error).message}`,
+        0,
+      );
     }
     if (!res.ok) {
       const status = res.status;
@@ -370,7 +376,7 @@ export async function listRepositories(
   else return [];
   let res: Response;
   try {
-    res = await fetchFn(url, { headers });
+    res = await fetchFn(url, { headers, signal: AbortSignal.timeout(60_000) });
   } catch (e) {
     throw new GitError(`Could not reach ${host.name}: ${(e as Error).message}`, 0);
   }

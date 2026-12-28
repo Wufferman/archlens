@@ -1,5 +1,11 @@
 import { ModelError, type ModelErrorCode } from '@archlens/model';
-import type { GitClient, LandscapeUptime, LiveEvent, PresenceLocation } from '@archlens/core';
+import type {
+  GitClient,
+  LandscapeUptime,
+  LiveEvent,
+  PresenceLocation,
+  ScanProposal,
+} from '@archlens/core';
 import type {
   AccessInfo,
   AdminClient,
@@ -217,9 +223,80 @@ export class HttpClient implements DataClient {
     commits: (repo, ref, path) => this.get(`/git/commits?${qs({ repo, ref, path })}`),
     pulls: (repo) => this.get(`/git/pulls?${qs({ repo })}`),
     repositories: (host, q) => this.get(`/git/repositories?${qs({ host, q })}`),
-    // Reading a whole repository takes a while.
-    scan: (landscapeId, objectId) =>
-      this.req('POST', `/landscapes/${landscapeId}/scan`, { objectId }, 120_000),
+    // Reading a whole repository takes a while: the server streams how far it is (NDJSON), so it may take as long
+    // as it needs. Only silence (no line, not even the heartbeat, for two minutes) counts as failure.
+    scan: async (landscapeId, objectId, onProgress) => {
+      const ctrl = new AbortController();
+      let timer = setTimeout(() => ctrl.abort(), 120_000);
+      const alive = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => ctrl.abort(), 120_000);
+      };
+      try {
+        let res: Response;
+        try {
+          res = await fetch(`${this.base}/landscapes/${landscapeId}/scan`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/x-ndjson',
+              ...(this.clientId ? { 'x-archlens-client': this.clientId } : {}),
+            },
+            body: JSON.stringify({ objectId }),
+            signal: ctrl.signal,
+          });
+        } catch {
+          throw new ModelError('NOT_FOUND', 'The archlens server cannot be reached');
+        }
+        if (!res.ok || !res.body) {
+          const json = (await res.json().catch(() => null)) as {
+            error?: string;
+            message?: string;
+            details?: unknown;
+          } | null;
+          if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+          throw new ModelError(
+            (json?.error ?? 'VALIDATION') as ModelErrorCode,
+            json?.message ?? `Request failed (${res.status})`,
+            json?.details,
+          );
+        }
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = '';
+        for (;;) {
+          let chunk: ReadableStreamReadResult<string>;
+          try {
+            chunk = await reader.read();
+          } catch {
+            throw new ModelError(
+              'NOT_FOUND',
+              ctrl.signal.aborted
+                ? 'The archlens server stopped answering during the scan'
+                : 'The connection broke during the scan',
+            );
+          }
+          if (chunk.done) break;
+          alive();
+          buf += chunk.value;
+          let nl: number;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const text = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!text) continue;
+            const msg = JSON.parse(text) as
+              | { type: 'progress'; read: number; total: number }
+              | { type: 'done'; proposal: ScanProposal }
+              | { type: 'error'; error: string; message: string; details?: unknown };
+            if (msg.type === 'progress') onProgress?.({ read: msg.read, total: msg.total });
+            else if (msg.type === 'done') return msg.proposal;
+            else throw new ModelError(msg.error as ModelErrorCode, msg.message, msg.details);
+          }
+        }
+        throw new ModelError('NOT_FOUND', 'The scan ended without a result');
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     activity: (landscapeId) => this.get(`/landscapes/${landscapeId}/code-activity`),
     dismissActivity: async (landscapeId, objectId) => {
       await this.del(`/landscapes/${landscapeId}/code-activity/${objectId}`);

@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
+import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createGitService,
@@ -87,6 +88,8 @@ export function registerGit(
 ) {
   const f = options.fetch ?? fetch;
   const cache = new TtlCache(60_000, 2000);
+  // File contents by commit never change: kept 15 minutes, so a scan that ran out of time carries on the next time.
+  const fileCache = new TtlCache(15 * 60_000, 3000);
   /** SBOMs read with the instance token only, so one answer fits every caller. */
   const sbomCache = new TtlCache(10 * 60_000, 200);
   const hostById = (id: string) => cfg.hosts.find((h) => h.id === id);
@@ -168,7 +171,13 @@ export function registerGit(
         (await personalToken(req, reply, h)) ??
           (purpose === 'scan' || cfg.shareInstanceToken ? h.token : undefined),
       );
-    return createGitService({ hosts: cfg.hosts, token: (h) => tokens.get(h.id), fetch: f, cache });
+    return createGitService({
+      hosts: cfg.hosts,
+      token: (h) => tokens.get(h.id),
+      fetch: f,
+      cache,
+      fileCache,
+    });
   }
 
   const fail = (reply: FastifyReply, e: unknown) => {
@@ -246,6 +255,54 @@ export function registerGit(
     async (req, reply) => {
       const objectId = typeof req.body?.objectId === 'string' ? req.body.objectId : '';
       const snapshot = await svc.landscapes.snapshot(req.params.id);
+      // A big repository on a slow host takes minutes. Asked for NDJSON, the scan streams how far it is, one line
+      // at a time and at least every 15 seconds, so no proxy between here and the browser times out waiting.
+      if (String(req.headers.accept ?? '').includes('application/x-ndjson')) {
+        const out = new PassThrough();
+        const line = (v: unknown) => out.write(`${JSON.stringify(v)}\n`);
+        reply
+          .header('content-type', 'application/x-ndjson; charset=utf-8')
+          .header('cache-control', 'no-cache, no-transform')
+          .header('x-accel-buffering', 'no'); // nginx (also Synology's reverse proxy): pass each line on at once
+        let s: Awaited<ReturnType<typeof serviceFor>>;
+        try {
+          s = await serviceFor(req, reply, 'scan');
+          need(objectId, 'objectId');
+        } catch (e) {
+          return fail(reply, e);
+        }
+        void reply.send(out);
+        let last = 0;
+        let latest = { read: 0, total: 0 };
+        const beat = setInterval(() => line({ type: 'progress', ...latest }), 15_000);
+        try {
+          const proposal = await s.scan(snapshot, objectId, (p) => {
+            latest = p;
+            // A line per step is plenty, but not more than four a second.
+            if (Date.now() - last >= 250 || p.read === p.total) {
+              last = Date.now();
+              line({ type: 'progress', ...p });
+            }
+          });
+          req.log.info(
+            { landscape: req.params.id, object: objectId, findings: proposal.findings.length },
+            'code scanned',
+          );
+          line({ type: 'done', proposal });
+        } catch (e) {
+          if (!(e instanceof GitError)) req.log.error({ err: e }, 'scan failed');
+          line({
+            type: 'error',
+            error: e instanceof GitError ? 'GIT' : 'INTERNAL',
+            message: e instanceof GitError ? e.message : 'The scan failed',
+            details: e instanceof GitError ? { needsAuth: e.needsAuth } : undefined,
+          });
+        } finally {
+          clearInterval(beat);
+          out.end();
+        }
+        return reply;
+      }
       try {
         const s = await serviceFor(req, reply, 'scan');
         const proposal = await s.scan(snapshot, need(objectId, 'objectId'));
@@ -281,6 +338,7 @@ export function registerGit(
         token: (h) => (h as GitHostConfig).token,
         fetch: f,
         cache,
+        fileCache,
       });
       const { inventories, notes } = await s.inventory(snapshot);
       // The SBOM is read with the instance's own token (no person asks): without one, only public code is read.
