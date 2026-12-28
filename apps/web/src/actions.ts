@@ -285,6 +285,23 @@ export async function setConnectionBend(
   );
 }
 
+// --- Zones (coloured groups of systems on the system landscape) -------------------------------
+
+export async function createZone(input: { name: string; color: string; objectIds?: string[] }) {
+  return (await mutate(() => client().zones.create(L(), input)))?.data ?? null;
+}
+
+export async function saveZone(
+  id: string,
+  patch: { name?: string; description?: string; color?: string; objectIds?: string[] },
+) {
+  return (await mutate(() => client().zones.update(id, patch)))?.data ?? null;
+}
+
+export async function deleteZone(id: string) {
+  await mutate(() => client().zones.delete(id));
+}
+
 // --- Flows (not part of undo history; edited in their own panel) -------------------------------
 
 export async function createFlow(diagramId: string, name: string) {

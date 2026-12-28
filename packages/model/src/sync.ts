@@ -159,6 +159,20 @@ export const SyncFlowSchema = z
   })
   .strict();
 
+/** A zone on the system landscape: a coloured group of systems (and people); a system may be in several zones. */
+export const SyncZoneSchema = z
+  .object({
+    name: SName,
+    description: SDescription.optional(),
+    color: z
+      .string()
+      .trim()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    systems: z.array(SPath).max(1000),
+  })
+  .strict();
+
 export const SyncSpecSchema = z
   .object({
     actors: z.array(SyncActorSchema).max(500).optional(),
@@ -169,6 +183,7 @@ export const SyncSpecSchema = z
     deployments: z.array(SyncDeploymentSchema).max(2000).optional(),
     hosts: z.array(SyncHostSchema).max(500).optional(),
     flows: z.array(SyncFlowSchema).max(200).optional(),
+    zones: z.array(SyncZoneSchema).max(200).optional(),
   })
   .strict();
 export type SyncSpec = z.infer<typeof SyncSpecSchema>;
@@ -220,6 +235,12 @@ export type SyncOperation =
       diagram: SyncRef | null;
       description?: string;
       steps: { connection: SyncRef; description: string }[];
+    }
+  | {
+      op: 'upsertZone';
+      id: string | null;
+      name: string;
+      fields: { description?: string; color?: string; members?: SyncRef[] };
     }
   | { op: 'createEnvironment'; key: string; name: string; description: string }
   | { op: 'updateEnvironment'; id: string; name: string; patch: { description: string } }
@@ -827,6 +848,49 @@ export function planSync(
     );
   }
 
+  // --- zones -----------------------------------------------------------------
+  for (const zn of spec.zones ?? []) {
+    const what = `zone ${zn.name}`;
+    const existing = snapshot.zones.find((x) => norm(x.name) === norm(zn.name));
+    const fields: Extract<SyncOperation, { op: 'upsertZone' }>['fields'] = {};
+    const changed: string[] = [];
+    if (zn.description !== undefined && (!existing || existing.description !== zn.description)) {
+      fields.description = zn.description;
+      changed.push('description');
+    }
+    const color = zn.color?.toLowerCase();
+    if (color !== undefined && (!existing || existing.color !== color)) {
+      fields.color = color;
+      changed.push('color');
+    }
+    const members = zn.systems
+      .map((p) => resolve(p, what))
+      .filter((n): n is Node => {
+        if (!n) return false;
+        if (n.type === 'system' || n.type === 'actor') return true;
+        warnings.push(`${what}: ${n.path} is not a system or person; it is left out`);
+        return false;
+      })
+      .map((n) => n.ref);
+    const same =
+      existing &&
+      members.every((r) => 'id' in r) &&
+      sameList([...existing.objectIds].sort(), members.map((r) => (r as { id: string }).id).sort());
+    if (!same) {
+      fields.members = members;
+      changed.push('systems');
+    }
+    if (!existing) {
+      ops.push({ op: 'upsertZone', id: null, name: zn.name, fields });
+      summary.push(
+        `+ zone ${zn.name} (${members.length} system${members.length === 1 ? '' : 's'})`,
+      );
+    } else if (changed.length) {
+      ops.push({ op: 'upsertZone', id: existing.id, name: existing.name, fields });
+      summary.push(`~ zone ${existing.name}: ${changed.join(', ')}`);
+    }
+  }
+
   return { operations: ops, summary, warnings };
 }
 
@@ -1010,6 +1074,12 @@ export function toSyncSpec(s: LandscapeSnapshot): SyncSpec {
           runs: h.objectIds.filter((id) => index.has(id)).map((id) => pathOf(index.get(id)!)),
         }));
     })(),
+    zones: [...s.zones].sort(byName).map((z) => ({
+      name: z.name,
+      ...(z.description ? { description: z.description } : {}),
+      color: z.color,
+      systems: z.objectIds.filter((id) => index.has(id)).map((id) => pathOf(index.get(id)!)),
+    })),
   };
   return spec;
 }

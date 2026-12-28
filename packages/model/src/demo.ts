@@ -156,6 +156,21 @@ export function buildDemoLandscape(): LandscapeSnapshot {
     'What happens inside the Webshop when an order is placed.',
   );
 
+  // --- Zones: a system can be in several, so their frames cross -------------
+  b.zone('Our platform', '#0ea5e9', [webshop], 'What we build and run.');
+  b.zone(
+    'Third parties',
+    '#f59e0b',
+    [payments, email],
+    'Services we buy; their outages are not ours to fix.',
+  );
+  b.zone(
+    'Card data (PCI DSS)',
+    '#ef4444',
+    [webshop, payments],
+    'Systems that handle card payments: in PCI scope.',
+  );
+
   // --- Delivery: repositories, pipelines and environments ------------------
   const dev = b.environment('Development', 'Shared dev cluster, deployed on every merge.');
   const staging = b.environment('Staging', 'Production-like; used for release testing.');

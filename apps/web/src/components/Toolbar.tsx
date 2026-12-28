@@ -42,6 +42,9 @@ export interface ToolbarProps {
   onExport: (format: 'svg' | 'png') => void;
   onToggleFlows: () => void;
   flowsOpen: boolean;
+  /** The zones panel (system landscape only). */
+  onToggleZones?: () => void;
+  zonesOpen?: boolean;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -115,6 +118,16 @@ export function Toolbar(p: ToolbarProps) {
       >
         ▶ <span className="hidden xl:inline">Flows</span>
       </ToolButton>
+      {p.onToggleZones && (
+        <ToolButton
+          title="Zones"
+          onClick={p.onToggleZones}
+          active={p.zonesOpen}
+          testId="zones-toggle"
+        >
+          ▢ <span className="hidden xl:inline">Zones</span>
+        </ToolButton>
+      )}
       {!p.readOnly && (
         <>
           <Sep />

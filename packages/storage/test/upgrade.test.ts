@@ -25,6 +25,7 @@ async function snapshotOf(repo: Repository, index = 0): Promise<LandscapeSnapsho
     diagramObjects: await repo.diagramObjects.list(id),
     diagramConnections: await repo.diagramConnections.list(id),
     flows: await repo.flows.list(id),
+    zones: await repo.zones.list(id),
     environments: await repo.environments.list(id),
     pipelines: await repo.pipelines.list(id),
     deployments: await repo.deployments.list(id),

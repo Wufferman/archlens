@@ -73,6 +73,8 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = 
       }
     })();
   },
+  // Zones on the system landscape.
+  10: (database) => createStores(database, ['zones']),
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 

@@ -137,6 +137,19 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
     ],
     indexes: ['landscape_id', 'diagram_id'],
   },
+  zones: {
+    entity: 'zones',
+    table: 'zones',
+    columns: [
+      ...scoped,
+      c('name', 'name'),
+      c('description', 'text'),
+      c('color', 'short', 'zone_color'),
+      c('objectIds', 'json'),
+      ...times,
+    ],
+    indexes: ['landscape_id'],
+  },
   environments: {
     entity: 'environments',
     table: 'environments',

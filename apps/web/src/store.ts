@@ -34,6 +34,8 @@ interface State {
   busy: boolean;
   toasts: Toast[];
   flowPlay: { flowId: string; step: number } | null;
+  /** The zones panel is open (on the system landscape), optionally editing one zone. */
+  zonePanel: { zoneId: string | null } | null;
   editingObjectId: string | null;
   /** A connection just drawn: its side panel focuses the description field once. */
   focusConnectionId: string | null;
@@ -80,6 +82,7 @@ export const useStore = create<State>(() => ({
   busy: false,
   toasts: [],
   flowPlay: null,
+  zonePanel: null,
   editingObjectId: null,
   focusConnectionId: null,
   lastDiagramId: null,
@@ -279,8 +282,11 @@ export function restorePayload(before: LandscapeSnapshot, changes: ChangeSet) {
   const flowsBefore = before.flows.filter((f) => updatedFlowIds.has(f.id));
   const updatedPipelineIds = new Set((changes.upsert.pipelines ?? []).map((p) => p.id));
   const pipelinesBefore = before.pipelines.filter((p) => updatedPipelineIds.has(p.id));
+  const updatedZoneIds = new Set((changes.upsert.zones ?? []).map((z) => z.id));
+  const zonesBefore = before.zones.filter((z) => updatedZoneIds.has(z.id));
   return {
     ...removed,
+    zones: [...(removed.zones ?? []), ...zonesBefore],
     flows: [...(removed.flows ?? []), ...flowsBefore],
     pipelines: [...(removed.pipelines ?? []), ...pipelinesBefore],
   };

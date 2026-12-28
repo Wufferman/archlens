@@ -77,6 +77,7 @@ function makeTx(db: Db, session?: ClientSession): RepositoryTx {
       EntityMap['diagramConnections']
     >,
     flows: store(db, 'flows', session) as ScopedStore<EntityMap['flows']>,
+    zones: store(db, 'zones', session) as ScopedStore<EntityMap['zones']>,
     environments: store(db, 'environments', session) as ScopedStore<EntityMap['environments']>,
     pipelines: store(db, 'pipelines', session) as ScopedStore<EntityMap['pipelines']>,
     deployments: store(db, 'deployments', session) as ScopedStore<EntityMap['deployments']>,
@@ -99,6 +100,7 @@ const MONGO_INDEXES: Record<EntityName, string[]> = {
   diagramObjects: ['landscapeId', 'diagramId', 'objectId'],
   diagramConnections: ['landscapeId', 'diagramId', 'connectionId'],
   flows: ['landscapeId', 'diagramId'],
+  zones: ['landscapeId'],
   environments: ['landscapeId'],
   pipelines: ['landscapeId'],
   deployments: ['landscapeId', 'environmentId', 'objectId'],
@@ -209,6 +211,15 @@ export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Prom
         );
     },
   },
+  {
+    // Zones on the system landscape.
+    version: 10,
+    name: '0010_zones',
+    async up(db) {
+      const col = db.collection(ENTITY_SPECS.zones.table);
+      for (const field of MONGO_INDEXES.zones) await col.createIndex({ [field]: 1 });
+    },
+  },
 ];
 export const MONGO_SCHEMA_VERSION = MONGO_MIGRATIONS[MONGO_MIGRATIONS.length - 1]!.version;
 type Meta = { _id: string; version: number };
@@ -228,6 +239,7 @@ export class MongoRepository implements Repository {
   readonly diagramObjects: RepositoryTx['diagramObjects'];
   readonly diagramConnections: RepositoryTx['diagramConnections'];
   readonly flows: RepositoryTx['flows'];
+  readonly zones: RepositoryTx['zones'];
   readonly environments: RepositoryTx['environments'];
   readonly pipelines: RepositoryTx['pipelines'];
   readonly deployments: RepositoryTx['deployments'];
@@ -251,6 +263,7 @@ export class MongoRepository implements Repository {
     this.diagramObjects = tx.diagramObjects;
     this.diagramConnections = tx.diagramConnections;
     this.flows = tx.flows;
+    this.zones = tx.zones;
     this.environments = tx.environments;
     this.pipelines = tx.pipelines;
     this.deployments = tx.deployments;

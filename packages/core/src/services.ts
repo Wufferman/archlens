@@ -5,6 +5,7 @@ import {
   ConnectionSchema,
   CreateConnectionInputSchema,
   CreateFlowInputSchema,
+  CreateZoneInputSchema,
   CreateLandscapeInputSchema,
   CreateObjectInputSchema,
   CreatePlacementInputSchema,
@@ -16,6 +17,7 @@ import {
   DiagramObjectSchema,
   DiagramSchema,
   FlowSchema,
+  ZoneSchema,
   indexById,
   integrityProblems,
   ModelError,
@@ -32,6 +34,8 @@ import {
   UpdateConnectionInputSchema,
   UpdateDiagramInputSchema,
   UpdateFlowInputSchema,
+  UpdateZoneInputSchema,
+  ZONE_COLORS,
   UpdateLandscapeInputSchema,
   UpdateObjectInputSchema,
   uuidv7,
@@ -76,6 +80,7 @@ import {
   type DiagramObject,
   type ExportDocument,
   type Flow,
+  type Zone,
   type Landscape,
   type LandscapeSnapshot,
   type ModelObject,
@@ -128,6 +133,7 @@ const RestoreRecordsSchema = z
     diagramObjects: z.array(DiagramObjectSchema),
     diagramConnections: z.array(DiagramConnectionSchema),
     flows: z.array(FlowSchema),
+    zones: z.array(ZoneSchema),
     environments: z.array(EnvironmentSchema),
     pipelines: z.array(PipelineSchema),
     deployments: z.array(DeploymentSchema),
@@ -219,6 +225,7 @@ class Ctx {
     await this.remove('hosts', [...plan.hostIds].reverse());
     for (const p of plan.pipelineUpdates)
       await this.update('pipelines', { ...p, updatedAt: nowIso() });
+    for (const z of plan.zoneUpdates) await this.update('zones', { ...z, updatedAt: nowIso() });
     await this.remove('flows', plan.flowIds);
     for (const f of plan.flowUpdates) await this.update('flows', { ...f, updatedAt: nowIso() });
     await this.remove('diagramConnections', plan.diagramConnectionIds);
@@ -243,6 +250,7 @@ export async function loadSnapshot(
     diagramObjects,
     diagramConnections,
     flows,
+    zones,
     environments,
     pipelines,
     deployments,
@@ -255,6 +263,7 @@ export async function loadSnapshot(
     tx.diagramObjects.list(landscapeId),
     tx.diagramConnections.list(landscapeId),
     tx.flows.list(landscapeId),
+    tx.zones.list(landscapeId),
     tx.environments.list(landscapeId),
     tx.pipelines.list(landscapeId),
     tx.deployments.list(landscapeId),
@@ -269,6 +278,7 @@ export async function loadSnapshot(
     diagramObjects,
     diagramConnections,
     flows,
+    zones,
     environments,
     pipelines,
     deployments,
@@ -303,6 +313,7 @@ async function insertSnapshot(ctx: Ctx, s: LandscapeSnapshot) {
   await ctx.insert('diagramObjects', s.diagramObjects);
   await ctx.insert('diagramConnections', s.diagramConnections);
   await ctx.insert('flows', s.flows);
+  await ctx.insert('zones', s.zones);
   await ctx.insert('environments', s.environments);
   await ctx.insert('pipelines', s.pipelines);
   await ctx.insert('deployments', s.deployments);
@@ -508,6 +519,34 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
         const current = await ctx.tx.environments.get(op.id);
         if (!current) throw notFound('Environment', op.id);
         await ctx.update('environments', { ...current, ...op.patch, updatedAt: now });
+        break;
+      }
+      case 'upsertZone': {
+        const current = op.id ? await ctx.tx.zones.get(op.id) : undefined;
+        const f = op.fields;
+        const objectIds = f.members ? [...new Set(f.members.map(idOf))] : undefined;
+        if (current) {
+          await ctx.update('zones', {
+            ...current,
+            ...(f.description !== undefined ? { description: f.description } : {}),
+            ...(f.color !== undefined ? { color: f.color } : {}),
+            ...(objectIds ? { objectIds } : {}),
+            updatedAt: now,
+          });
+        } else {
+          await ctx.insert('zones', [
+            {
+              id: uuidv7(),
+              landscapeId,
+              name: op.name,
+              description: f.description ?? '',
+              color: f.color ?? ZONE_COLORS[0]!,
+              objectIds: objectIds ?? [],
+              createdAt: now,
+              updatedAt: now,
+            },
+          ]);
+        }
         break;
       }
       case 'upsertPipeline': {
@@ -857,6 +896,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
           'deployments',
           'pipelines',
           'environments',
+          'zones',
           'flows',
           'diagramConnections',
           'diagramObjects',
@@ -904,6 +944,9 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         const existingPipelines = new Set(s.pipelines.map((p) => p.id));
         const newPipelines = (r.pipelines ?? []).filter((p) => !existingPipelines.has(p.id));
         const updatedPipelines = (r.pipelines ?? []).filter((p) => existingPipelines.has(p.id));
+        const existingZones = new Set(s.zones.map((z) => z.id));
+        const newZones = (r.zones ?? []).filter((z) => !existingZones.has(z.id));
+        const updatedZones = (r.zones ?? []).filter((z) => existingZones.has(z.id));
         const existingHosts = new Set(s.hosts.map((h) => h.id));
         const newHosts = (r.hosts ?? []).filter((h) => !existingHosts.has(h.id));
         const updatedHosts = (r.hosts ?? []).filter((h) => existingHosts.has(h.id));
@@ -915,6 +958,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
           diagramObjects: [...s.diagramObjects, ...(r.diagramObjects ?? [])],
           diagramConnections: [...s.diagramConnections, ...(r.diagramConnections ?? [])],
           flows: [...s.flows.map((f) => updatedFlows.find((u) => u.id === f.id) ?? f), ...newFlows],
+          zones: [...s.zones.map((z) => updatedZones.find((u) => u.id === z.id) ?? z), ...newZones],
           environments: [...s.environments, ...(r.environments ?? [])],
           pipelines: [
             ...s.pipelines.map((p) => updatedPipelines.find((u) => u.id === p.id) ?? p),
@@ -935,6 +979,8 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
         await ctx.insert('diagramConnections', r.diagramConnections ?? []);
         await ctx.insert('flows', newFlows);
         for (const f of updatedFlows) await ctx.update('flows', f);
+        await ctx.insert('zones', newZones);
+        for (const z of updatedZones) await ctx.update('zones', z);
         await ctx.insert('environments', r.environments ?? []);
         await ctx.insert('pipelines', newPipelines);
         for (const p of updatedPipelines) await ctx.update('pipelines', p);
@@ -1291,6 +1337,69 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       mutate(async (ctx) => {
         await landscapeOf(ctx.tx, 'flows', id, 'Flow');
         await ctx.remove('flows', [id]);
+        return { id };
+      }),
+  };
+
+  /** A zone holds systems and people (what the system landscape shows); each at most once. */
+  async function validateMembers(ctx: Ctx, landscapeId: string, ids: string[]): Promise<string[]> {
+    const s = await ctx.snapshot(landscapeId);
+    const objects = new Map(s.objects.map((o) => [o.id, o]));
+    for (const id of ids) {
+      const o = objects.get(id);
+      if (!o) throw notFound('Object', id);
+      if (o.type !== 'system' && o.type !== 'actor')
+        throw new ModelError(
+          'VALIDATION',
+          `A zone holds systems and people; “${o.name}” is a ${o.type}`,
+        );
+    }
+    return [...new Set(ids)];
+  }
+
+  const zones = {
+    create: (landscapeId: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(CreateZoneInputSchema, input);
+        if (!(await ctx.tx.landscapes.get(landscapeId))) throw notFound('Landscape', landscapeId);
+        const now = nowIso();
+        const zone: Zone = {
+          id: v.id ?? uuidv7(),
+          landscapeId,
+          name: v.name,
+          description: v.description ?? '',
+          color: v.color ?? '#0ea5e9',
+          objectIds: await validateMembers(ctx, landscapeId, v.objectIds ?? []),
+          createdAt: now,
+          updatedAt: now,
+        };
+        ctx.message = `Add zone “${zone.name}”`;
+        await ctx.insert('zones', [zone]);
+        return zone;
+      }),
+
+    update: (id: string, input: unknown) =>
+      mutate(async (ctx) => {
+        const v = validate(UpdateZoneInputSchema, input);
+        const current = await landscapeOf(ctx.tx, 'zones', id, 'Zone');
+        const next: Zone = {
+          ...current,
+          ...v,
+          objectIds: v.objectIds
+            ? await validateMembers(ctx, current.landscapeId, v.objectIds)
+            : current.objectIds,
+          updatedAt: nowIso(),
+        };
+        ctx.message = `Change zone “${next.name}”`;
+        await ctx.update('zones', next);
+        return next;
+      }),
+
+    delete: (id: string) =>
+      mutate(async (ctx) => {
+        const z = await landscapeOf(ctx.tx, 'zones', id, 'Zone');
+        ctx.message = `Delete zone “${z.name}”`;
+        await ctx.remove('zones', [id]);
         return { id };
       }),
   };
@@ -1681,6 +1790,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       diagramObjects: 'diagramObjects',
       diagramConnections: 'diagramConnections',
       flows: 'flows',
+      zones: 'zones',
       environments: 'environments',
       pipelines: 'pipelines',
       deployments: 'deployments',
@@ -1731,6 +1841,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
       'diagramObjects',
       'diagramConnections',
       'flows',
+      'zones',
       'environments',
       'pipelines',
       'hosts',
@@ -1876,6 +1987,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
     diagrams,
     placements,
     flows,
+    zones,
     environments,
     pipelines,
     deployments,

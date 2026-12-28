@@ -102,6 +102,7 @@ export interface DataClient {
   diagrams: Services['diagrams'];
   placements: Services['placements'];
   flows: Services['flows'];
+  zones: Services['zones'];
   environments: Services['environments'];
   pipelines: Services['pipelines'];
   deployments: Services['deployments'];

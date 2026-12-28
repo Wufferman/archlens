@@ -104,6 +104,7 @@ export class LocalClient implements LocalDataClient {
   diagrams!: LocalDataClient['diagrams'];
   placements!: LocalDataClient['placements'];
   flows!: LocalDataClient['flows'];
+  zones!: LocalDataClient['zones'];
   environments!: LocalDataClient['environments'];
   pipelines!: LocalDataClient['pipelines'];
   deployments!: LocalDataClient['deployments'];
@@ -217,6 +218,7 @@ export class LocalClient implements LocalDataClient {
     this.diagrams = wrap(this.svc.diagrams);
     this.placements = wrap(this.svc.placements);
     this.flows = wrap(this.svc.flows);
+    this.zones = wrap(this.svc.zones);
     this.environments = wrap(this.svc.environments);
     this.pipelines = wrap(this.svc.pipelines);
     this.deployments = wrap(this.svc.deployments);

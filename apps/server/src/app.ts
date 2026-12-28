@@ -262,6 +262,13 @@ export function buildApp(
     svc.flows.update(req.params.id, req.body),
   );
   app.delete<{ Params: Params }>('/api/flows/:id', (req) => svc.flows.delete(req.params.id));
+  app.post<{ Params: Params }>('/api/landscapes/:id/zones', async (req, reply) =>
+    reply.status(201).send(await svc.zones.create(req.params.id, req.body)),
+  );
+  app.patch<{ Params: Params }>('/api/zones/:id', (req) =>
+    svc.zones.update(req.params.id, req.body),
+  );
+  app.delete<{ Params: Params }>('/api/zones/:id', (req) => svc.zones.delete(req.params.id));
 
   // Declarative sync (used by the MCP server and the AI prompt helper)
   app.get<{ Params: Params }>('/api/landscapes/:id/spec', (req) =>

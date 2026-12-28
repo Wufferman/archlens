@@ -143,6 +143,12 @@ export class HttpClient implements DataClient {
     delete: (id) => this.del(`/flows/${id}`),
   };
 
+  zones: DataClient['zones'] = {
+    create: (landscapeId, input) => this.post(`/landscapes/${landscapeId}/zones`, input),
+    update: (id, input) => this.patch(`/zones/${id}`, input),
+    delete: (id) => this.del(`/zones/${id}`),
+  };
+
   private crud<K extends 'environments' | 'pipelines' | 'deployments' | 'hosts'>(
     kind: K,
   ): DataClient[K] {

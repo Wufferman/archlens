@@ -66,6 +66,52 @@ for (const target of targets) {
       expect((await svc.landscapes.snapshot(L)).flows.length).toBe(1);
     });
 
+    it('keeps zones: systems in several, synced once, emptied when a system is deleted', async () => {
+      const { svc, L } = await setup();
+      const spec: SyncSpec = {
+        actors: [{ name: 'Clerk' }],
+        systems: [{ name: 'Shop', apps: [{ name: 'Web' }] }, { name: 'Payments' }],
+        zones: [
+          { name: 'Internal', color: '#0EA5E9', systems: ['Shop', 'Clerk'] },
+          { name: 'PCI', color: '#ef4444', systems: ['Shop', 'Payments', 'Shop/Web'] },
+        ],
+      };
+      const first = await svc.landscapes.sync(L, spec);
+      expect(first.data.plan.summary).toEqual(
+        expect.arrayContaining(['+ zone Internal (2 systems)', '+ zone PCI (2 systems)']),
+      );
+      expect(first.data.plan.warnings).toEqual([
+        'zone PCI: Shop/Web is not a system or person; it is left out',
+      ]);
+      let s = await svc.landscapes.snapshot(L);
+      const id = (n: string) => s.objects.find((o) => o.name === n)!.id;
+      const zone = (n: string) => s.zones.find((z) => z.name === n)!;
+      expect(zone('Internal').color).toBe('#0ea5e9');
+      expect(zone('Internal').objectIds.sort()).toEqual([id('Shop'), id('Clerk')].sort());
+      expect(zone('PCI').objectIds.sort()).toEqual([id('Shop'), id('Payments')].sort());
+      const again = await svc.landscapes.sync(L, spec);
+      expect(again.data.plan.summary.filter((l) => l.includes('zone'))).toEqual([]);
+      const specZones = (await svc.landscapes.spec(L)).zones!;
+      expect(specZones.map((z) => [z.name, z.color, [...z.systems].sort()])).toEqual([
+        ['Internal', '#0ea5e9', ['Clerk', 'Shop']],
+        ['PCI', '#ef4444', ['Payments', 'Shop']],
+      ]);
+
+      // Through the service: only systems and people, and a deleted system leaves its zones.
+      await expect(svc.zones.create(L, { name: 'Bad', objectIds: [id('Web')] })).rejects.toThrow(
+        /systems and people/,
+      );
+      const made = (
+        await svc.zones.create(L, { name: 'Ops', color: '#22c55e', objectIds: [id('Payments')] })
+      ).data;
+      expect(made.objectIds).toEqual([id('Payments')]);
+      await svc.objects.delete(id('Payments'));
+      s = await svc.landscapes.snapshot(L);
+      expect(zone('PCI').objectIds).toEqual([id('Shop')]);
+      expect(s.zones.find((z) => z.name === 'Ops')!.objectIds).toEqual([]);
+      expect(integrityProblems(s)).toEqual([]);
+    });
+
     it('builds a landscape from a spec, placed on diagrams, and is idempotent', async () => {
       const { svc, L } = await setup();
       const first = await svc.landscapes.sync(L, SYNC_SPEC_EXAMPLE);

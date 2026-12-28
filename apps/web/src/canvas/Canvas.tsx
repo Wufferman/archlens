@@ -49,15 +49,18 @@ import {
 } from '../actions';
 import { ObjectNode, type ObjectFlowNode } from './ObjectNode';
 import { BoundaryNode, type BoundaryFlowNode } from './BoundaryNode';
+import { ZoneNode, type ZoneFlowNode } from './ZoneNode';
 import { ConnectionEdge, type ConnectionFlowEdge } from './ConnectionEdge';
 import { TYPE_COLORS, TYPE_LABELS } from '../lib/c4';
 import { bundleEdges, type BundleBox, type BundleJoints } from '../lib/bundles';
 
-const nodeTypes = { object: ObjectNode, boundary: BoundaryNode };
+const nodeTypes = { object: ObjectNode, boundary: BoundaryNode, zone: ZoneNode };
 const edgeTypes = { connection: ConnectionEdge };
 export const DRAG_OBJECT = 'application/x-archlens-object';
 export const DRAG_TYPE = 'application/x-archlens-type';
 const BOUNDARY_ID = '__boundary';
+/** Frames drawn around boxes (the scope boundary, zones): not dragged, selected or opened. */
+const isFrame = (id: string) => id.startsWith('__');
 
 /** The line while dragging a new connection: an arrow, red where it cannot end. */
 function ConnectLine({ fromX, fromY, toX, toY, connectionStatus }: ConnectionLineComponentProps) {
@@ -286,9 +289,47 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
     };
   }, [view, snapshot, nodes]);
 
+  // Zones on the system landscape: a coloured frame around each zone's boxes. Every zone has its own margin, so
+  // frames around the same box stay apart, and a box in several zones sits where they cross.
+  const zones = snapshot?.zones;
+  const zoneNodes = useMemo<ZoneFlowNode[]>(() => {
+    if (!zones?.length || view?.diagram.level !== 'context') return [];
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    return [...zones]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .flatMap((zone, i) => {
+        const members = zone.objectIds.map((id) => byId.get(id)).filter((n): n is Node => !!n);
+        if (!members.length) return [];
+        // Frames step out by 12 px per zone, and their labels by 24 px, so neither lines nor labels meet.
+        const pad = 16 + (i % 4) * 12;
+        const top = 26 + (i % 4) * 24;
+        const minX = Math.min(...members.map((n) => n.position.x)) - pad;
+        const minY = Math.min(...members.map((n) => n.position.y)) - top;
+        const maxX = Math.max(...members.map((n) => n.position.x + (n.width ?? 0))) + pad;
+        const maxY = Math.max(...members.map((n) => n.position.y + (n.height ?? 0))) + pad;
+        return [
+          {
+            id: `__zone:${zone.id}`,
+            type: 'zone' as const,
+            position: { x: minX, y: minY },
+            width: maxX - minX,
+            height: maxY - minY,
+            data: { zone, onOpen: () => useStore.setState({ zonePanel: { zoneId: zone.id } }) },
+            draggable: false,
+            selectable: false,
+            connectable: false,
+            focusable: false,
+            zIndex: 0,
+            // Only the label takes clicks: the frame never covers boxes, lines or another zone's label.
+            style: { pointerEvents: 'none' as const },
+          },
+        ];
+      });
+  }, [zones, view, nodes]);
+
   const allNodes = useMemo(
-    () => (boundary ? [boundary as Node, ...nodes] : nodes),
-    [boundary, nodes],
+    () => [...(boundary ? [boundary as Node] : []), ...(zoneNodes as Node[]), ...nodes],
+    [boundary, zoneNodes, nodes],
   );
 
   // Lines going the same way from or to a box share a trunk next to it (see bundles.ts). Worked
@@ -383,7 +424,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     setNodes((ns) =>
       applyNodeChanges(
-        changes.filter((c) => !('id' in c) || c.id !== BOUNDARY_ID),
+        changes.filter((c) => !('id' in c) || !isFrame(c.id)),
         ns,
       ),
     );
@@ -392,7 +433,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
   const onNodeDragStop = useCallback(
     (_: unknown, _node: Node, dragged: Node[]) => {
       for (const n of dragged) {
-        if (n.id === BOUNDARY_ID) continue;
+        if (isFrame(n.id)) continue;
         pendingMoves.current.set(n.id, { id: n.id, x: n.position.x, y: n.position.y });
       }
       if (moveTimer.current) clearTimeout(moveTimer.current);
@@ -590,7 +631,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
         }}
         onSelectionChange={onSelectionChange}
         onNodeDoubleClick={(_, n) => {
-          if (n.id === BOUNDARY_ID) return;
+          if (isFrame(n.id)) return;
           // Read-only: double-click zooms in (a diagram, or the code). Editing: rename.
           if (readOnly) zoomInto(n.id);
           else useStore.setState({ editingObjectId: n.id });
@@ -619,7 +660,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
           className="!hidden md:!block"
           nodeColor={(n) => {
             const o = (n.data as { object?: { type: ObjectType; external: boolean } }).object;
-            if (!o || n.type === 'boundary') return 'transparent';
+            if (!o || n.type === 'boundary' || n.type === 'zone') return 'transparent';
             return o.external ? '#cbd5e1' : TYPE_COLORS[o.type];
           }}
           nodeBorderRadius={6}

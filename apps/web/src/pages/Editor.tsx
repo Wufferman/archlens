@@ -13,6 +13,7 @@ import { SidePanel } from '../components/SidePanel';
 import { ModelTree } from '../components/ModelTree';
 import { Toolbar } from '../components/Toolbar';
 import { FlowPanel } from '../components/FlowPanel';
+import { ZonePanel } from '../components/ZonePanel';
 import { AddExistingDialog } from '../components/AddExistingDialog';
 import { AddRepoDialog } from '../components/AddRepoDialog';
 import { useHosts } from '../components/CodePanel';
@@ -63,6 +64,11 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
   const view = useDiagramView(diagramId);
   const rf = useReactFlow();
   const [flowsOpen, setFlowsOpen] = useState(false);
+  const zonePanel = useStore((s) => s.zonePanel);
+  // A zone's label on the canvas opens the zones panel: it takes the place of the flows panel.
+  useEffect(() => {
+    if (zonePanel) setFlowsOpen(false);
+  }, [zonePanel]);
   const [aiOpen, setAiOpen] = useState(false);
   useEffect(() => useStore.setState({ lastDiagramId: diagramId }), [diagramId]);
   const diagramFlows = snapshot.flows.filter((f) => f.diagramId === diagramId && f.steps.length);
@@ -320,8 +326,20 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
             onAddFromGit={canAddFromGit ? () => setAddFromGit(true) : undefined}
             onLayout={layout}
             onExport={exportImage}
-            onToggleFlows={() => setFlowsOpen((v) => !v)}
+            onToggleFlows={() => {
+              setFlowsOpen((v) => !v);
+              useStore.setState({ zonePanel: null });
+            }}
             flowsOpen={flowsOpen}
+            onToggleZones={
+              view.diagram.level === 'context'
+                ? () => {
+                    useStore.setState({ zonePanel: zonePanel ? null : { zoneId: null } });
+                    setFlowsOpen(false);
+                  }
+                : undefined
+            }
+            zonesOpen={!!zonePanel}
             onUndo={undo}
             onRedo={redo}
             canUndo={undoStack.length > 0}
@@ -346,6 +364,9 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
               </span>
               Play flow: {diagramFlows[0].name}
             </button>
+          )}
+          {zonePanel && view.diagram.level === 'context' && !flowsOpen && (
+            <ZonePanel readOnly={!canEdit} onClose={() => useStore.setState({ zonePanel: null })} />
           )}
           {flowsOpen && (
             <FlowPanel view={view} readOnly={!canEdit} onClose={() => setFlowsOpen(false)} />

@@ -6,6 +6,7 @@ import type {
   DiagramObject,
   Environment,
   Flow,
+  Zone,
   Host,
   Commit,
   InstanceSetting,
@@ -35,6 +36,7 @@ export interface EntityMap {
   diagramObjects: DiagramObject;
   diagramConnections: DiagramConnection;
   flows: Flow;
+  zones: Zone;
   environments: Environment;
   pipelines: Pipeline;
   deployments: Deployment;
@@ -62,6 +64,7 @@ export const ENTITY_NAMES: EntityName[] = [
   'diagramObjects',
   'diagramConnections',
   'flows',
+  'zones',
   'environments',
   'pipelines',
   'deployments',
@@ -112,6 +115,7 @@ export interface RepositoryTx {
   diagramObjects: ScopedStore<DiagramObject>;
   diagramConnections: ScopedStore<DiagramConnection>;
   flows: ScopedStore<Flow>;
+  zones: ScopedStore<Zone>;
   environments: ScopedStore<Environment>;
   pipelines: ScopedStore<Pipeline>;
   deployments: ScopedStore<Deployment>;
