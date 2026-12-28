@@ -87,6 +87,8 @@ export function registerGit(
 ) {
   const f = options.fetch ?? fetch;
   const cache = new TtlCache(60_000, 2000);
+  // File contents by commit never change: kept 15 minutes, so a scan that ran out of time carries on the next time.
+  const fileCache = new TtlCache(15 * 60_000, 3000);
   /** SBOMs read with the instance token only, so one answer fits every caller. */
   const sbomCache = new TtlCache(10 * 60_000, 200);
   const hostById = (id: string) => cfg.hosts.find((h) => h.id === id);
@@ -168,7 +170,13 @@ export function registerGit(
         (await personalToken(req, reply, h)) ??
           (purpose === 'scan' || cfg.shareInstanceToken ? h.token : undefined),
       );
-    return createGitService({ hosts: cfg.hosts, token: (h) => tokens.get(h.id), fetch: f, cache });
+    return createGitService({
+      hosts: cfg.hosts,
+      token: (h) => tokens.get(h.id),
+      fetch: f,
+      cache,
+      fileCache,
+    });
   }
 
   const fail = (reply: FastifyReply, e: unknown) => {
@@ -281,6 +289,7 @@ export function registerGit(
         token: (h) => (h as GitHostConfig).token,
         fetch: f,
         cache,
+        fileCache,
       });
       const { inventories, notes } = await s.inventory(snapshot);
       // The SBOM is read with the instance's own token (no person asks): without one, only public code is read.

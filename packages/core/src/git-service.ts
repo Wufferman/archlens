@@ -79,6 +79,16 @@ export interface GitServiceOptions {
   limits?: Partial<ScanLimits>;
   /** Short-lived cache shared by requests (keyed with the token, so never across people). */
   cache?: TtlCache;
+  /**
+   * Cache for file contents, which never change for a given commit: kept longer, so scanning again (after a scan
+   * that ran out of time) carries on rather than starting over. Defaults to `cache`.
+   */
+  fileCache?: TtlCache;
+  /**
+   * How long a scan may read files before it answers with what it has (default 30 s): under the 60 s most reverse
+   * proxies wait, so a slow Git host makes a partial scan rather than a 504.
+   */
+  scanBudgetMs?: number;
 }
 
 /** A tiny in-memory cache with a time-to-live per entry. */
@@ -129,12 +139,17 @@ export interface GitService {
   ): Promise<{ inventories: ObjectInventory[]; notes: string[] }>;
 }
 
-async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+async function pool<T, R>(
+  items: T[],
+  n: number,
+  fn: (t: T) => Promise<R>,
+  stop: () => boolean = () => false,
+): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(n, items.length) }, async () => {
-      while (next < items.length) {
+      while (next < items.length && !stop()) {
         const i = next++;
         out[i] = await fn(items[i]!);
       }
@@ -145,6 +160,7 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
 
 export function createGitService(opts: GitServiceOptions): GitService {
   const cache = opts.cache ?? new TtlCache();
+  const fileCache = opts.fileCache ?? cache;
   const resolve = (repo: string) => {
     const found = hostFor(opts.hosts, repo);
     if (!found)
@@ -197,19 +213,29 @@ export function createGitService(opts: GitServiceOptions): GitService {
         throw new GitError('Scan a system or an app: they are what code maps into', 400);
       const r = resolve(src.repo);
       const ref = src.ref || (await service.repo(src.repo)).defaultBranch;
-      const tree = await r.api.tree(ref);
+      const tree = await cache.get(`${r.key}|tree|${ref}`, () => r.api.tree(ref));
       const components = o.type !== 'system';
       const wanted = filesToRead(tree.files, src.path, { components, limits: opts.limits });
       const texts = new Map<string, string>();
-      await pool(wanted, 8, async (p) => {
-        try {
-          const f = await r.api.file(tree.sha, p);
-          if (f.text !== null) texts.set(p, f.text);
-        } catch (e) {
-          if (e instanceof GitError && e.status === 429) throw e;
-          // One unreadable file does not stop the scan.
-        }
-      });
+      const until = Date.now() + (opts.scanBudgetMs ?? 30_000);
+      let tried = 0;
+      await pool(
+        wanted,
+        8,
+        async (p) => {
+          tried++;
+          try {
+            const f = await fileCache.get(`${r.key}|file|${tree.sha}|${p}`, () =>
+              r.api.file(tree.sha, p),
+            );
+            if (f.text !== null) texts.set(p, f.text);
+          } catch (e) {
+            if (e instanceof GitError && e.status === 429) throw e;
+            // One unreadable file does not stop the scan.
+          }
+        },
+        () => Date.now() > until,
+      );
       const facts = scanFacts({
         root: src.path,
         paths: tree.files.map((f) => f.path),
@@ -219,6 +245,10 @@ export function createGitService(opts: GitServiceOptions): GitService {
       });
       if (tree.truncated)
         facts.notes.push('The repository is very large: only part of it was listed.');
+      if (tried < wanted.length)
+        facts.notes.push(
+          `${r.host.name} is slow: ${tried} of ${wanted.length} files were read in time. Scan again to read the rest (what was read is kept for 15 minutes).`,
+        );
       if (
         !tree.files.some((f) => f.path === src.path || f.path.startsWith(`${src.path}/`)) &&
         src.path
@@ -268,7 +298,7 @@ export function createGitService(opts: GitServiceOptions): GitService {
           const texts = new Map<string, string>();
           await pool(wanted, 8, async (p) => {
             try {
-              const f = await cache.get(`${r.key}|file|${tree.sha}|${p}`, () =>
+              const f = await fileCache.get(`${r.key}|file|${tree.sha}|${p}`, () =>
                 r.api.file(tree.sha, p),
               );
               if (f.text !== null) texts.set(p, f.text);
