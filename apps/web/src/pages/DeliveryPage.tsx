@@ -164,7 +164,7 @@ export function DeliveryPage({ landscapeId }: { landscapeId: string }) {
   return (
     <>
       <HeaderBar>
-        <Logo />
+        <Logo inLandscape />
         <HeaderDivider />
         <ViewTabs active="delivery" />
         <HeaderTitle>{snapshot.landscape.name}</HeaderTitle>

@@ -246,7 +246,7 @@ export function HistoryPage({ landscapeId }: { landscapeId: string }) {
   return (
     <>
       <HeaderBar>
-        <Logo />
+        <Logo inLandscape />
         <HeaderDivider />
         <ViewTabs active="history" />
         <HeaderTitle>{snapshot.landscape.name}</HeaderTitle>

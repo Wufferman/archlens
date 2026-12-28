@@ -113,23 +113,26 @@ export function PresenceBar() {
           +{rest.length}
         </button>
       )}
-      <Avatar
-        peer={me}
-        me
-        title={
-          user
-            ? `You (${me.name})`
-            : `You appear to others as "${me.name}". Click to change your name.`
-        }
-        onClick={
-          user
-            ? undefined
-            : () => {
-                const name = window.prompt('Your name, as others see it', me.name);
-                if (name?.trim()) renameMe(name);
-              }
-        }
-      />
+      {/* Signed in, the account avatar is already you: on phones, show only that one. */}
+      <span className={user ? 'hidden sm:contents' : 'contents'}>
+        <Avatar
+          peer={me}
+          me
+          title={
+            user
+              ? `You (${me.name})`
+              : `You appear to others as "${me.name}". Click to change your name.`
+          }
+          onClick={
+            user
+              ? undefined
+              : () => {
+                  const name = window.prompt('Your name, as others see it', me.name);
+                  if (name?.trim()) renameMe(name);
+                }
+          }
+        />
+      </span>
       {more && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setMore(false)} />

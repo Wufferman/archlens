@@ -875,6 +875,16 @@ test('phone: every page fits the screen, actions fold into a menu, panels become
       window.innerWidth,
     ]);
     expect(scroll).toBeLessThanOrEqual(inner);
+    // The header hides what overflows it, so the page alone would not show a cut-off button.
+    const header = await page.evaluate(() => {
+      const h = document.querySelector('header');
+      return h ? h.scrollWidth - h.clientWidth : 0;
+    });
+    expect(header).toBeLessThanOrEqual(0);
+  };
+  const view = async (name: string) => {
+    await page.getByTestId('view-menu').click();
+    await page.getByRole('menuitemradio', { name }).click();
   };
   await fits();
   await node(page, 'Webshop').click();
@@ -884,19 +894,16 @@ test('phone: every page fits the screen, actions fold into a menu, panels become
   await expect(page.getByRole('menu').getByText('Export JSON')).toBeVisible();
   await shot(page, 'phone-menu');
   await page.keyboard.press('Escape');
-  await page
-    .getByRole('navigation', { name: 'Views' })
-    .getByRole('link', { name: 'Infra' })
-    .click();
+  await view('Infrastructure');
   await expect(page.getByTestId('host-Production cluster')).toBeVisible();
   await fits();
   await shot(page, 'phone-infrastructure');
-  await page
-    .getByRole('navigation', { name: 'Views' })
-    .getByRole('link', { name: 'Delivery' })
-    .click();
+  await view('Delivery');
   await expect(page.getByRole('region', { name: 'Environments' })).toBeVisible();
   await fits();
+  await fits();
+  await view('All landscapes');
+  await expect(page).toHaveURL(/landscapes/);
   await page.goto(test.info().project.name === 'demo' ? './#/map' : './map');
   await expect(page.locator('[data-testid="map-node"][data-name="Back office"]')).toBeVisible({
     timeout: 20_000,
