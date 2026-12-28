@@ -190,7 +190,10 @@ describe('filesToRead', () => {
     expect(sys).not.toContain('.env');
     expect(sys).not.toContain('apps/storefront/.env.local');
     expect(sys).not.toContain('node_modules/x/package.json');
-    expect(sys.some((p) => p.endsWith('.ts'))).toBe(false);
+    // Only code that likely holds HTTP routes or calls (to connect front-ends to back-ends), never the rest.
+    expect(sys).toContain('services/orders/src/http/routes.ts');
+    expect(sys).not.toContain('services/orders/src/orders/place.ts');
+    expect(sys).not.toContain('services/orders/src/db/schema.ts');
     const app = filesToRead(files, 'services/orders', { components: true });
     expect(app).toContain('services/orders/src/http/routes.ts');
     expect(app).not.toContain('services/orders/src/orders/place.test.ts');
@@ -335,7 +338,7 @@ describe('createGitService.scan', () => {
     const p = await svc.scan(b.snapshot, shop.id);
     expect(p.sha).toBe('sha1');
     expect(p.spec.systems![0]!.apps!.length).toBe(6);
-    expect(requested).not.toContain('services/orders/src/http/routes.ts');
+    expect(requested).not.toContain('services/orders/src/orders/place.ts');
     expect(requested).toContain('docker-compose.yml');
   });
 });

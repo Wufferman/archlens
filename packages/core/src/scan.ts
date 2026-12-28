@@ -7,6 +7,7 @@
  * (scan-propose.ts) turns the facts into a sync spec for the existing preview/apply flow.
  */
 import { parseAllDocuments, parse as parseYaml } from 'yaml';
+import { callsIn, matchCalls, routesIn, typesIn, type Endpoint } from './endpoints';
 
 export interface Evidence {
   file: string;
@@ -36,6 +37,8 @@ export interface UnitFact {
   evidence: Evidence[];
   /** The name came only from a folder name (a service name is better). */
   weakName?: boolean;
+  /** Runs in the browser or on a device (React, Blazor WebAssembly, MAUI…): it calls back-ends, nobody calls it. */
+  frontend?: boolean;
 }
 
 /** A unit talks to another unit (`unit:<key>`) or to a host name (`host:<name>`). */
@@ -140,6 +143,7 @@ const CODE_EXT: Record<string, string> = {
   java: 'Java',
   kt: 'Kotlin',
   cs: 'C#',
+  razor: 'Razor',
   rs: 'Rust',
   rb: 'Ruby',
   php: 'PHP',
@@ -167,8 +171,11 @@ export interface ScanLimits {
   maxCodeFiles: number;
   maxCodePerComponent: number;
   maxFileBytes: number;
+  /** Code files read for HTTP routes and calls (front-end to back-end connections). */
+  maxEndpointFiles: number;
 }
 export const SCAN_LIMITS: ScanLimits = {
+  maxEndpointFiles: 160,
   maxManifests: 250,
   maxCodeFiles: 250,
   maxCodePerComponent: 12,
@@ -201,6 +208,18 @@ export function filesToRead(
     else if (inRoot && /\.ya?ml$/i.test(b) && K8S_DIR.test(dirOf(f.path))) wanted.push(f.path);
   }
   const out = [...new Set(wanted)].slice(0, limits.maxManifests);
+  // Code that likely serves routes or calls them, named so (controllers, routes, api clients, services, pages).
+  const endpointFiles = candidates
+    .filter((f) => under(f.path, root) && ENDPOINT_EXT.test(f.path) && !TESTISH.test(f.path))
+    .map((f) => ({ f, rank: endpointRank(f.path) }))
+    .filter((x) => x.rank < 3)
+    .sort(
+      (a, b) =>
+        a.rank - b.rank || (a.f.size ?? 0) - (b.f.size ?? 0) || a.f.path.localeCompare(b.f.path),
+    )
+    .slice(0, limits.maxEndpointFiles)
+    .map((x) => x.f.path);
+  out.push(...endpointFiles.filter((p) => !out.includes(p)));
   if (options.components) {
     const plan = componentFolders(
       candidates.map((f) => f.path),
@@ -222,6 +241,34 @@ export function filesToRead(
   return out;
 }
 
+const ENDPOINT_EXT = /\.(cs|razor|ts|tsx|js|jsx|mjs|vue|svelte|py|java|kt|go)$/i;
+/** 0: named for routes or clients; 1: in such a folder; 2: an entry point or a page; 3: not read. */
+function endpointRank(path: string): number {
+  const b = baseOf(path).replace(/\.[^.]+$/, '');
+  // The file's own folder only: a monorepo's top-level services/ says nothing about the files deep inside it.
+  const d = baseOf(dirOf(path));
+  if (
+    /(controller|routes?|router|endpoints?|api|client|handlers?|resource|views|urls|gateway|proxy)$/i.test(
+      b,
+    ) ||
+    /^(routes?|api|endpoints?)$/i.test(b)
+  )
+    return 0;
+  if (
+    /(^|\/)(controllers|routes|routers|endpoints|api|apis|handlers|services|clients|http|resources|features)(\/|$)/i.test(
+      d,
+    )
+  )
+    return 1;
+  if (
+    /^(program|startup|main|app|server|index)$/i.test(b) ||
+    /\.razor$/i.test(path) ||
+    /^(pages|views|store|stores|hooks|composables)$/i.test(d)
+  )
+    return 2;
+  return 3;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Technologies
 
@@ -240,7 +287,20 @@ const NPM_TECH: Record<string, string> = {
   koa: 'Koa',
   hono: 'Hono',
   'react-native': 'React Native',
+  expo: 'Expo',
   electron: 'Electron',
+  preact: 'Preact',
+  lit: 'Lit',
+  astro: 'Astro',
+  gatsby: 'Gatsby',
+  '@remix-run/react': 'Remix',
+  '@builder.io/qwik': 'Qwik',
+  'ember-source': 'Ember',
+  alpinejs: 'Alpine.js',
+  'htmx.org': 'htmx',
+  '@ionic/core': 'Ionic',
+  '@capacitor/core': 'Capacitor',
+  vite: 'Vite',
   graphql: 'GraphQL',
   '@apollo/server': 'GraphQL',
   'socket.io': 'WebSocket',
@@ -259,7 +319,22 @@ const NPM_FRONTEND = new Set([
   'svelte',
   '@sveltejs/kit',
   'solid-js',
+  'preact',
+  'lit',
+  'astro',
+  'gatsby',
+  '@remix-run/react',
+  '@builder.io/qwik',
+  'ember-source',
+  'alpinejs',
+  'htmx.org',
+  'react-native',
+  'expo',
+  '@ionic/core',
+  '@capacitor/core',
 ]);
+/** Front-end build tools: a package with one of these and a dev or build script is a front-end. */
+const NPM_BUNDLER = new Set(['vite', 'webpack', 'parcel', '@rsbuild/core', 'esbuild', 'rollup']);
 const NPM_SERVER = new Set([
   'express',
   'fastify',
@@ -317,6 +392,52 @@ const STORE_IMAGES: [RegExp, string][] = [
   [/(^|\/)couchdb(:|$)/, 'CouchDB'],
   [/(^|\/)neo4j(:|$)/, 'Neo4j'],
 ];
+/**
+ * What a .csproj builds. The SDK says most of it (Microsoft.NET.Sdk.Web, .BlazorWebAssembly, .Razor, .Worker),
+ * written as the Project's Sdk attribute (possibly with a version: "Microsoft.NET.Sdk.Web/8.0") or as <Sdk Name>.
+ * Blazor WebAssembly and MAUI run on the person's device: front-ends. A web project with .razor files is a
+ * Blazor (server or united) app; a Razor class library holds shared components.
+ */
+export function dotnetProject(
+  text: string,
+  hasRazorFiles: boolean,
+): { sdk: string; app: boolean; frontend: boolean; technologies: string[] } {
+  const sdk = (
+    /<Project\s[^>]*\bSdk="([^"]+)"/.exec(text)?.[1] ??
+    /<Sdk\s+Name="([^"]+)"/.exec(text)?.[1] ??
+    ''
+  ).replace(/\/.*$/, '');
+  const ref = (name: string) =>
+    new RegExp(`<PackageReference\\s+Include="${name.replace(/\./g, '\\.')}"`, 'i').test(text);
+  const flag = (name: string) => new RegExp(`<${name}>\\s*true\\s*</${name}>`, 'i').test(text);
+  const exe = /<OutputType>\s*(Win)?Exe\s*<\/OutputType>/i.test(text);
+  const wasm =
+    sdk.endsWith('.BlazorWebAssembly') || ref('Microsoft.AspNetCore.Components.WebAssembly');
+  const maui = flag('UseMaui');
+  const desktop = flag('UseWPF') || flag('UseWindowsForms');
+  const web = sdk.endsWith('.Web');
+  const blazorServer =
+    web && !wasm && (hasRazorFiles || ref('Microsoft.AspNetCore.Components.Web'));
+  const razorLib = sdk.endsWith('.Razor');
+  const technologies = [
+    web ? 'ASP.NET Core' : '',
+    sdk.endsWith('.Worker') ? '.NET Worker' : '',
+    wasm ? 'Blazor WebAssembly' : '',
+    blazorServer ? 'Blazor' : '',
+    razorLib ? 'Razor components' : '',
+    maui ? '.NET MAUI' : '',
+    maui && hasRazorFiles ? 'Blazor Hybrid' : '',
+    flag('UseWPF') ? 'WPF' : '',
+    flag('UseWindowsForms') ? 'Windows Forms' : '',
+  ].filter(Boolean);
+  return {
+    sdk,
+    app: web || wasm || maui || desktop || sdk.endsWith('.Worker') || exe,
+    frontend: wasm || maui || desktop,
+    technologies,
+  };
+}
+
 export function storeTechnology(image: string): string | null {
   const i = image.toLowerCase();
   for (const [re, t] of STORE_IMAGES) if (re.test(i)) return t;
@@ -464,9 +585,11 @@ export function scanFacts(input: ScanInput): ScanFacts {
         const deps = { ...pj.dependencies, ...pj.devDependencies };
         const depNames = Object.keys(deps);
         const isWorkspaceRoot = !!pj.workspaces || has(join(dir, 'pnpm-workspace.yaml'));
-        const frontend = depNames.some((d) => NPM_FRONTEND.has(d));
-        const server = depNames.some((d) => NPM_SERVER.has(d));
         const s = pj.scripts ?? {};
+        const server = depNames.some((d) => NPM_SERVER.has(d));
+        const frontend =
+          depNames.some((d) => NPM_FRONTEND.has(d)) ||
+          (!server && !pj.bin && depNames.some((d) => NPM_BUNDLER.has(d)) && !!(s.dev || s.build));
         const runnable = !!(s.start || s.serve || pj.bin || (frontend && (s.dev || s.build)));
         if (isWorkspaceRoot && !runnable && !server && !frontend) continue;
         const u = unitAt(dir);
@@ -482,6 +605,8 @@ export function scanFacts(input: ScanInput): ScanFacts {
           server ? 'Node.js' : '',
         );
         if (runnable || server) u.kind = 'app';
+        // Next.js, Nuxt and SvelteKit serve pages and an API: the server side wins.
+        if (frontend && runnable && !server) u.frontend = true;
         u.evidence.push({
           file,
           line: lineOf(text, '"name"'),
@@ -534,20 +659,15 @@ export function scanFacts(input: ScanInput): ScanFacts {
         if (rootName) setName(u, rootName);
         u.evidence.push({ file, note: 'Gradle project' });
       } else if (b.endsWith('.csproj')) {
-        const sdk = /<Project\s+Sdk="([^"]+)"/.exec(text)?.[1] ?? '';
-        const exe = /<OutputType>\s*(Win)?Exe\s*<\/OutputType>/i.test(text);
+        const p = dotnetProject(text, hasUnder(dir, /\.razor$/));
         const u = unitAt(dir);
         setName(u, b.replace(/\.csproj$/, ''));
         u.packageName = u.name;
         u.aliases = uniq([...u.aliases, u.name.toLowerCase()]);
-        addTech(
-          u,
-          'C#',
-          '.NET',
-          sdk.endsWith('.Web') ? 'ASP.NET Core' : '',
-          sdk.endsWith('.Worker') ? '.NET Worker' : '',
-        );
-        if (sdk.endsWith('.Web') || sdk.endsWith('.Worker') || exe) u.kind = 'app';
+        addTech(u, 'C#', '.NET', ...p.technologies);
+        if (p.app) u.kind = 'app';
+        if (p.frontend) u.frontend = true;
+        const sdk = p.sdk;
         for (const m of text.matchAll(/<ProjectReference\s+Include="([^"]+)"/g)) {
           const ref = baseOf(m[1]!.replace(/\\/g, '/')).replace(/\.csproj$/, '');
           u.dependsOn = uniq([...u.dependsOn, ref]);
@@ -969,6 +1089,9 @@ export function scanFacts(input: ScanInput): ScanFacts {
     if (match?.length) u.owners = match;
   }
 
+  // --- HTTP calls to routes: who calls whom, from the code ---------------------------------------
+  links.push(...endpointLinks(sorted, texts, [...units.values()], notes));
+
   // Keep units inside the scanned folder (compose may point elsewhere), and merge duplicates.
   const result = mergeUnits(
     [...units.values()].filter((u) => !u.key.startsWith('dir:') || under(u.path, root)),
@@ -1182,6 +1305,69 @@ function scanComponents(
 // ---------------------------------------------------------------------------------------------
 // Helpers
 
+/** Connections from HTTP calls in one unit's code to routes in another's, grouped per pair of units. */
+function endpointLinks(
+  files: string[],
+  texts: Map<string, string>,
+  units: UnitFact[],
+  notes: string[],
+): LinkFact[] {
+  const folders = units
+    .filter((u) => u.key.startsWith('dir:'))
+    .sort((a, b) => b.path.length - a.path.length);
+  const ownerOf = (file: string) => folders.find((u) => under(file, u.path));
+  const routes = new Map<string, Endpoint[]>();
+  const calls = new Map<string, Endpoint[]>();
+  const types = new Map<string, string[]>();
+  for (const file of files) {
+    if (!ENDPOINT_EXT.test(file) || TESTISH.test(file)) continue;
+    const text = texts.get(file)!;
+    for (const [k, v] of typesIn(text)) types.set(k, v);
+    const owner = ownerOf(file);
+    if (!owner) continue;
+    const r = routesIn(file, text);
+    const c = callsIn(file, text);
+    if (r.length) routes.set(owner.key, [...(routes.get(owner.key) ?? []), ...r]);
+    if (c.length) calls.set(owner.key, [...(calls.get(owner.key) ?? []), ...c]);
+  }
+  const out: LinkFact[] = [];
+  let matched = 0;
+  for (const [from, list] of calls) {
+    const served = [...routes]
+      .filter(([k]) => k !== from)
+      .flatMap(([k, rs]) => rs.map((r) => ({ ...r, unit: k })));
+    const byTarget = new Map<string, ReturnType<typeof matchCalls>>();
+    for (const m of matchCalls(list, served, types)) {
+      const to = (m.route as Endpoint & { unit: string }).unit;
+      byTarget.set(to, [...(byTarget.get(to) ?? []), m]);
+    }
+    for (const [to, ms] of byTarget) {
+      matched += ms.length;
+      const names = uniq(
+        ms.map((m) => `${m.call.method === 'ANY' ? '' : `${m.call.method} `}${m.route.path}`),
+      );
+      const first = ms.sort((a, b) => b.score - a.score)[0]!;
+      const shapes = uniq(ms.map((m) => m.shape).filter(Boolean));
+      out.push({
+        from,
+        to: `unit:${to}`,
+        technology: 'HTTP/JSON',
+        description: `Calls ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}`,
+        evidence: {
+          file: first.call.file,
+          line: first.call.line,
+          note: `calls ${first.call.method} ${first.call.path}, served at ${first.route.file}:${first.route.line}${shapes.length ? `; ${shapes.slice(0, 2).join('; ')}` : ''}`,
+        },
+      });
+    }
+  }
+  if (matched)
+    notes.push(
+      `Matched ${matched} HTTP call${matched === 1 ? '' : 's'} in the code to routes they reach.`,
+    );
+  return out;
+}
+
 function escapeRe(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -1303,6 +1489,7 @@ function mergeUnits(list: UnitFact[]): (UnitFact & { mergedKeys?: string[] })[] 
       aliases: uniq([...keepU.aliases, ...other.aliases]),
       evidence: [...keepU.evidence, ...other.evidence],
       description: keepU.description || other.description,
+      frontend: keepU.frontend || other.frontend,
       owners: keepU.owners.length ? keepU.owners : other.owners,
       mergedKeys: [...(same.mergedKeys ?? []), other.key, same.key].filter((k) => k !== keepU.key),
     };
