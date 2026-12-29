@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { humanize, type GitHostInfo, type RepoListing } from '@archlens/core';
 import type { Diagram, ObjectType } from '@archlens/model';
-import { client, useStore } from '../store';
+import { client, toast, useStore } from '../store';
 import { createObjectsFromRepos } from '../actions';
+import { startScans } from '../lib/scans';
 import { TYPE_LABELS } from '../lib/c4';
 import { Button, inputClass, Modal, Spinner } from './ui';
 
@@ -34,9 +35,19 @@ export function AddRepoDialog({
   const [hostId, setHostId] = useState(hosts[0]?.id ?? '');
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
-  const [list, setList] = useState<{ repos: RepoListing[]; error?: string } | null>(null);
+  const [list, setList] = useState<{
+    repos: RepoListing[];
+    error?: string;
+    /** The last page loaded, and whether the host may have more. */
+    page: number;
+    more: boolean;
+    loading?: boolean;
+  } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [scanNow, setScanNow] = useState(true);
+  const end = useRef<HTMLDivElement>(null);
+  const landscapeId = useStore((s) => s.snapshot!.landscape.id);
   const host = hosts.find((h) => h.id === hostId);
 
   useEffect(() => {
@@ -47,13 +58,48 @@ export function AddRepoDialog({
     let live = true;
     setList(null);
     client()
-      .git.repositories(hostId, query)
-      .then((repos) => live && setList({ repos }))
-      .catch((e: Error) => live && setList({ repos: [], error: e.message }));
+      .git.repositories(hostId, query, 1)
+      .then((r) => live && setList({ repos: r.repositories, page: 1, more: r.more }))
+      .catch((e: Error) => live && setList({ repos: [], error: e.message, page: 1, more: false }));
     return () => {
       live = false;
     };
   }, [hostId, query]);
+
+  // The next page as the end of the list scrolls into view (Gitea lists 50 at a time).
+  const loadMore = () => {
+    if (!list || !list.more || list.loading || list.error) return;
+    const page = list.page + 1;
+    setList({ ...list, loading: true });
+    client()
+      .git.repositories(hostId, query, page)
+      .then((r) =>
+        setList((cur) =>
+          cur && cur.page === page - 1
+            ? {
+                repos: [
+                  ...cur.repos,
+                  ...r.repositories.filter((x) => !cur.repos.some((y) => y.webUrl === x.webUrl)),
+                ],
+                page,
+                more: r.more && r.repositories.length > 0,
+              }
+            : cur,
+        ),
+      )
+      .catch((e: Error) => {
+        // What is listed stays; only the next page failed.
+        setList((cur) => cur && { ...cur, loading: false, more: false });
+        toast(`Could not load more repositories: ${e.message}`, 'error');
+      });
+  };
+  useEffect(() => {
+    const el = end.current;
+    if (!el || !list?.more) return;
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && loadMore());
+    io.observe(el);
+    return () => io.disconnect();
+  });
 
   /** Repository URL → the names of the objects bound to it. */
   const bound = useMemo(() => {
@@ -79,8 +125,10 @@ export function AddRepoDialog({
         description: r.description,
       }));
     setBusy(true);
-    await createObjectsFromRepos(type, repos, diagram.id, at.x, at.y);
+    const created = await createObjectsFromRepos(type, repos, diagram.id, at.x, at.y);
     setBusy(false);
+    // In the background, a few at a time: the scans tray shows how far they are and which are ready.
+    if (scanNow && created.length) void startScans(landscapeId, created);
     onClose();
   };
   const free = (list?.repos ?? []).filter((r) => !bound.has(key(r.webUrl)));
@@ -181,14 +229,36 @@ export function AddRepoDialog({
             })}
           </ul>
         )}
+        {list?.more && (
+          <div ref={end} className="py-2 text-center text-xs text-slate-500">
+            {list.loading ? (
+              'Loading more…'
+            ) : (
+              <button type="button" className="underline" onClick={loadMore}>
+                Load more
+              </button>
+            )}
+          </div>
+        )}
       </div>
       <div className="mt-4 flex items-center gap-3">
         <span className="text-xs text-slate-500">
           {list &&
-            `${list.repos.length - free.length} of ${list.repos.length} already in the model. `}
-          Each one becomes {type === 'system' ? 'a system' : 'an app'} bound to its repository; scan
-          it to fill it in.
+            `${list.repos.length - free.length} of ${list.repos.length}${list.more ? '+' : ''} already in the model. `}
+          Each one becomes {type === 'system' ? 'a system' : 'an app'} bound to its repository.
         </span>
+        <label
+          className="flex shrink-0 items-center gap-1.5 text-xs"
+          title="Read each one's code in the background and propose what it holds; review or apply them from the scans tray"
+        >
+          <input
+            type="checkbox"
+            checked={scanNow}
+            onChange={(e) => setScanNow(e.target.checked)}
+            data-testid="repo-scan-now"
+          />
+          Scan them now
+        </label>
         <Button
           className="ml-auto shrink-0"
           disabled={!picked.size || busy}

@@ -16,7 +16,7 @@ import {
   type GitHost,
   type GitPull,
   type RepoInfo,
-  type RepoListing,
+  type RepoPage,
 } from './git';
 import {
   inventoryFilesToRead,
@@ -27,6 +27,7 @@ import {
 } from './inventory';
 import { filesToRead, scanFacts, type ScanLimits } from './scan';
 import { proposeFromScan, type ScanProposal } from './scan-propose';
+import type { ScanJobInfo } from './scan-jobs';
 
 export interface GitHostInfo {
   id: string;
@@ -48,14 +49,24 @@ export interface GitClient {
   readme(repo: string, ref: string, path: string): Promise<GitFile | null>;
   commits(repo: string, ref: string, path: string): Promise<GitCommit[]>;
   pulls(repo: string): Promise<GitPull[]>;
-  /** Repositories on a host to add to the model (see listRepositories). */
-  repositories(hostId: string, query: string): Promise<RepoListing[]>;
-  /** Read the code bound to a system or app and propose the model from it, saying how far it is meanwhile. */
+  /** One page (from 1) of the repositories on a host to add to the model (see listRepositories). */
+  repositories(hostId: string, query: string, page?: number): Promise<RepoPage>;
+  /**
+   * Read the code bound to a system or app and propose the model from it, saying how far it is meanwhile. Scans
+   * are jobs: this joins one already running, or returns a finished one's proposal, unless `fresh`.
+   */
   scan(
     landscapeId: string,
     objectId: string,
     onProgress?: (p: ScanProgress) => void,
+    opts?: { fresh?: boolean },
   ): Promise<ScanProposal>;
+  /** Start scans without waiting for them (they run a few at a time); see `scans` for how far they are. */
+  startScans(landscapeId: string, objectIds: string[]): Promise<ScanJobInfo[]>;
+  /** The current person's scans in a landscape: running, waiting, finished (kept 30 minutes) or failed. */
+  scans(landscapeId: string): Promise<ScanJobInfo[]>;
+  /** Forget a scan (its proposal was applied or is not wanted). */
+  dismissScan(landscapeId: string, objectId: string): Promise<void>;
   /** Pushes to bound code since someone last looked (from webhooks); empty without a server. */
   activity(landscapeId: string): Promise<CodeActivity>;
   dismissActivity(landscapeId: string, objectId: string): Promise<void>;
@@ -93,25 +104,65 @@ export interface ScanProgress {
   total: number;
 }
 
-/** A tiny in-memory cache with a time-to-live per entry. */
+/**
+ * A tiny in-memory cache with a time-to-live per entry, at most `max` entries and, given `sizeOf`, at most
+ * `maxBytes` (oldest entries go first).
+ */
 export class TtlCache {
-  private entries = new Map<string, { at: number; value: Promise<unknown> }>();
+  private entries = new Map<string, { at: number; value: Promise<unknown>; bytes: number }>();
+  private bytes = 0;
   constructor(
     private ttlMs = 60_000,
     private max = 500,
+    private maxBytes = Infinity,
+    private sizeOf?: (value: unknown) => number,
   ) {}
+  private drop(key: string) {
+    const e = this.entries.get(key);
+    if (!e) return;
+    this.bytes -= e.bytes;
+    this.entries.delete(key);
+  }
   get<T>(key: string, load: () => Promise<T>, now = Date.now()): Promise<T> {
     const hit = this.entries.get(key);
     if (hit && now - hit.at < this.ttlMs) return hit.value as Promise<T>;
+    if (hit) this.drop(key);
     if (this.entries.size >= this.max) {
-      for (const [k, v] of this.entries) if (now - v.at >= this.ttlMs) this.entries.delete(k);
-      if (this.entries.size >= this.max) this.entries.delete(this.entries.keys().next().value!);
+      for (const [k, v] of this.entries) if (now - v.at >= this.ttlMs) this.drop(k);
+      if (this.entries.size >= this.max) this.drop(this.entries.keys().next().value!);
     }
     const value = load();
-    this.entries.set(key, { at: now, value });
-    value.catch(() => this.entries.delete(key));
+    const entry = { at: now, value: value as Promise<unknown>, bytes: 0 };
+    this.entries.set(key, entry);
+    value.then(
+      (v) => {
+        if (!this.sizeOf || this.entries.get(key) !== entry) return;
+        entry.bytes = this.sizeOf(v);
+        this.bytes += entry.bytes;
+        while (this.bytes > this.maxBytes && this.entries.size > 1) {
+          const oldest = this.entries.keys().next().value!;
+          if (oldest === key) break;
+          this.drop(oldest);
+        }
+      },
+      () => {
+        if (this.entries.get(key) === entry) this.drop(key);
+      },
+    );
     return value;
   }
+}
+
+/**
+ * The cache for file contents in scans and SBOMs. Contents by commit never change, so they are kept for hours and
+ * shared by everyone: a commit's id comes only from listing the repository with one's own token, so nobody reads a
+ * file their token cannot list. Capped at `maxBytes` of text.
+ */
+export function fileContentCache(ttlMs = 6 * 60 * 60_000, maxBytes = 48 * 1024 * 1024) {
+  return new TtlCache(ttlMs, 20_000, maxBytes, (f) => {
+    const t = (f as { text?: string | null } | null)?.text;
+    return 200 + (t ? t.length * 2 : 0);
+  });
 }
 
 export interface GitService {
@@ -129,7 +180,8 @@ export interface GitService {
   readme(repo: string, ref: string, path: string): Promise<GitFile | null>;
   commits(repo: string, ref: string, path: string): Promise<GitCommit[]>;
   pulls(repo: string): Promise<GitPull[]>;
-  repositories(hostId: string, query: string): Promise<RepoListing[]>;
+  /** One page (from 1) of the repositories on a host the token can see, filtered by `query`. */
+  repositories(hostId: string, query: string, page?: number): Promise<RepoPage>;
   scan(
     snapshot: LandscapeSnapshot,
     objectId: string,
@@ -178,6 +230,8 @@ export function createGitService(opts: GitServiceOptions): GitService {
       ref: found.ref.ref,
       path: found.ref.path,
       key: `${token ? `t:${token}` : 'anon'}|${found.host.id}|${found.ref.owner}/${found.ref.name}`,
+      /** The repository without the token: for what is shared by commit (file contents). */
+      repoKey: `${found.host.id}|${found.ref.owner}/${found.ref.name}`.toLowerCase(),
     };
   };
   const cached = <T>(repo: string, what: string, load: (api: GitApi) => Promise<T>) => {
@@ -195,12 +249,12 @@ export function createGitService(opts: GitServiceOptions): GitService {
       cached(repo, `file|${ref}|${clean(path)}`, (api) => api.file(ref, clean(path))),
     readme: (repo, ref, path) =>
       cached(repo, `readme|${ref}|${clean(path)}`, (api) => readmeOf(api, ref, clean(path))),
-    repositories: (hostId, query) => {
+    repositories: (hostId, query, page = 1) => {
       const host = opts.hosts.find((h) => h.id === hostId);
       if (!host) throw new GitError(`No Git host ${hostId} is set up`, 404);
       const token = opts.token(host);
-      return cache.get(`${token ? `t:${token}` : 'anon'}|${host.id}|repos|${query}`, () =>
-        listRepositories(host, token, query, opts.fetch),
+      return cache.get(`${token ? `t:${token}` : 'anon'}|${host.id}|repos|${query}|${page}`, () =>
+        listRepositories(host, token, query, opts.fetch, page),
       );
     },
     commits: (repo, ref, path) =>
@@ -223,7 +277,7 @@ export function createGitService(opts: GitServiceOptions): GitService {
       onProgress?.({ read, total: wanted.length });
       await pool(wanted, 8, async (p) => {
         try {
-          const f = await fileCache.get(`${r.key}|file|${tree.sha}|${p}`, () =>
+          const f = await fileCache.get(`${r.repoKey}|file|${tree.sha}|${p}`, () =>
             r.api.file(tree.sha, p),
           );
           if (f.text !== null) texts.set(p, f.text);
@@ -277,7 +331,12 @@ export function createGitService(opts: GitServiceOptions): GitService {
         entry.objectIds.push(o.id);
         bySource.set(key, entry);
       }
-      for (const src of bySource.values()) {
+      // Several repositories at once (each reads 8 files at once): a landscape of many repositories on a slow host
+      // is read in a fraction of the time. Results keep the landscape's order.
+      const sources = [...bySource.values()];
+      const found = await pool(sources, 4, async (src) => {
+        const inventories: ObjectInventory[] = [];
+        const notes: string[] = [];
         const objects = src.objectIds.map((id) => snapshot.objects.find((x) => x.id === id)!);
         try {
           const r = resolve(src.repo);
@@ -291,7 +350,7 @@ export function createGitService(opts: GitServiceOptions): GitService {
           const texts = new Map<string, string>();
           await pool(wanted, 8, async (p) => {
             try {
-              const f = await fileCache.get(`${r.key}|file|${tree.sha}|${p}`, () =>
+              const f = await fileCache.get(`${r.repoKey}|file|${tree.sha}|${p}`, () =>
                 r.api.file(tree.sha, p),
               );
               if (f.text !== null) texts.set(p, f.text);
@@ -309,6 +368,11 @@ export function createGitService(opts: GitServiceOptions): GitService {
             `${objects.map((o) => o.name).join(', ')}: could not read ${src.repo} (${(e as Error).message})`,
           );
         }
+        return { inventories, notes };
+      });
+      for (const r of found) {
+        inventories.push(...r.inventories);
+        notes.push(...r.notes);
       }
       return { inventories, notes };
     },

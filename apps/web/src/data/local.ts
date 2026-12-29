@@ -4,6 +4,7 @@ import {
   GITHUB_COM,
   presenceColor,
   runningServices,
+  ScanJobs,
   uptimeOf,
   type GitClient,
   type LandscapeUptime,
@@ -25,7 +26,9 @@ import {
   buildDemoWorkspace,
   DEMO_BACK_OFFICE_NAME,
   DEMO_ENTERPRISE_NAME,
+  ModelError,
   toExportDocument,
+  type ModelErrorCode,
   type Permission,
 } from '@archlens/model';
 import type { LiveTransport, LocalDataClient } from './client';
@@ -123,6 +126,17 @@ export class LocalClient implements LocalDataClient {
       token: () => undefined,
       fetch: (...args) => globalThis.fetch(...args),
     });
+    // Scans are jobs here too, so closing the dialog loses nothing (until the page is reloaded).
+    const jobs = new ScanJobs({ concurrency: 2 });
+    const start = (landscapeId: string, objectId: string, fresh?: boolean) =>
+      jobs.start(
+        '*',
+        landscapeId,
+        objectId,
+        async (onProgress) =>
+          service.scan(await this.svc.landscapes.snapshot(landscapeId), objectId, onProgress),
+        { fresh },
+      );
     return {
       hosts: async () => [
         {
@@ -140,11 +154,24 @@ export class LocalClient implements LocalDataClient {
       readme: (repo, ref, path) => service.readme(repo, ref, path),
       commits: (repo, ref, path) => service.commits(repo, ref, path),
       pulls: (repo) => service.pulls(repo),
-      repositories: (host, q) => service.repositories(host, q),
-      scan: async (landscapeId, objectId, onProgress) =>
-        json(
-          await service.scan(await this.svc.landscapes.snapshot(landscapeId), objectId, onProgress),
-        ),
+      repositories: (host, q, page) => service.repositories(host, q, page),
+      scan: async (landscapeId, objectId, onProgress, opts) => {
+        const job = start(landscapeId, objectId, opts?.fresh);
+        const stop = jobs.watch(job, (e) => {
+          if (e.type === 'progress') onProgress?.({ read: e.read, total: e.total });
+        });
+        await job.finished;
+        stop();
+        if (job.info.state === 'done') return json(job.proposal!);
+        const f = job.info.failure!;
+        throw new ModelError(f.error as ModelErrorCode, f.message, f.details);
+      },
+      startScans: async (landscapeId, objectIds) => {
+        for (const id of objectIds) start(landscapeId, id, true);
+        return jobs.list('*', landscapeId);
+      },
+      scans: async (landscapeId) => jobs.list('*', landscapeId),
+      dismissScan: async (landscapeId, objectId) => jobs.dismiss('*', landscapeId, objectId),
       activity: async () => ({}),
       dismissActivity: async () => {},
     };

@@ -14,6 +14,7 @@ import { BrandingPage } from './pages/BrandingPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { UmlPage } from './pages/UmlPage';
 import { CodePage } from './pages/CodePage';
+import { ScanTray } from './components/ScanTray';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
 import { DemoBanner } from './components/DemoBanner';
@@ -225,6 +226,7 @@ export function App() {
       )}
       {page}
       {route.name !== 'view' && <SupportNudge />}
+      {route.name !== 'view' && <ScanTray />}
       <Toasts />
     </div>
   );

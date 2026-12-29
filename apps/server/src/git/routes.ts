@@ -3,7 +3,12 @@ import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createGitService,
+  fileContentCache,
   GitError,
+  ScanJobs,
+  type ScanEvent,
+  type ScanFailure,
+  type ScanJob,
   hostFor,
   toCycloneDx,
   TtlCache,
@@ -11,7 +16,7 @@ import {
   type GitHostInfo,
   type Services,
 } from '@archlens/core';
-import { parseRepoUrl, repoUrl, resolveSource } from '@archlens/model';
+import { parseRepoUrl, repoUrl, resolveSource, type LandscapeSnapshot } from '@archlens/model';
 import type { AuthConfig } from '../auth/config';
 import { pkcePair, randomToken, safeEqual, sign, unsign } from '../auth/crypto';
 import { baseUrl, isSecure, readCookie, safeReturnTo, setCookie } from '../auth/routes';
@@ -84,14 +89,18 @@ export function registerGit(
   cfg: GitConfig,
   auth: AuthConfig,
   access: Pick<Access, 'getSetting' | 'putSetting'>,
-  options: { fetch?: typeof fetch; version?: string } = {},
+  options: {
+    fetch?: typeof fetch;
+    version?: string;
+    /** Build SBOMs at start and after every change, so they are ready when asked for (the running server). */
+    warm?: boolean;
+  } = {},
 ) {
   const f = options.fetch ?? fetch;
   const cache = new TtlCache(60_000, 2000);
-  // File contents by commit never change: kept 15 minutes, so a scan that ran out of time carries on the next time.
-  const fileCache = new TtlCache(15 * 60_000, 3000);
-  /** SBOMs read with the instance token only, so one answer fits every caller. */
-  const sbomCache = new TtlCache(10 * 60_000, 200);
+  // File contents by commit never change: kept for hours (at most 48 MB), shared by scans, SBOMs and the reads
+  // after a push, so scanning again, or after a push, reads little or nothing from the Git host.
+  const fileCache = fileContentCache();
   const hostById = (id: string) => cfg.hosts.find((h) => h.id === id);
   const secure = (req: FastifyRequest) => isSecure(req, auth);
 
@@ -233,13 +242,14 @@ export function registerGit(
     '/api/git/commits',
     read((s, q) => s.commits(need(q.repo, 'repo'), q.ref ?? '', q.path ?? '')),
   );
-  app.get<{ Querystring: { host?: string; q?: string } }>(
+  app.get<{ Querystring: { host?: string; q?: string; page?: string } }>(
     '/api/git/repositories',
     async (req, reply) => {
       try {
         const s = await serviceFor(req, reply, 'read');
         reply.header('cache-control', 'private, max-age=30');
-        return await s.repositories(need(req.query.host, 'host'), req.query.q ?? '');
+        const page = Math.min(200, Math.max(1, Number(req.query.page) || 1));
+        return await s.repositories(need(req.query.host, 'host'), req.query.q ?? '', page);
       } catch (e) {
         return fail(reply, e);
       }
@@ -250,11 +260,64 @@ export function registerGit(
     read((s, q) => s.pulls(need(q.repo, 'repo'))),
   );
 
-  app.post<{ Params: { id: string }; Body: { objectId?: unknown } }>(
+  // --- code scans, as jobs ----------------------------------------------------------------------
+  // A scan runs to the end whether or not anyone is watching, and its proposal is kept 30 minutes: closing the
+  // dialog, moving elsewhere or reloading loses nothing, and many systems can be scanned in one go.
+  const jobs = new ScanJobs({
+    concurrency: 3,
+    onError: (e) => app.log.error({ err: e }, 'scan failed'),
+  });
+  /** Whose scans these are: each person sees their own (read with their own Git token). */
+  const ownerOf = (req: FastifyRequest) =>
+    req.user ? (req.user.email ?? req.user.id).toLowerCase() : '*';
+  async function scanJob(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    landscapeId: string,
+    objectId: string,
+    fresh = false,
+  ) {
+    need(objectId, 'objectId');
+    const owner = ownerOf(req);
+    const cur = jobs.get(owner, landscapeId, objectId);
+    if (cur && cur.info.state !== 'error' && (!fresh || cur.info.state !== 'done')) return cur;
+    const snapshot = await svc.landscapes.snapshot(landscapeId);
+    if (!snapshot.objects.some((o) => o.id === objectId))
+      throw new GitError(`There is no object ${objectId} in this landscape`, 404);
+    const s = await serviceFor(req, reply, 'scan');
+    return jobs.start(
+      owner,
+      landscapeId,
+      objectId,
+      async (onProgress) => {
+        // The model as it is when the scan starts (it may have waited its turn).
+        const proposal = await s.scan(
+          await svc.landscapes.snapshot(landscapeId),
+          objectId,
+          onProgress,
+        );
+        app.log.info(
+          { landscape: landscapeId, object: objectId, findings: proposal.findings.length },
+          'code scanned',
+        );
+        return proposal;
+      },
+      { fresh },
+    );
+  }
+  const failureStatus = (f: ScanFailure) =>
+    f.status ?? (f.error === 'NOT_FOUND' ? 404 : f.error === 'INTERNAL' ? 500 : 400);
+
+  app.post<{ Params: { id: string }; Body: { objectId?: unknown; fresh?: unknown } }>(
     '/api/landscapes/:id/scan',
     async (req, reply) => {
       const objectId = typeof req.body?.objectId === 'string' ? req.body.objectId : '';
-      const snapshot = await svc.landscapes.snapshot(req.params.id);
+      let job: ScanJob;
+      try {
+        job = await scanJob(req, reply, req.params.id, objectId, req.body?.fresh === true);
+      } catch (e) {
+        return fail(reply, e);
+      }
       // A big repository on a slow host takes minutes. Asked for NDJSON, the scan streams how far it is, one line
       // at a time and at least every 15 seconds, so no proxy between here and the browser times out waiting.
       if (String(req.headers.accept ?? '').includes('application/x-ndjson')) {
@@ -264,84 +327,125 @@ export function registerGit(
           .header('content-type', 'application/x-ndjson; charset=utf-8')
           .header('cache-control', 'no-cache, no-transform')
           .header('x-accel-buffering', 'no'); // nginx (also Synology's reverse proxy): pass each line on at once
-        let s: Awaited<ReturnType<typeof serviceFor>>;
-        try {
-          s = await serviceFor(req, reply, 'scan');
-          need(objectId, 'objectId');
-        } catch (e) {
-          return fail(reply, e);
-        }
         void reply.send(out);
         let last = 0;
-        let latest = { read: 0, total: 0 };
-        const beat = setInterval(() => line({ type: 'progress', ...latest }), 15_000);
-        try {
-          const proposal = await s.scan(snapshot, objectId, (p) => {
-            latest = p;
-            // A line per step is plenty, but not more than four a second.
-            if (Date.now() - last >= 250 || p.read === p.total) {
-              last = Date.now();
-              line({ type: 'progress', ...p });
-            }
-          });
-          req.log.info(
-            { landscape: req.params.id, object: objectId, findings: proposal.findings.length },
-            'code scanned',
-          );
-          line({ type: 'done', proposal });
-        } catch (e) {
-          if (!(e instanceof GitError)) req.log.error({ err: e }, 'scan failed');
-          line({
-            type: 'error',
-            error: e instanceof GitError ? 'GIT' : 'INTERNAL',
-            message: e instanceof GitError ? e.message : 'The scan failed',
-            details: e instanceof GitError ? { needsAuth: e.needsAuth } : undefined,
-          });
-        } finally {
+        let latest: ScanEvent = { type: 'progress', read: 0, total: 0 };
+        const beat = setInterval(() => line(latest), 15_000);
+        let stop = () => {};
+        const close = () => {
           clearInterval(beat);
+          stop();
           out.end();
-        }
+        };
+        // Someone leaving stops only their listening: the scan goes on.
+        req.raw.once('close', close);
+        stop = jobs.watch(job, (e) => {
+          if (e.type === 'progress') {
+            latest = e;
+            // A line per step is plenty, but not more than four a second.
+            if (Date.now() - last < 250 && e.read !== e.total) return;
+            last = Date.now();
+            line(e);
+            return;
+          }
+          line(e);
+          queueMicrotask(close);
+        });
         return reply;
       }
+      await job.finished;
+      if (job.info.state === 'done') return job.proposal;
+      const f = job.info.failure!;
+      return reply
+        .status(failureStatus(f))
+        .send({ error: f.error, message: f.message, details: f.details });
+    },
+  );
+  /** Start scans without waiting (they run a few at a time). */
+  app.post<{ Params: { id: string }; Body: { objectIds?: unknown } }>(
+    '/api/landscapes/:id/scans',
+    async (req, reply) => {
+      const ids = Array.isArray(req.body?.objectIds)
+        ? req.body.objectIds.filter((x): x is string => typeof x === 'string')
+        : [];
+      if (!ids.length || ids.length > 200)
+        return reply.status(400).send({
+          error: 'VALIDATION',
+          message: 'objectIds: give 1 to 200 ids of systems or apps to scan',
+        });
       try {
-        const s = await serviceFor(req, reply, 'scan');
-        const proposal = await s.scan(snapshot, need(objectId, 'objectId'));
-        req.log.info(
-          { landscape: req.params.id, object: objectId, findings: proposal.findings.length },
-          'code scanned',
-        );
-        return proposal;
+        for (const id of ids) await scanJob(req, reply, req.params.id, id, true);
       } catch (e) {
         return fail(reply, e);
       }
+      return reply.status(202).send(jobs.list(ownerOf(req), req.params.id));
+    },
+  );
+  app.get<{ Params: { id: string } }>('/api/landscapes/:id/scans', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    return jobs.list(ownerOf(req), req.params.id);
+  });
+  app.delete<{ Params: { id: string; objectId: string } }>(
+    '/api/landscapes/:id/scans/:objectId',
+    async (req, reply) => {
+      jobs.dismiss(ownerOf(req), req.params.id, req.params.objectId);
+      return reply.status(204).send();
     },
   );
 
   // --- software inventory as a CycloneDX SBOM (for vulnerability watchers such as an ISMS) -----
-  /** A landscape's SBOM, read with the instance token only (cached until the landscape changes). */
-  const sbomOf = async (id: string) => {
-    const snapshot = await svc.landscapes.snapshot(id);
-    // Keyed on what the inventory is read from (objects' technologies and code links), so an edit shows at once:
-    // editing an object does not change the landscape's updatedAt.
-    const inputs = snapshot.objects.map((o) => [
-      o.id,
-      o.type,
-      o.external,
-      o.parentId,
-      o.technologies,
-      o.source,
-    ]);
-    const key = `${snapshot.landscape.id}|${createHash('sha256').update(JSON.stringify(inputs)).digest('base64url')}`;
-    return sbomCache.get(key, async () => {
-      const s = createGitService({
-        hosts: cfg.hosts,
-        token: (h) => (h as GitHostConfig).token,
-        fetch: f,
-        cache,
-        fileCache,
-      });
-      const { inventories, notes } = await s.inventory(snapshot);
-      // The SBOM is read with the instance's own token (no person asks): without one, only public code is read.
+  type Bom = ReturnType<typeof toCycloneDx>;
+  /** The last SBOM built per landscape, what it was built from, and when. */
+  const sboms = new Map<string, { key: string; at: number; bom: Bom }>();
+  const building = new Map<string, Promise<Bom>>();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const later = (ms: number, fn: () => void) => {
+    const t = setTimeout(() => {
+      timers.delete(t);
+      fn();
+    }, ms);
+    t.unref?.();
+    timers.add(t);
+    return t;
+  };
+  app.addHook('onClose', async () => {
+    for (const t of timers) clearTimeout(t);
+    timers.clear();
+  });
+  /** The SBOM is read with the instance's own token: no person asks, so one answer fits every caller. */
+  const instanceService = () =>
+    createGitService({
+      hosts: cfg.hosts,
+      token: (h) => (h as GitHostConfig).token,
+      fetch: f,
+      cache,
+      fileCache,
+    });
+  // What the inventory is read from (objects' technologies and code links): an edit to these shows at once, while
+  // editing anything else (positions, descriptions) does not rebuild.
+  const inputsKey = (snapshot: LandscapeSnapshot) =>
+    createHash('sha256')
+      .update(
+        JSON.stringify(
+          snapshot.objects.map((o) => [
+            o.id,
+            o.type,
+            o.external,
+            o.parentId,
+            o.technologies,
+            o.source,
+          ]),
+        ),
+      )
+      .digest('base64url');
+  /** Build a landscape's SBOM now (one build at a time per landscape). */
+  const buildSbom = (id: string): Promise<Bom> => {
+    const cur = building.get(id);
+    if (cur) return cur;
+    const p = (async () => {
+      const snapshot = await svc.landscapes.snapshot(id);
+      const key = inputsKey(snapshot);
+      const { inventories, notes } = await instanceService().inventory(snapshot);
       const used = new Set(
         snapshot.objects.flatMap((o) =>
           o.source?.repo ? [hostFor(cfg.hosts, o.source.repo)?.host.id] : [],
@@ -352,9 +456,60 @@ export function registerGit(
         notes.push(
           `${tokenless.map((h) => h.name).join(', ')} has no instance token (${tokenless.map((h) => `${h.id.toUpperCase()}_TOKEN`).join(', ')}): archlens reads code for SBOMs with its own token, so private repositories cannot be read.`,
         );
-      return toCycloneDx(snapshot.landscape, inventories, { version: options.version, notes });
-    });
+      const bom = toCycloneDx(snapshot.landscape, inventories, { version: options.version, notes });
+      sboms.set(id, { key, at: Date.now(), bom });
+      return bom;
+    })().finally(() => building.delete(id));
+    building.set(id, p);
+    return p;
   };
+  const rebuild = (id: string) =>
+    void buildSbom(id).catch((e) => {
+      sboms.delete(id); // the landscape is gone, or the Git host fails: the next ask builds and says why
+      app.log.info({ landscape: id, err: (e as Error).message }, 'sbom rebuild failed');
+    });
+  /**
+   * A landscape's SBOM. Answers at once with the last one built from the same model; once that is 10 minutes old
+   * (the code may have changed) it is rebuilt behind the scenes. So Fathom never waits on Git reads, however slow
+   * the Git host, once archlens has built each landscape's SBOM (at start, and after each change or push).
+   */
+  const sbomOf = async (id: string): Promise<Bom> => {
+    const snapshot = await svc.landscapes.snapshot(id);
+    const have = sboms.get(id);
+    if (have && have.key === inputsKey(snapshot)) {
+      if (Date.now() - have.at > 10 * 60_000) rebuild(id);
+      return have.bom;
+    }
+    return buildSbom(id);
+  };
+  const soon = new Map<string, ReturnType<typeof setTimeout>>();
+  /** After a change to a landscape: rebuild its SBOM a few seconds later (once, however many changes). */
+  const landscapeChanged = (ids: string[]) => {
+    for (const id of ids) {
+      if (!options.warm && !sboms.has(id)) continue; // nobody has asked for it yet
+      if (soon.has(id)) continue;
+      soon.set(
+        id,
+        later(5_000, () => {
+          soon.delete(id);
+          void svc.landscapes
+            .snapshot(id)
+            .then((snap) => {
+              if (sboms.get(id)?.key !== inputsKey(snap)) rebuild(id);
+            })
+            .catch(() => sboms.delete(id));
+        }),
+      );
+    }
+  };
+  // At start, build every landscape's SBOM, one after another, so the first ask finds it ready.
+  if (options.warm)
+    later(10_000, () => {
+      void (async () => {
+        for (const l of await svc.landscapes.list()) await buildSbom(l.id).catch(() => {});
+        app.log.info('sboms built');
+      })().catch(() => {});
+    });
   app.get<{ Params: { id: string } }>('/api/landscapes/:id/sbom', async (req, reply) => {
     await svc.landscapes.get(req.params.id);
     try {
@@ -507,9 +662,13 @@ export function registerGit(
       } catch {
         return reply.status(400).send({ error: 'VALIDATION', message: 'Not JSON' });
       }
-      const flagged = await recordPush(payload);
-      req.log.info({ repo: payload.repository?.html_url, flagged }, 'git push received');
-      return { ok: true, flagged };
+      const touched = await recordPush(payload);
+      req.log.info(
+        { repo: payload.repository?.html_url, flagged: touched.length },
+        'git push received',
+      );
+      readAfterPush(touched);
+      return { ok: true, flagged: touched.length };
     });
   });
 
@@ -528,10 +687,35 @@ export function registerGit(
     commits?: { added?: string[]; removed?: string[]; modified?: string[] }[];
   }
 
+  /**
+   * After a push, read the touched code with the instance token (into the file cache everyone shares), so the
+   * scan someone opens finds it read, and rebuild the SBOMs. A minute later: the Git host's listing of the branch
+   * is cached that long, and should show the push by then.
+   */
+  function readAfterPush(touched: { landscapeId: string; objectId: string }[]) {
+    if (!touched.length) return;
+    later(65_000, () => {
+      void (async () => {
+        const s = instanceService();
+        for (const t of touched) {
+          try {
+            await s.scan(await svc.landscapes.snapshot(t.landscapeId), t.objectId);
+          } catch (e) {
+            app.log.info(
+              { object: t.objectId, err: (e as Error).message },
+              'read after push failed',
+            );
+          }
+        }
+        for (const id of new Set(touched.map((t) => t.landscapeId))) rebuild(id);
+      })();
+    });
+  }
+
   /** Flag every object whose code (own binding, at the pushed branch) a push touched. */
-  async function recordPush(p: PushPayload): Promise<number> {
+  async function recordPush(p: PushPayload): Promise<{ landscapeId: string; objectId: string }[]> {
     const r = p.repository?.html_url ? parseRepoUrl(p.repository.html_url) : null;
-    if (!r || !p.ref?.startsWith('refs/heads/')) return 0;
+    if (!r || !p.ref?.startsWith('refs/heads/')) return [];
     const branch = p.ref.slice('refs/heads/'.length);
     const repo = repoUrl(r).toLowerCase();
     const files = uniq(
@@ -541,8 +725,8 @@ export function registerGit(
         ...(c.modified ?? []),
       ]),
     );
-    if (!files.length) return 0;
-    let flagged = 0;
+    if (!files.length) return [];
+    const flagged: { landscapeId: string; objectId: string }[] = [];
     for (const l of await svc.landscapes.list()) {
       const snapshot = await svc.landscapes.snapshot(l.id);
       const updates: CodeActivity = {};
@@ -574,11 +758,11 @@ export function registerGit(
           files: u.files + (cur[id]?.files ?? 0),
         };
       await access.putSetting(activityKey(l.id), { ...cur, ...updates });
-      flagged += Object.keys(updates).length;
+      for (const objectId of Object.keys(updates)) flagged.push({ landscapeId: l.id, objectId });
     }
     return flagged;
   }
-  return { sbomOf };
+  return { sbomOf, landscapeChanged };
 }
 
 const uniq = <T>(xs: Iterable<T>) => [...new Set(xs)];

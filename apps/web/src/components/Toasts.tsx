@@ -18,6 +18,18 @@ export function Toasts() {
           }`}
         >
           {t.text}
+          {t.action && (
+            <button
+              type="button"
+              className="pointer-events-auto ml-3 rounded px-1.5 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2"
+              onClick={() => {
+                t.action!.run();
+                useStore.setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== t.id) }));
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

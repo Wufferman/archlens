@@ -21,6 +21,8 @@ export interface Toast {
   id: number;
   kind: 'error' | 'info';
   text: string;
+  /** A button on the toast, such as Review. */
+  action?: { label: string; run: () => void };
 }
 
 interface State {
@@ -138,12 +140,13 @@ export function setTheme(theme: 'light' | 'dark') {
 }
 
 let toastId = 0;
-export function toast(text: string, kind: Toast['kind'] = 'info') {
-  const t = { id: ++toastId, kind, text };
+export function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action']) {
+  const t = { id: ++toastId, kind, text, action };
   useStore.setState((s) => ({ toasts: [...s.toasts, t] }));
+  // One with a button stays longer, to give time to use it.
   setTimeout(
     () => useStore.setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== t.id) })),
-    4500,
+    action ? 9000 : 4500,
   );
 }
 
