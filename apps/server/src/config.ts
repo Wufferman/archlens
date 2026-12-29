@@ -25,10 +25,10 @@ const ServerEnv = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   HOST: z.string().default('0.0.0.0'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  SEED_DEMO: bool.default('true'),
+  SEED_DEMO: bool.default(true),
   DB_BACKUP_DIR: z.string().optional(),
   BODY_LIMIT_MB: z.coerce.number().positive().default(20),
-  MCP_ENABLED: bool.default('true'),
+  MCP_ENABLED: bool.default(true),
   MCP_TOKEN: z.string().min(16, 'MCP_TOKEN must be at least 16 characters').optional(),
   BRAND_NAME: z.string().max(60).optional(),
   /** The name other archlens instances see when connected to this one. */

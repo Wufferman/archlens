@@ -2,7 +2,9 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { constants, gzipSync } from 'node:zlib';
 
 /** Identifies this build. The running app compares it with /version.json to spot updates. */
 function buildId(): string {
@@ -18,6 +20,40 @@ function buildId(): string {
   return `${sha}-${Date.now().toString(36)}`;
 }
 const BUILD_ID = buildId();
+
+/**
+ * Writes a gzip copy next to each built asset (JavaScript, CSS, SVG, JSON over 1 KB), compressed once and as hard
+ * as gzip goes, so nginx sends it as is (gzip_static) instead of compressing on every request. Only `assets/`:
+ * those files are named by their content and never change, while index.html, branding.json and the manifest are
+ * rewritten when the container starts.
+ */
+function precompress(): Plugin {
+  let outDir = 'dist';
+  return {
+    name: 'archlens-precompress',
+    apply: 'build',
+    configResolved(c) {
+      outDir = c.build.outDir;
+    },
+    closeBundle() {
+      const dir = join(outDir, 'assets');
+      let files: string[];
+      try {
+        files = readdirSync(dir);
+      } catch {
+        return;
+      }
+      for (const f of files) {
+        const path = join(dir, f);
+        if (!/\.(js|css|svg|json|txt)$/.test(f) || statSync(path).size < 1024) continue;
+        writeFileSync(
+          `${path}.gz`,
+          gzipSync(readFileSync(path), { level: constants.Z_BEST_COMPRESSION }),
+        );
+      }
+    },
+  };
+}
 
 /** Writes version.json next to index.html (served with no-cache). */
 function versionFile(): Plugin {
@@ -150,6 +186,7 @@ export default defineConfig({
     versionFile(),
     manifestFile(),
     serviceWorker(),
+    precompress(),
   ],
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   server: { port: 5173, proxy: { '/api': apiTarget, '/mcp': apiTarget } },

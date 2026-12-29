@@ -5,6 +5,14 @@ import { loadServerConfig } from '../src/config';
 describe('configuration', () => {
   it('defaults to SQLite with no configuration', () => {
     const c = loadServerConfig({});
+    // Booleans, not the strings they are written as (a default on a transform is the parsed value in zod 4).
+    expect(c.seedDemo).toBe(true);
+    expect(c.mcp.enabled).toBe(true);
+    expect(c.db.autoMigrate).toBe(true);
+    expect(loadServerConfig({ SEED_DEMO: 'no', MCP_ENABLED: '0' })).toMatchObject({
+      seedDemo: false,
+      mcp: { enabled: false },
+    });
     expect(c.db.driver).toBe('sqlite');
     expect(c.db.sqlitePath).toBe('/data/archlens.db');
     expect(c.port).toBe(3000);

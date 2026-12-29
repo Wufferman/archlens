@@ -27,7 +27,7 @@ const EnvSchema = z.object({
   DB_PASSWORD: z.string().optional(),
   DB_PASSWORD_FILE: z.string().optional(),
   DB_SQLITE_PATH: z.string().default('/data/archlens.db'),
-  DB_AUTO_MIGRATE: bool.default('true'),
+  DB_AUTO_MIGRATE: bool.default(true),
   DB_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   DB_AUTO_CANDIDATES: z.string().optional(),
 });

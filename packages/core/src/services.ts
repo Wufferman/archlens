@@ -106,11 +106,11 @@ import {
   type CommitEntry,
   type HistoryEntity,
 } from '@archlens/model';
-import { z, type ZodType, type ZodTypeDef } from 'zod';
+import { z, type ZodType } from 'zod';
 import { emptyChanges, type ChangeSet, type MutationResult } from './changes';
 
 /** Validate untrusted input with a shared Zod schema, throwing a ModelError on failure. */
-export function validate<T>(schema: ZodType<T, ZodTypeDef, unknown>, input: unknown): T {
+export function validate<T>(schema: ZodType<T, unknown>, input: unknown): T {
   const r = schema.safeParse(input);
   if (!r.success) {
     const issues = r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
