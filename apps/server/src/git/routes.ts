@@ -3,6 +3,7 @@ import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createGitService,
+  ensurePushWebhook,
   fileContentCache,
   GitError,
   ScanJobs,
@@ -14,6 +15,7 @@ import {
   TtlCache,
   type CodeActivity,
   type GitHostInfo,
+  type WebhookResult,
   type Services,
 } from '@archlens/core';
 import { parseRepoUrl, repoUrl, resolveSource, type LandscapeSnapshot } from '@archlens/model';
@@ -220,6 +222,7 @@ export function registerGit(
       baseUrl: h.baseUrl,
       connected: !!openToken(readCookie(req, COOKIE(h.id)), cfg.tokenKey),
       canConnect: !!h.oauth,
+      webhooks: !!cfg.webhookSecret && !!h.token,
     })),
   );
   app.get<Q>(
@@ -390,6 +393,68 @@ export function registerGit(
     async (req, reply) => {
       jobs.dismiss(ownerOf(req), req.params.id, req.params.objectId);
       return reply.status(204).send();
+    },
+  );
+
+  // --- adding push webhooks ---------------------------------------------------------------------
+  /**
+   * Point the repositories of a landscape's objects (or only the given ones) at this instance's push webhook, with
+   * the instance token, so nobody has to add webhooks by hand. Each repository once, however many objects use it.
+   */
+  app.post<{ Params: { id: string }; Body: { objectIds?: unknown } }>(
+    '/api/landscapes/:id/webhooks',
+    async (req, reply) => {
+      if (!cfg.webhookSecret)
+        return reply.status(409).send({
+          error: 'NOT_CONFIGURED',
+          message: 'Set GIT_WEBHOOK_SECRET (16 characters or more) so archlens can receive pushes',
+        });
+      const only = Array.isArray(req.body?.objectIds)
+        ? new Set(req.body.objectIds.filter((x): x is string => typeof x === 'string'))
+        : null;
+      let snapshot: LandscapeSnapshot;
+      try {
+        snapshot = await svc.landscapes.snapshot(req.params.id);
+      } catch (e) {
+        return fail(reply, e);
+      }
+      const repos = new Map<string, string>();
+      for (const o of snapshot.objects) {
+        if (only && !only.has(o.id)) continue;
+        const src = resolveSource(snapshot, o.id);
+        const r = src && parseRepoUrl(src.repo);
+        if (r) repos.set(repoUrl(r).toLowerCase(), repoUrl(r));
+      }
+      const hookUrl = `${baseUrl(req, auth).replace(/\/+$/, '')}/api/git/webhook`;
+      const results: WebhookResult[] = [];
+      for (const repo of repos.values()) {
+        const found = hostFor(cfg.hosts, repo);
+        const token = (found?.host as GitHostConfig | undefined)?.token;
+        if (!found || !token) {
+          results.push({
+            repo,
+            status: 'failed',
+            message: found
+              ? `${found.host.name} has no instance token: set one so archlens can add webhooks`
+              : 'Not on a Git host archlens is set up for',
+          });
+          continue;
+        }
+        try {
+          const status = await ensurePushWebhook(
+            found.host,
+            token,
+            found.ref,
+            hookUrl,
+            cfg.webhookSecret,
+            f,
+          );
+          results.push({ repo, status });
+        } catch (e) {
+          results.push({ repo, status: 'failed', message: (e as Error).message });
+        }
+      }
+      return { hookUrl, results };
     },
   );
 

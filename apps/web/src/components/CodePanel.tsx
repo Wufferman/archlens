@@ -13,7 +13,7 @@ import {
 } from '@archlens/model';
 import { client, errorMessage, mutate, toast, useCan, useStore } from '../store';
 import { updateObject } from '../actions';
-import { dismissScan, reviewScan } from '../lib/scans';
+import { dismissScan, reviewScan, watchPushes } from '../lib/scans';
 import { codePathFor, navigate } from '../lib/router';
 import { Button, inputClass, Modal, Spinner } from './ui';
 
@@ -56,6 +56,27 @@ export const shortRepo = (repo: string) => {
   const r = parseRepoUrl(repo);
   return r ? `${r.owner}/${r.name}` : repo;
 };
+
+/** Adds the push webhook to this object's repository (it is updated if it is there already). */
+function WatchPushes({ landscapeId, objectId }: { landscapeId: string; objectId: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle');
+  if (state === 'done') return null;
+  return (
+    <button
+      type="button"
+      className="text-xs text-slate-500 hover:text-slate-700 hover:underline disabled:opacity-60 dark:hover:text-slate-300"
+      title="Add a webhook to the repository, so archlens hears of pushes: changed code is flagged here and read ahead"
+      disabled={state === 'busy'}
+      data-testid="watch-pushes"
+      onClick={async () => {
+        setState('busy');
+        setState((await watchPushes(landscapeId, [objectId])) ? 'done' : 'idle');
+      }}
+    >
+      {state === 'busy' ? 'Adding webhook…' : 'Watch pushes'}
+    </button>
+  );
+}
 
 /** Connect-account link (server only): back to this page afterwards. */
 function connectUrl(host: GitHostInfo) {
@@ -193,6 +214,9 @@ export function CodeSection({ object, readOnly }: { object: ModelObject; readOnl
             >
               Link to this repository
             </Button>
+          )}
+          {canEdit && !push && hostOf(hosts, resolved.repo)?.webhooks && (
+            <WatchPushes landscapeId={snapshot.landscape.id} objectId={object.id} />
           )}
           {push && (
             <div

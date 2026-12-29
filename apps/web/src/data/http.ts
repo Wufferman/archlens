@@ -301,6 +301,8 @@ export class HttpClient implements DataClient {
     startScans: (landscapeId, objectIds) =>
       this.post(`/landscapes/${landscapeId}/scans`, { objectIds }),
     scans: (landscapeId) => this.get(`/landscapes/${landscapeId}/scans`),
+    addWebhooks: (landscapeId, objectIds) =>
+      this.post(`/landscapes/${landscapeId}/webhooks`, objectIds ? { objectIds } : {}),
     dismissScan: async (landscapeId, objectId) => {
       await this.del(`/landscapes/${landscapeId}/scans/${objectId}`);
     },

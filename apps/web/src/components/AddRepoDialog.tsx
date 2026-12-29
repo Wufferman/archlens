@@ -3,7 +3,7 @@ import { humanize, type GitHostInfo, type RepoListing } from '@archlens/core';
 import type { Diagram, ObjectType } from '@archlens/model';
 import { client, toast, useStore } from '../store';
 import { createObjectsFromRepos } from '../actions';
-import { startScans } from '../lib/scans';
+import { startScans, watchPushes } from '../lib/scans';
 import { TYPE_LABELS } from '../lib/c4';
 import { Button, inputClass, Modal, Spinner } from './ui';
 
@@ -46,6 +46,7 @@ export function AddRepoDialog({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [scanNow, setScanNow] = useState(true);
+  const [watch, setWatch] = useState(true);
   const end = useRef<HTMLDivElement>(null);
   const landscapeId = useStore((s) => s.snapshot!.landscape.id);
   const host = hosts.find((h) => h.id === hostId);
@@ -129,6 +130,7 @@ export function AddRepoDialog({
     setBusy(false);
     // In the background, a few at a time: the scans tray shows how far they are and which are ready.
     if (scanNow && created.length) void startScans(landscapeId, created);
+    if (watch && host?.webhooks && created.length) void watchPushes(landscapeId, created);
     onClose();
   };
   const free = (list?.repos ?? []).filter((r) => !bound.has(key(r.webUrl)));
@@ -259,6 +261,20 @@ export function AddRepoDialog({
           />
           Scan them now
         </label>
+        {host?.webhooks && (
+          <label
+            className="flex shrink-0 items-center gap-1.5 text-xs"
+            title="Add a webhook to each repository, so archlens hears of pushes: changed code is flagged and read ahead"
+          >
+            <input
+              type="checkbox"
+              checked={watch}
+              onChange={(e) => setWatch(e.target.checked)}
+              data-testid="repo-watch"
+            />
+            Watch pushes
+          </label>
+        )}
         <Button
           className="ml-auto shrink-0"
           disabled={!picked.size || busy}
