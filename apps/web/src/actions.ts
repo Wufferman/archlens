@@ -355,5 +355,5 @@ export async function createObjectsFromRepos(
     };
   });
   if (created.length === 1) useStore.setState({ selection: { kind: 'object', id: created[0]! } });
-  return created.length;
+  return created;
 }

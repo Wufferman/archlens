@@ -222,10 +222,11 @@ export class HttpClient implements DataClient {
     readme: (repo, ref, path) => this.get(`/git/readme?${qs({ repo, ref, path })}`),
     commits: (repo, ref, path) => this.get(`/git/commits?${qs({ repo, ref, path })}`),
     pulls: (repo) => this.get(`/git/pulls?${qs({ repo })}`),
-    repositories: (host, q) => this.get(`/git/repositories?${qs({ host, q })}`),
+    repositories: (host, q, page = 1) =>
+      this.get(`/git/repositories?${qs({ host, q, page: String(page) })}`),
     // Reading a whole repository takes a while: the server streams how far it is (NDJSON), so it may take as long
     // as it needs. Only silence (no line, not even the heartbeat, for two minutes) counts as failure.
-    scan: async (landscapeId, objectId, onProgress) => {
+    scan: async (landscapeId, objectId, onProgress, opts) => {
       const ctrl = new AbortController();
       let timer = setTimeout(() => ctrl.abort(), 120_000);
       const alive = () => {
@@ -242,7 +243,7 @@ export class HttpClient implements DataClient {
               accept: 'application/x-ndjson',
               ...(this.clientId ? { 'x-archlens-client': this.clientId } : {}),
             },
-            body: JSON.stringify({ objectId }),
+            body: JSON.stringify({ objectId, ...(opts?.fresh ? { fresh: true } : {}) }),
             signal: ctrl.signal,
           });
         } catch {
@@ -296,6 +297,12 @@ export class HttpClient implements DataClient {
       } finally {
         clearTimeout(timer);
       }
+    },
+    startScans: (landscapeId, objectIds) =>
+      this.post(`/landscapes/${landscapeId}/scans`, { objectIds }),
+    scans: (landscapeId) => this.get(`/landscapes/${landscapeId}/scans`),
+    dismissScan: async (landscapeId, objectId) => {
+      await this.del(`/landscapes/${landscapeId}/scans/${objectId}`);
     },
     activity: (landscapeId) => this.get(`/landscapes/${landscapeId}/code-activity`),
     dismissActivity: async (landscapeId, objectId) => {

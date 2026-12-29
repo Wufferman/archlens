@@ -195,7 +195,8 @@ describe('git routes', () => {
     });
     const gitea = await app.inject({ url: '/api/git/repositories?host=gitea' });
     expect(gitea.statusCode).toBe(200);
-    expect(gitea.json()).toEqual([
+    expect(gitea.json().more).toBe(false); // fewer than a page (50): nothing more to load
+    expect(gitea.json().repositories).toEqual([
       {
         fullName: 'acme/shop',
         webUrl: 'https://git.example.com/acme/shop',
@@ -214,11 +215,17 @@ describe('git routes', () => {
       },
     ]);
     expect(gh.calls.at(-1)).toMatchObject({ auth: 'token gitea-token' });
-    expect(gh.calls.at(-1)!.url).toContain('/api/v1/repos/search?q=&limit=50');
+    expect(gh.calls.at(-1)!.url).toContain('/api/v1/repos/search?q=&limit=50&page=1');
+    await app.inject({ url: '/api/git/repositories?host=gitea&page=2' });
+    expect(gh.calls.at(-1)!.url).toContain('/api/v1/repos/search?q=&limit=50&page=2');
     const filtered = await app.inject({ url: '/api/git/repositories?host=gitea&q=bill' });
-    expect(filtered.json().map((r: { fullName: string }) => r.fullName)).toEqual(['acme/billing']);
+    expect(filtered.json().repositories.map((r: { fullName: string }) => r.fullName)).toEqual([
+      'acme/billing',
+    ]);
     const github = await app.inject({ url: '/api/git/repositories?host=github' });
-    expect(github.json()).toEqual([expect.objectContaining({ fullName: 'ada/notes' })]);
+    expect(github.json().repositories).toEqual([
+      expect.objectContaining({ fullName: 'ada/notes' }),
+    ]);
     const unknown = await app.inject({ url: '/api/git/repositories?host=nope' });
     expect(unknown.statusCode).toBe(404);
   });
@@ -283,6 +290,53 @@ describe('git routes', () => {
     expect(p.spec.connections).toEqual([
       expect.objectContaining({ from: 'Shop/API', to: 'Shop/DB', technology: 'PostgreSQL' }),
     ]);
+  });
+
+  it('keeps scans as jobs: a finished one is reused, runs in the background, is listed and dismissed', async () => {
+    const { app, gh, landscapeId, systemId } = await setup();
+    const scan = (body: Record<string, unknown>) =>
+      app.inject({ method: 'POST', url: `/api/landscapes/${landscapeId}/scan`, payload: body });
+    const reads = () => gh.calls.filter((c) => c.url.includes('/contents/')).length;
+    const first = await scan({ objectId: systemId });
+    expect(first.statusCode).toBe(200);
+    const read = reads();
+    expect(read).toBeGreaterThan(0);
+    // Opening it again (the dialog was closed, the page reloaded): the same proposal, nothing read again.
+    const again = await scan({ objectId: systemId });
+    expect(again.json()).toEqual(first.json());
+    expect(reads()).toBe(read);
+    // Scanning again on purpose runs a new scan (file contents come from the cache: same commit).
+    expect((await scan({ objectId: systemId, fresh: true })).statusCode).toBe(200);
+    // In the background: answered at once, listed with how far it is, then done.
+    const started = await app.inject({
+      method: 'POST',
+      url: `/api/landscapes/${landscapeId}/scans`,
+      payload: { objectIds: [systemId] },
+    });
+    expect(started.statusCode).toBe(202);
+    expect(started.json()).toEqual([
+      expect.objectContaining({
+        objectId: systemId,
+        state: expect.stringMatching(/queued|running/),
+      }),
+    ]);
+    await scan({ objectId: systemId }); // joins the running one and waits for it
+    const list = await app.inject({ url: `/api/landscapes/${landscapeId}/scans` });
+    expect(list.json()).toEqual([
+      expect.objectContaining({ objectId: systemId, state: 'done', findings: expect.any(Number) }),
+    ]);
+    const bad = await app.inject({
+      method: 'POST',
+      url: `/api/landscapes/${landscapeId}/scans`,
+      payload: { objectIds: [] },
+    });
+    expect(bad.json().message).toMatch(/^objectIds:/);
+    const gone = await app.inject({
+      method: 'DELETE',
+      url: `/api/landscapes/${landscapeId}/scans/${systemId}`,
+    });
+    expect(gone.statusCode).toBe(204);
+    expect((await app.inject({ url: `/api/landscapes/${landscapeId}/scans` })).json()).toEqual([]);
   });
 
   it('streams how far a scan is as NDJSON, ending with the proposal or the error', async () => {

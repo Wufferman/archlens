@@ -41,6 +41,8 @@ const STATUS: Record<ModelErrorCode, number> = {
 
 export interface AppOptions {
   logger?: FastifyServerOptions['logger'];
+  /** Build SBOMs at start and after changes, so they are ready when asked for (the running server; not tests). */
+  warmSboms?: boolean;
   /** A ready-made logger (with log shipping); takes precedence over `logger`. */
   loggerInstance?: FastifyBaseLogger;
   /** Prometheus metrics at /metrics for these credentials (absent: no endpoint). */
@@ -101,10 +103,13 @@ export function buildApp(
         log: (m) => app.log.warn(`[atrium] ${m}`),
       })
     : () => {};
+  // Set once the Git routes are registered (they keep SBOMs up to date).
+  let afterChange: (landscapeIds: string[]) => void = () => {};
   const svc = createServices(repo, {
     log: (m) => app.log.info(m),
     onChange: (e) => {
       live.publish(e);
+      afterChange(e.landscapeIds);
       toAtrium(e);
       metrics?.changes(changeCount(e.changes));
     },
@@ -323,7 +328,9 @@ export function buildApp(
   const git = registerGit(app, svc, options.git ?? DEFAULT_GIT, auth, access, {
     fetch: options.fetch,
     version: options.version,
+    warm: options.warmSboms,
   });
+  afterChange = git.landscapeChanged;
 
   app.get('/api/map', async () => ({
     local: await svc.workspace(),

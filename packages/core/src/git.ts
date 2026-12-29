@@ -359,7 +359,8 @@ export async function listRepositories(
   token: string | undefined,
   query = '',
   fetchFn: typeof fetch = fetch,
-): Promise<RepoListing[]> {
+  page = 1,
+): Promise<RepoPage> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (host.kind === 'github') {
     headers.Accept = 'application/vnd.github+json';
@@ -369,11 +370,13 @@ export async function listRepositories(
   const q = query.trim().slice(0, 100);
   let url: string;
   if (host.kind === 'gitea')
-    url = `${host.apiUrl}/repos/search?${new URLSearchParams({ q, limit: '50', sort: 'updated', order: 'desc' })}`;
-  else if (token) url = `${host.apiUrl}/user/repos?per_page=100&sort=updated`;
+    url = `${host.apiUrl}/repos/search?${new URLSearchParams({ q, limit: String(PAGE.gitea), page: String(page), sort: 'updated', order: 'desc' })}`;
+  else if (token)
+    url = `${host.apiUrl}/user/repos?per_page=${PAGE.github}&page=${page}&sort=updated`;
   else if (q)
-    url = `${host.apiUrl}/search/repositories?${new URLSearchParams({ q, per_page: '30' })}`;
-  else return [];
+    url = `${host.apiUrl}/search/repositories?${new URLSearchParams({ q, per_page: String(PAGE.search), page: String(page) })}`;
+  else return { repositories: [], more: false };
+  const size = host.kind === 'gitea' ? PAGE.gitea : token ? PAGE.github : PAGE.search;
   let res: Response;
   try {
     res = await fetchFn(url, { headers, signal: AbortSignal.timeout(60_000) });
@@ -390,7 +393,7 @@ export async function listRepositories(
     );
   let body = (await res.json()) as unknown;
   // Anonymous GitHub search matches names: a query that is an account name also lists that account's repositories.
-  if (host.kind === 'github' && !token && /^[\w-]{1,39}$/.test(q)) {
+  if (host.kind === 'github' && !token && page === 1 && /^[\w-]{1,39}$/.test(q)) {
     const own = await fetchFn(
       `${host.apiUrl}/users/${encodeURIComponent(q)}/repos?per_page=100&sort=updated`,
       {
@@ -419,7 +422,9 @@ export async function listRepositories(
     archived?: boolean;
   }[];
   const needle = q.toLowerCase();
-  return raw
+  // A full page means there may be more (Gitea caps its page size at its MAX_RESPONSE_ITEMS, 50 by default).
+  const more = raw.length >= size || (host.kind === 'gitea' && raw.length >= 50);
+  const repositories = raw
     .filter((r) => r.full_name && r.html_url && !r.archived)
     .filter(
       (r) =>
@@ -436,4 +441,14 @@ export async function listRepositories(
       defaultBranch: r.default_branch ?? '',
       updatedAt: r.updated_at ?? '',
     }));
+  return { repositories, more };
+}
+
+/** Page sizes when listing repositories. */
+const PAGE = { gitea: 50, github: 100, search: 30 };
+
+/** One page of a host's repositories, and whether a next page may hold more. */
+export interface RepoPage {
+  repositories: RepoListing[];
+  more: boolean;
 }

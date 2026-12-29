@@ -162,9 +162,15 @@ export function registerAtrium(app: FastifyInstance, svc: Services, o: AtriumOpt
         .send({ error: 'NOT_FOUND', message: `No landscape "${req.query.scope}"` });
     const components: Record<string, unknown>[] = [];
     const notes: { name: string; value: string }[] = [];
-    for (const l of wanted) {
+    // Two landscapes at a time; most answer at once with the SBOM built before (see sbomOf).
+    const built: PromiseSettledResult<Awaited<ReturnType<typeof o.sbomOf>>>[] = [];
+    for (let i = 0; i < wanted.length; i += 2)
+      built.push(...(await Promise.allSettled(wanted.slice(i, i + 2).map((l) => o.sbomOf(l.id)))));
+    for (const [i, l] of wanted.entries()) {
       try {
-        const bom = await o.sbomOf(l.id);
+        const r = built[i]!;
+        if (r.status === 'rejected') throw r.reason;
+        const bom = r.value;
         // What could not be read (a private repository without a token, …): passed on, so the reader can say so.
         const meta = (bom as { metadata?: { properties?: { name: string; value: string }[] } })
           .metadata;

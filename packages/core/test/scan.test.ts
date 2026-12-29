@@ -412,8 +412,8 @@ describe('createGitService.scan', () => {
       source: { repo: 'https://github.com/acme/webshop', ref: 'main', path: '' },
     });
     const fileCache = new TtlCache(60_000, 1000);
-    const svc = () =>
-      createGitService({ hosts: [GITHUB_COM], token: () => undefined, fetch: fetchFn, fileCache });
+    const svc = (token?: string) =>
+      createGitService({ hosts: [GITHUB_COM], token: () => token, fetch: fetchFn, fileCache });
     const steps: { read: number; total: number }[] = [];
     const first = await svc().scan(b.snapshot, shop.id, (p) => steps.push(p));
     // Listing first (total unknown), then one step per file, up to all of them.
@@ -421,8 +421,9 @@ describe('createGitService.scan', () => {
     const total = steps.at(-1)!.total;
     expect(total).toBe(requested.length);
     expect(steps.slice(1).map((s) => s.read)).toEqual([...Array(total + 1).keys()]);
-    // Scanning again reads nothing from the host: file contents of a commit are cached.
-    const second = await svc().scan(b.snapshot, shop.id);
+    // Scanning again, even as someone else (another token, or the instance's after a push), reads nothing from the
+    // host: file contents of a commit are shared, once that person's own token has listed the commit.
+    const second = await svc('someone-else').scan(b.snapshot, shop.id);
     expect(requested.length).toBe(total);
     expect(second.spec).toEqual(first.spec);
   });

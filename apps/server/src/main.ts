@@ -83,6 +83,7 @@ async function main() {
     metrics: config.metrics,
     bodyLimit: config.bodyLimit,
     version: VERSION,
+    warmSboms: true,
     mcp: config.mcp,
     auth: config.auth,
     git: config.git,

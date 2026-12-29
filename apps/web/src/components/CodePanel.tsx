@@ -13,6 +13,7 @@ import {
 } from '@archlens/model';
 import { client, errorMessage, mutate, toast, useCan, useStore } from '../store';
 import { updateObject } from '../actions';
+import { dismissScan, reviewScan } from '../lib/scans';
 import { codePathFor, navigate } from '../lib/router';
 import { Button, inputClass, Modal, Spinner } from './ui';
 
@@ -72,7 +73,6 @@ export function CodeSection({ object, readOnly }: { object: ModelObject; readOnl
   const resolved = useMemo(() => resolveSource(snapshot, object.id), [snapshot, object.id]);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [scanning, setScanning] = useState(false);
   const hosts = useHosts();
   const index = useMemo(() => indexById(snapshot.objects), [snapshot.objects]);
   const scannable = object.type === 'system' || object.type === 'app' || object.type === 'store';
@@ -244,7 +244,7 @@ export function CodeSection({ object, readOnly }: { object: ModelObject; readOnl
             {canEdit && scannable && (
               <Button
                 className="flex-1"
-                onClick={() => setScanning(true)}
+                onClick={() => reviewScan(object.id)}
                 title="Read the code and propose apps, stores, components and connections"
                 data-testid="scan-code"
               >
@@ -258,7 +258,6 @@ export function CodeSection({ object, readOnly }: { object: ModelObject; readOnl
           Link to code…
         </Button>
       )}
-      {scanning && <ScanDialog object={object} onClose={() => setScanning(false)} />}
     </div>
   );
 }
@@ -431,14 +430,24 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
   }>({});
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ read: number; total: number } | null>(null);
+  /** 0: open the kept scan (or join the running one); more: scan again. */
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     let live = true;
+    setState({});
+    setProgress(null);
     (async () => {
       try {
-        const proposal = await client().git.scan(landscapeId, object.id, (p) => {
-          if (live) setProgress(p);
-        });
+        // A scan is a job: closing this dialog does not stop it, and opening it again shows its result.
+        const proposal = await client().git.scan(
+          landscapeId,
+          object.id,
+          (p) => {
+            if (live) setProgress(p);
+          },
+          { fresh: round > 0 },
+        );
         const r = await client().landscapes.sync(landscapeId, proposal.spec, { dryRun: true });
         if (live) setState({ proposal, plan: r.data.plan });
       } catch (error) {
@@ -448,7 +457,7 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
     return () => {
       live = false;
     };
-  }, [landscapeId, object.id]);
+  }, [landscapeId, object.id, round]);
 
   const apply = async () => {
     if (!state.proposal) return;
@@ -457,6 +466,7 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
     setBusy(false);
     if (r) {
       toast(`Applied ${r.data.plan.summary.length} change(s) from the code`);
+      void dismissScan(landscapeId, object.id);
       await client()
         .git.dismissActivity(landscapeId, object.id)
         .catch(() => {});
@@ -571,6 +581,26 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
           </>
         )}
         <div className="flex justify-end gap-2">
+          {!proposal && !error && (
+            <span className="mr-auto self-center text-xs text-slate-500">
+              You can close this: the scan goes on, and says when it is ready.
+            </span>
+          )}
+          {(!!proposal || !!error) && (
+            <Button
+              variant="ghost"
+              className="mr-auto"
+              onClick={() => setRound((n) => n + 1)}
+              title={
+                proposal
+                  ? 'Read the code again (scans are kept for 30 minutes, so this may be an earlier one)'
+                  : 'Try the scan again'
+              }
+              data-testid="scan-again"
+            >
+              Scan again
+            </Button>
+          )}
           <Button variant="ghost" onClick={onClose}>
             Close
           </Button>
