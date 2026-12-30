@@ -134,7 +134,13 @@ It lists names and versions, never code. For a machine reader, set `MCP_TOKEN` a
 
 ## Code changes (push webhooks)
 
-With `GIT_WEBHOOK_SECRET` set, add a webhook on GitHub or Gitea:
+With `GIT_WEBHOOK_SECRET` set and an instance token (`GITEA_TOKEN` or `GITHUB_TOKEN`) that has
+admin rights on the repositories, archlens adds the webhooks itself: **Watch pushes** is ticked when
+you add repositories from a list, and the code panel of a box shows **Watch pushes** for one that is
+already in the model. Running it again updates the webhook (a changed secret takes effect). The
+webhook points at `PUBLIC_URL`, or the address archlens was reached at when it is not set.
+
+Without such a token, add the webhook on GitHub or Gitea by hand:
 
 - **URL**: `https://archlens.example.com/api/git/webhook`
 - **Content type**: `application/json`
@@ -146,6 +152,16 @@ changed; amber: build or deployment files changed, so a scan may find something)
 shows the commit, links to the changes and has **Mark as seen**. Only boxes with their own link
 are flagged. Signatures are checked (`X-Hub-Signature-256` / `X-Gitea-Signature`); unsigned or
 wrongly signed requests are refused.
+
+## Model out of date (nightly drift check)
+
+Every night (at `GIT_DRIFT_CHECK_HOUR`, server time, 3 by default) archlens reads the code of every
+system, app and store with its own code link, with the instance token, and works out what a scan would
+change. A box whose model no longer matches gets a red dot, and its code panel says how many changes
+the code suggests, with **Review the changes**. Once the model matches again (after applying, or
+because the code changed back), the next check takes the dot away. Files read before come from the
+shared cache, so a repository that did not change costs one listing. Admins can run it at once with
+`POST /api/admin/drift-check`.
 
 ## Configuration
 
@@ -165,6 +181,7 @@ GitHub.com works without configuration (public repositories). Everything else is
 | `GITEA_SCOPES`                             | Default `read:repository read:user`                                                                                           |
 | `GIT_SHARE_INSTANCE_TOKEN`                 | Read code with the instance token for people without a connected account (default: on when sign-in is off, off when it is on) |
 | `GIT_WEBHOOK_SECRET`                       | Turns on push webhooks at `/api/git/webhook` (at least 16 characters)                                                         |
+| `GIT_DRIFT_CHECK_HOUR`                     | Hour (0-23, server time) of the nightly drift check; `off` turns it off. Default 3                                            |
 
 archlens only ever calls the hosts configured here, so a link to another host is refused rather
 than fetched.
@@ -185,19 +202,20 @@ viewer removes it.
 
 ## API
 
-| Request                                               | What                                                   |
-| ----------------------------------------------------- | ------------------------------------------------------ |
-| `GET /api/git/hosts`                                  | Configured hosts, and whether this person is connected |
-| `GET /api/git/repo?repo=`                             | Default branch, description, private                   |
-| `GET /api/git/list?repo=&ref=&path=`                  | One folder                                             |
-| `GET /api/git/file?repo=&ref=&path=`                  | One file (`text` is null when binary or too large)     |
-| `GET /api/git/readme?repo=&ref=&path=`                | The folder's README                                    |
-| `GET /api/git/commits?repo=&ref=&path=`               | Recent commits touching a folder                       |
-| `GET /api/git/pulls?repo=`                            | Open pull requests                                     |
-| `POST /api/landscapes/:id/scan` `{ "objectId": "…" }` | A proposal: `spec` (for `/sync`), `findings`, `notes`  |
-| `GET /api/landscapes/:id/code-activity`               | Pushes per object since they were marked as seen       |
-| `DELETE /api/landscapes/:id/code-activity/:objectId`  | Mark as seen                                           |
-| `GET /api/landscapes/:id/sbom`                        | Software inventory as a CycloneDX SBOM                 |
-| `POST /api/git/webhook`                               | GitHub/Gitea push webhook (signed)                     |
+| Request                                                | What                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------ |
+| `GET /api/git/hosts`                                   | Configured hosts, and whether this person is connected |
+| `GET /api/git/repo?repo=`                              | Default branch, description, private                   |
+| `GET /api/git/list?repo=&ref=&path=`                   | One folder                                             |
+| `GET /api/git/file?repo=&ref=&path=`                   | One file (`text` is null when binary or too large)     |
+| `GET /api/git/readme?repo=&ref=&path=`                 | The folder's README                                    |
+| `GET /api/git/commits?repo=&ref=&path=`                | Recent commits touching a folder                       |
+| `GET /api/git/pulls?repo=`                             | Open pull requests                                     |
+| `POST /api/landscapes/:id/scan` `{ "objectId": "…" }`  | A proposal: `spec` (for `/sync`), `findings`, `notes`  |
+| `GET /api/landscapes/:id/code-activity`                | Pushes per object since they were marked as seen       |
+| `DELETE /api/landscapes/:id/code-activity/:objectId`   | Mark as seen                                           |
+| `GET /api/landscapes/:id/sbom`                         | Software inventory as a CycloneDX SBOM                 |
+| `POST /api/git/webhook`                                | GitHub/Gitea push webhook (signed)                     |
+| `POST /api/landscapes/:id/webhooks` `{ "objectIds"? }` | Add the push webhook to their repositories (each once) |
 
 Reading needs the Viewer role; scanning and marking as seen need Developer.

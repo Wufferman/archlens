@@ -38,6 +38,15 @@ export interface GitHostInfo {
   connected: boolean;
   /** The person can connect an account (OAuth is configured). */
   canConnect: boolean;
+  /** archlens can add push webhooks to this host's repositories (a webhook secret and an instance token are set). */
+  webhooks?: boolean;
+}
+
+/** What adding a push webhook to one repository did. */
+export interface WebhookResult {
+  repo: string;
+  status: 'created' | 'updated' | 'failed';
+  message?: string;
 }
 
 /** What the browser calls; the server and the demo implement it. */
@@ -63,6 +72,11 @@ export interface GitClient {
   ): Promise<ScanProposal>;
   /** Start scans without waiting for them (they run a few at a time); see `scans` for how far they are. */
   startScans(landscapeId: string, objectIds: string[]): Promise<ScanJobInfo[]>;
+  /** Add this instance's push webhook to the repositories of these objects (all of the landscape's when absent). */
+  addWebhooks(
+    landscapeId: string,
+    objectIds?: string[],
+  ): Promise<{ hookUrl: string; results: WebhookResult[] }>;
   /** The current person's scans in a landscape: running, waiting, finished (kept 30 minutes) or failed. */
   scans(landscapeId: string): Promise<ScanJobInfo[]>;
   /** Forget a scan (its proposal was applied or is not wanted). */
@@ -84,6 +98,11 @@ export interface CodePush {
   /** A manifest, Dockerfile, compose file or workflow changed: a rescan may find something. */
   structural: boolean;
   url: string;
+  /**
+   * The nightly drift check found the model out of date: this many changes would bring it in line with the code.
+   * An entry with only this (no push since) has `files` 0.
+   */
+  drift?: number;
 }
 
 export interface GitServiceOptions {

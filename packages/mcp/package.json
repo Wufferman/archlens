@@ -20,7 +20,7 @@
     "@archlens/core": "workspace:*",
     "@archlens/model": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "zod": "^3.25.0"
+    "zod": "^4.1.0"
   },
   "devDependencies": {
     "@archlens/storage": "workspace:*",

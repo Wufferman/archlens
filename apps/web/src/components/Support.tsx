@@ -1,8 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { branding } from '../lib/branding';
 import { useStore } from '../store';
 import { Modal } from './ui';
-import { paymentQrDataUrl, prettyLink } from '../lib/qr';
 
 const isPayPal = (url: string) => /^https:\/\/(www\.)?paypal\.(me|com)\//i.test(url);
 
@@ -78,6 +77,22 @@ function Cup({ className = '' }: { className?: string }) {
 /** The dialog with the QR code and the link. */
 export function SupportDialog({ onClose }: { onClose: () => void }) {
   const b = branding();
+  // The QR code library loads with the dialog, not with every page.
+  const [qr, setQr] = useState<{ src: string; link: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import('../lib/qr').then(
+      (m) =>
+        live &&
+        setQr({
+          src: b.supportQrUrl || m.paymentQrDataUrl(b.supportUrl),
+          link: m.prettyLink(b.supportUrl),
+        }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [b.supportQrUrl, b.supportUrl]);
   return (
     <Modal title="Buy me a coffee" onClose={onClose}>
       <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
@@ -85,12 +100,16 @@ export function SupportDialog({ onClose }: { onClose: () => void }) {
           {b.name} is free and open source, built in spare time. If it saves you time, a coffee is a
           lovely thank-you. Nothing is held back either way.
         </p>
-        <img
-          src={b.supportQrUrl || paymentQrDataUrl(b.supportUrl)}
-          alt={`QR code for ${prettyLink(b.supportUrl)}: scan it with your phone camera`}
-          className="mx-auto w-56 rounded-xl shadow-sm"
-          data-testid="support-qr"
-        />
+        {qr ? (
+          <img
+            src={qr.src}
+            alt={`QR code for ${qr.link}: scan it with your phone camera`}
+            className="mx-auto w-56 rounded-xl shadow-sm"
+            data-testid="support-qr"
+          />
+        ) : (
+          <div className="mx-auto aspect-square w-56 rounded-xl bg-slate-100 dark:bg-slate-800" />
+        )}
         <div className="text-center">
           <a
             href={b.supportUrl}

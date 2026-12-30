@@ -5,7 +5,7 @@
  */
 import { create } from 'zustand';
 import type { ScanJobInfo } from '@archlens/core';
-import { client, toast, useStore } from '../store';
+import { client, errorMessage, toast, useStore } from '../store';
 
 interface ScansState {
   landscapeId: string | null;
@@ -85,4 +85,32 @@ export async function dismissScan(landscapeId: string, objectId: string) {
   await client()
     .git.dismissScan(landscapeId, objectId)
     .catch(() => {});
+}
+
+/**
+ * Have the repositories of these objects (or of the whole landscape) tell archlens about pushes, so changed code is
+ * flagged and read ahead. Says in a toast what happened.
+ */
+export async function watchPushes(landscapeId: string, objectIds?: string[]): Promise<boolean> {
+  try {
+    const { results } = await client().git.addWebhooks(landscapeId, objectIds);
+    const failed = results.filter((r) => r.status === 'failed');
+    const ok = results.length - failed.length;
+    if (!results.length) toast('No repositories to watch', 'error');
+    else if (!failed.length)
+      toast(
+        ok === 1
+          ? 'Pushes to this repository now reach archlens'
+          : `Pushes to ${ok} repositories now reach archlens`,
+      );
+    else
+      toast(
+        `${ok ? `${ok} watched; ` : ''}${failed.length} could not be: ${failed[0]!.message ?? 'refused'}`,
+        'error',
+      );
+    return !failed.length && !!results.length;
+  } catch (e) {
+    toast(errorMessage(e), 'error');
+    return false;
+  }
 }

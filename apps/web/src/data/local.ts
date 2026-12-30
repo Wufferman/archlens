@@ -171,6 +171,8 @@ export class LocalClient implements LocalDataClient {
         return jobs.list('*', landscapeId);
       },
       scans: async (landscapeId) => jobs.list('*', landscapeId),
+      // The demo reads public code and receives no pushes.
+      addWebhooks: async () => ({ hookUrl: '', results: [] }),
       dismissScan: async (landscapeId, objectId) => jobs.dismiss('*', landscapeId, objectId),
       activity: async () => ({}),
       dismissActivity: async () => {},

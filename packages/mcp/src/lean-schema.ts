@@ -55,7 +55,10 @@ export function leanSchema(schema: Json, root: Json = schema, depth = 0): Json {
   return out;
 }
 
-type Handler = (request: unknown, extra: unknown) => Promise<{ tools: { inputSchema: Json }[] }>;
+type Handler = (
+  request: unknown,
+  extra: unknown,
+) => Promise<{ tools: { inputSchema: Json; execution?: { taskSupport?: string } }[] }>;
 
 /** Make the server's tools/list answer use lean input schemas. */
 export function leanToolSchema(server: McpServer) {
@@ -67,7 +70,12 @@ export function leanToolSchema(server: McpServer) {
     const r = await list(request, extra);
     return {
       ...r,
-      tools: r.tools.map((t) => ({ ...t, inputSchema: leanSchema(t.inputSchema) })),
+      tools: r.tools.map(({ execution, ...t }) => ({
+        ...t,
+        // "forbidden" is what no `execution` means: 40 characters a tool that every agent reads for nothing.
+        ...(execution && execution.taskSupport !== 'forbidden' ? { execution } : {}),
+        inputSchema: leanSchema(t.inputSchema),
+      })),
     };
   });
 }

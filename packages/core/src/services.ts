@@ -59,6 +59,7 @@ import {
   toSyncSpec,
   type SyncSpec,
   SyncOptionsSchema,
+  withoutOperations,
   type SyncPlan,
   type SyncRef,
   computeImpact,
@@ -106,11 +107,11 @@ import {
   type CommitEntry,
   type HistoryEntity,
 } from '@archlens/model';
-import { z, type ZodType, type ZodTypeDef } from 'zod';
+import { z, type ZodType } from 'zod';
 import { emptyChanges, type ChangeSet, type MutationResult } from './changes';
 
 /** Validate untrusted input with a shared Zod schema, throwing a ModelError on failure. */
-export function validate<T>(schema: ZodType<T, ZodTypeDef, unknown>, input: unknown): T {
+export function validate<T>(schema: ZodType<T, unknown>, input: unknown): T {
   const r = schema.safeParse(input);
   if (!r.success) {
     const issues = r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
@@ -999,7 +1000,9 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
     sync: (landscapeId: string, spec: unknown, options: unknown = {}) =>
       mutate(async (ctx): Promise<{ plan: SyncPlan; applied: boolean }> => {
         const opts = validate(SyncOptionsSchema, options ?? {});
-        const plan = planSync(await ctx.snapshot(landscapeId), spec, { prune: opts.prune });
+        const full = planSync(await ctx.snapshot(landscapeId), spec, { prune: opts.prune });
+        // Some changes left out (ticked off in a scan's review): the rest still applies cleanly.
+        const plan = opts.skip?.length ? withoutOperations(full, new Set(opts.skip)).plan : full;
         if (opts.dryRun || !plan.operations.length) return { plan, applied: false };
         await applySyncPlan(ctx, landscapeId, plan);
         return { plan, applied: true };

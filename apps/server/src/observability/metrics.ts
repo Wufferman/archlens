@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
+import { createRequire } from 'node:module';
+import type * as Prom from 'prom-client';
+import type { Registry } from 'prom-client';
 import type { Repository } from '@archlens/storage';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { MetricsConfig } from './config';
@@ -44,6 +46,10 @@ export function registerMetrics(
   cfg: MetricsConfig,
   deps: { repo: Repository; liveClients: () => number; version?: string },
 ): Metrics {
+  // Loaded only when metrics are on: prom-client (with OpenTelemetry's API) is some 15 MB of memory.
+  const { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } = createRequire(
+    import.meta.url,
+  )('prom-client') as typeof Prom;
   const registry = new Registry();
   collectDefaultMetrics({ register: registry });
 

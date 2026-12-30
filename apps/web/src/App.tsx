@@ -1,19 +1,9 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { parseRoute, usePath, navigate, diagramPathFor } from './lib/router';
 import { client, errorMessage, loadLandscape, toast, useStore } from './store';
 import { useUptime } from './components/Uptime';
 import { Editor } from './pages/Editor';
-import { ViewPage } from './pages/ViewPage';
-import { DeliveryPage } from './pages/DeliveryPage';
-import { InfrastructurePage } from './pages/InfrastructurePage';
 import { LandscapesPage } from './pages/LandscapesPage';
-import { MapPage } from './pages/MapPage';
-import { ConnectionsPage } from './pages/ConnectionsPage';
-import { UsersPage } from './pages/UsersPage';
-import { BrandingPage } from './pages/BrandingPage';
-import { HistoryPage } from './pages/HistoryPage';
-import { UmlPage } from './pages/UmlPage';
-import { CodePage } from './pages/CodePage';
 import { ScanTray } from './components/ScanTray';
 import { Toasts } from './components/Toasts';
 import { SupportNudge } from './components/Support';
@@ -23,6 +13,28 @@ import { reportPresence, useLiveCollaboration } from './lib/live';
 import { Button, Spinner } from './components/ui';
 import { exportLandscapeJson, importLandscapeJson } from './pages/landscapeIO';
 import type { LocalDataClient } from './data/client';
+
+// Pages beyond the diagrams load when first opened: the first screen downloads and parses less.
+const ViewPage = lazy(() => import('./pages/ViewPage').then((m) => ({ default: m.ViewPage })));
+const DeliveryPage = lazy(() =>
+  import('./pages/DeliveryPage').then((m) => ({ default: m.DeliveryPage })),
+);
+const InfrastructurePage = lazy(() =>
+  import('./pages/InfrastructurePage').then((m) => ({ default: m.InfrastructurePage })),
+);
+const MapPage = lazy(() => import('./pages/MapPage').then((m) => ({ default: m.MapPage })));
+const ConnectionsPage = lazy(() =>
+  import('./pages/ConnectionsPage').then((m) => ({ default: m.ConnectionsPage })),
+);
+const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
+const BrandingPage = lazy(() =>
+  import('./pages/BrandingPage').then((m) => ({ default: m.BrandingPage })),
+);
+const HistoryPage = lazy(() =>
+  import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })),
+);
+const UmlPage = lazy(() => import('./pages/UmlPage').then((m) => ({ default: m.UmlPage })));
+const CodePage = lazy(() => import('./pages/CodePage').then((m) => ({ default: m.CodePage })));
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-1 items-center justify-center p-8">{children}</div>;
@@ -224,7 +236,15 @@ export function App() {
           onImport={importLandscapeJson}
         />
       )}
-      {page}
+      <Suspense
+        fallback={
+          <div className="flex flex-1 items-center justify-center p-8">
+            <Spinner />
+          </div>
+        }
+      >
+        {page}
+      </Suspense>
       {route.name !== 'view' && <SupportNudge />}
       {route.name !== 'view' && <ScanTray />}
       <Toasts />

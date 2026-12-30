@@ -11,6 +11,12 @@ const WEBHOOK_SECRET = 'w'.repeat(32);
 /** A fake GitHub: records requests, answers a tiny repository. */
 function fakeGitHub() {
   const calls: { url: string; auth?: string; body?: string }[] = [];
+  const hooks: {
+    id: number;
+    name?: string;
+    config: { url: string; secret?: string };
+    events?: string[];
+  }[] = [];
   const files: Record<string, string> = {
     'README.md': '# Shop\n',
     'docker-compose.yml':
@@ -56,6 +62,21 @@ function fakeGitHub() {
         },
       ]);
     const p = url.pathname.replace('/repos/acme/shop', '');
+    if (p === '/hooks' || p.startsWith('/hooks/')) {
+      if (!headers.Authorization) return json({ message: 'Requires authentication' }, 401);
+      if (init.method === 'POST') {
+        const h = { id: hooks.length + 1, ...(JSON.parse(String(init.body)) as object) };
+        hooks.push(h as (typeof hooks)[number]);
+        return json(h, 201);
+      }
+      if (init.method === 'PATCH') {
+        const h = hooks.find((x) => x.id === Number(p.slice('/hooks/'.length)));
+        if (!h) return json({ message: 'Not Found' }, 404);
+        Object.assign(h, JSON.parse(String(init.body)));
+        return json(h);
+      }
+      return json(hooks);
+    }
     if (p === '')
       return json({
         default_branch: 'main',
@@ -95,7 +116,7 @@ function fakeGitHub() {
       });
     return json({ message: 'Not Found' }, 404);
   }) as typeof fetch;
-  return { calls, fetchFn };
+  return { calls, fetchFn, hooks };
 }
 
 async function setup(env: Record<string, string> = {}, authEnv?: Record<string, string>) {
@@ -491,6 +512,86 @@ describe('git routes', () => {
     ).json();
     expect(after[api.data.object.id]).toBeUndefined();
     expect(after[systemId]).toBeDefined();
+  });
+
+  it('adds the push webhook to the repositories of a landscape, once each, and updates it after', async () => {
+    const none = await setup();
+    const hosts = (await none.app.inject({ url: '/api/git/hosts' })).json() as {
+      webhooks: boolean;
+    }[];
+    expect(hosts[0]!.webhooks).toBe(false);
+    const refused = await none.app.inject({
+      method: 'POST',
+      url: `/api/landscapes/${none.landscapeId}/webhooks`,
+      payload: {},
+    });
+    expect(refused.json().results).toEqual([
+      expect.objectContaining({
+        status: 'failed',
+        message: expect.stringContaining('instance token'),
+      }),
+    ]);
+
+    const { app, gh, landscapeId, services, systemId } = await setup({
+      GITHUB_TOKEN: 'instance-token',
+    });
+    expect(
+      ((await app.inject({ url: '/api/git/hosts' })).json() as { webhooks: boolean }[])[0]!
+        .webhooks,
+    ).toBe(true);
+    // A second object in the same repository: still one webhook.
+    await services.objects.create(landscapeId, {
+      type: 'app',
+      parentId: systemId,
+      name: 'API',
+      source: { repo: 'https://github.com/acme/shop', ref: '', path: 'api' },
+    });
+    const add = () =>
+      app.inject({ method: 'POST', url: `/api/landscapes/${landscapeId}/webhooks`, payload: {} });
+    const first = (await add()).json();
+    expect(first.results).toEqual([{ repo: 'https://github.com/acme/shop', status: 'created' }]);
+    expect(gh.hooks).toHaveLength(1);
+    expect(gh.hooks[0]).toMatchObject({
+      name: 'web',
+      events: ['push'],
+      config: { url: first.hookUrl, secret: WEBHOOK_SECRET },
+    });
+    expect((await add()).json().results[0].status).toBe('updated');
+    expect(gh.hooks).toHaveLength(1);
+  });
+
+  it('flags boxes whose model the code no longer matches, and unflags them once it does', async () => {
+    const { app, landscapeId, systemId, services } = await setup({
+      GITHUB_TOKEN: 'instance-token',
+    });
+    const check = async () =>
+      (await app.inject({ method: 'POST', url: '/api/admin/drift-check' })).json();
+    const activity = async () =>
+      (await app.inject({ url: `/api/landscapes/${landscapeId}/code-activity` })).json();
+    expect(await check()).toEqual({ checked: 1, outOfDate: 1, failed: 0 });
+    const flagged = (await activity())[systemId];
+    expect(flagged.drift).toBeGreaterThan(0);
+    expect(flagged.files).toBe(0);
+    // Apply what the code says: the next check finds nothing and drops the flag.
+    const scan = await app.inject({
+      method: 'POST',
+      url: `/api/landscapes/${landscapeId}/scan`,
+      payload: { objectId: systemId },
+    });
+    await services.landscapes.sync(landscapeId, scan.json().spec);
+    // (Applying added boxes with their own code links: they are checked too.)
+    expect(await check()).toMatchObject({ outOfDate: 0, failed: 0 });
+    expect((await activity())[systemId]).toBeUndefined();
+  });
+
+  it('reads GIT_DRIFT_CHECK_HOUR', () => {
+    expect(loadGitConfig({}, { signInEnabled: false }).driftCheckHour).toBe(3);
+    expect(
+      loadGitConfig({ GIT_DRIFT_CHECK_HOUR: 'off' }, { signInEnabled: false }).driftCheckHour,
+    ).toBeNull();
+    expect(() => loadGitConfig({ GIT_DRIFT_CHECK_HOUR: '24' }, { signInEnabled: false })).toThrow(
+      /GIT_DRIFT_CHECK_HOUR/,
+    );
   });
 
   it('keeps code behind sign-in but lets webhooks through', async () => {

@@ -3,6 +3,7 @@ import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createGitService,
+  ensurePushWebhook,
   fileContentCache,
   GitError,
   ScanJobs,
@@ -14,6 +15,7 @@ import {
   TtlCache,
   type CodeActivity,
   type GitHostInfo,
+  type WebhookResult,
   type Services,
 } from '@archlens/core';
 import { parseRepoUrl, repoUrl, resolveSource, type LandscapeSnapshot } from '@archlens/model';
@@ -220,6 +222,7 @@ export function registerGit(
       baseUrl: h.baseUrl,
       connected: !!openToken(readCookie(req, COOKIE(h.id)), cfg.tokenKey),
       canConnect: !!h.oauth,
+      webhooks: !!cfg.webhookSecret && !!h.token,
     })),
   );
   app.get<Q>(
@@ -393,6 +396,149 @@ export function registerGit(
     },
   );
 
+  // --- nightly drift check ---------------------------------------------------------------------
+  /**
+   * Read the code of every box with its own link, with the instance token, and flag the ones whose model it no
+   * longer matches (what a scan would change), or unflag those that match again. One box at a time, to stay light;
+   * files read before come from the shared cache, so an unchanged repository costs a listing.
+   */
+  let checking: Promise<{ checked: number; outOfDate: number; failed: number }> | null = null;
+  const SCANNABLE = new Set(['system', 'app', 'store']);
+  function checkDrift() {
+    checking ??= (async () => {
+      const s = instanceService();
+      let checked = 0;
+      let outOfDate = 0;
+      let failed = 0;
+      for (const l of await svc.landscapes.list()) {
+        const found: Record<string, number> = {};
+        const snapshot = await svc.landscapes.snapshot(l.id);
+        for (const o of snapshot.objects) {
+          if (!o.source?.repo || !SCANNABLE.has(o.type)) continue;
+          try {
+            const proposal = await s.scan(await svc.landscapes.snapshot(l.id), o.id);
+            const r = await svc.landscapes.sync(l.id, proposal.spec, { dryRun: true });
+            found[o.id] = r.data.plan.summary.length;
+            checked++;
+          } catch (e) {
+            failed++;
+            app.log.info({ object: o.id, err: (e as Error).message }, 'drift check failed');
+          }
+        }
+        const cur =
+          ((await access.getSetting(activityKey(l.id))) as CodeActivity | undefined) ?? {};
+        const next: CodeActivity = { ...cur };
+        const at = new Date().toISOString();
+        for (const [id, n] of Object.entries(found)) {
+          if (n) outOfDate++;
+          const e = next[id];
+          if (n)
+            next[id] = e
+              ? { ...e, drift: n }
+              : {
+                  sha: '',
+                  message: '',
+                  author: '',
+                  at,
+                  files: 0,
+                  structural: false,
+                  url: '',
+                  drift: n,
+                };
+          else if (e?.drift !== undefined) {
+            if (e.files) {
+              const { drift: _d, ...rest } = e;
+              next[id] = rest;
+            } else delete next[id];
+          }
+        }
+        if (JSON.stringify(next) !== JSON.stringify(cur))
+          await access.putSetting(activityKey(l.id), next);
+      }
+      app.log.info({ checked, outOfDate, failed }, 'drift check done');
+      return { checked, outOfDate, failed };
+    })().finally(() => {
+      checking = null;
+    });
+    return checking;
+  }
+  /** Every night at the configured hour (server time). */
+  function scheduleDriftCheck() {
+    if (cfg.driftCheckHour === null) return;
+    const next = new Date();
+    next.setHours(cfg.driftCheckHour, 0, 0, 0);
+    if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+    later(next.getTime() - Date.now(), () => {
+      void checkDrift()
+        .catch((e) => app.log.warn({ err: (e as Error).message }, 'drift check failed'))
+        .finally(scheduleDriftCheck);
+    });
+  }
+  /** Run the drift check now (an admin; the nightly one runs by itself). */
+  app.post('/api/admin/drift-check', async () => checkDrift());
+
+  // --- adding push webhooks ---------------------------------------------------------------------
+  /**
+   * Point the repositories of a landscape's objects (or only the given ones) at this instance's push webhook, with
+   * the instance token, so nobody has to add webhooks by hand. Each repository once, however many objects use it.
+   */
+  app.post<{ Params: { id: string }; Body: { objectIds?: unknown } }>(
+    '/api/landscapes/:id/webhooks',
+    async (req, reply) => {
+      if (!cfg.webhookSecret)
+        return reply.status(409).send({
+          error: 'NOT_CONFIGURED',
+          message: 'Set GIT_WEBHOOK_SECRET (16 characters or more) so archlens can receive pushes',
+        });
+      const only = Array.isArray(req.body?.objectIds)
+        ? new Set(req.body.objectIds.filter((x): x is string => typeof x === 'string'))
+        : null;
+      let snapshot: LandscapeSnapshot;
+      try {
+        snapshot = await svc.landscapes.snapshot(req.params.id);
+      } catch (e) {
+        return fail(reply, e);
+      }
+      const repos = new Map<string, string>();
+      for (const o of snapshot.objects) {
+        if (only && !only.has(o.id)) continue;
+        const src = resolveSource(snapshot, o.id);
+        const r = src && parseRepoUrl(src.repo);
+        if (r) repos.set(repoUrl(r).toLowerCase(), repoUrl(r));
+      }
+      const hookUrl = `${baseUrl(req, auth).replace(/\/+$/, '')}/api/git/webhook`;
+      const results: WebhookResult[] = [];
+      for (const repo of repos.values()) {
+        const found = hostFor(cfg.hosts, repo);
+        const token = (found?.host as GitHostConfig | undefined)?.token;
+        if (!found || !token) {
+          results.push({
+            repo,
+            status: 'failed',
+            message: found
+              ? `${found.host.name} has no instance token: set one so archlens can add webhooks`
+              : 'Not on a Git host archlens is set up for',
+          });
+          continue;
+        }
+        try {
+          const status = await ensurePushWebhook(
+            found.host,
+            token,
+            found.ref,
+            hookUrl,
+            cfg.webhookSecret,
+            f,
+          );
+          results.push({ repo, status });
+        } catch (e) {
+          results.push({ repo, status: 'failed', message: (e as Error).message });
+        }
+      }
+      return { hookUrl, results };
+    },
+  );
+
   // --- software inventory as a CycloneDX SBOM (for vulnerability watchers such as an ISMS) -----
   type Bom = ReturnType<typeof toCycloneDx>;
   /** The last SBOM built per landscape, what it was built from, and when. */
@@ -412,6 +558,7 @@ export function registerGit(
     for (const t of timers) clearTimeout(t);
     timers.clear();
   });
+  if (options.warm) scheduleDriftCheck();
   /** The SBOM is read with the instance's own token: no person asks, so one answer fits every caller. */
   const instanceService = () =>
     createGitService({

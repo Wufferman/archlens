@@ -452,3 +452,60 @@ export interface RepoPage {
   repositories: RepoListing[];
   more: boolean;
 }
+
+/**
+ * Make sure a repository sends its pushes to `hookUrl`, signed with `secret`: creates the webhook, or updates the one
+ * already pointing there (so a changed secret takes effect). Needs a token allowed to manage the repository's
+ * webhooks (admin rights on it).
+ */
+export async function ensurePushWebhook(
+  host: GitHost,
+  token: string,
+  ref: { owner: string; name: string },
+  hookUrl: string,
+  secret: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<'created' | 'updated'> {
+  const headers: Record<string, string> = {
+    Accept: host.kind === 'github' ? 'application/vnd.github+json' : 'application/json',
+    'Content-Type': 'application/json',
+    Authorization: host.kind === 'gitea' ? `token ${token}` : `Bearer ${token}`,
+  };
+  if (host.kind === 'github') headers['X-GitHub-Api-Version'] = '2022-11-28';
+  const base = `${host.apiUrl}/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.name)}/hooks`;
+  const call = async (url: string, init: RequestInit = {}) => {
+    let res: Response;
+    try {
+      res = await fetchFn(url, { ...init, headers, signal: AbortSignal.timeout(60_000) });
+    } catch (e) {
+      throw new GitError(`Could not reach ${host.name}: ${(e as Error).message}`, 0);
+    }
+    if (!res.ok)
+      throw new GitError(
+        res.status === 401 || res.status === 403 || res.status === 404
+          ? `${host.name} refused: the instance token needs admin rights on ${ref.owner}/${ref.name} to add a webhook`
+          : `${host.name} answered ${res.status}`,
+        res.status,
+      );
+    return res;
+  };
+  const same = (u: unknown) => typeof u === 'string' && u.replace(/\/+$/, '') === hookUrl;
+  const hooks = (await (await call(`${base}?per_page=100&limit=50`)).json()) as {
+    id: number;
+    config?: { url?: string };
+  }[];
+  const existing = Array.isArray(hooks) ? hooks.find((h) => same(h.config?.url)) : undefined;
+  const config = { url: hookUrl, content_type: 'json', secret };
+  const body = { config, events: ['push'], active: true };
+  if (existing) {
+    await call(`${base}/${existing.id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    return 'updated';
+  }
+  await call(base, {
+    method: 'POST',
+    body: JSON.stringify(
+      host.kind === 'gitea' ? { type: 'gitea', ...body } : { name: 'web', ...body },
+    ),
+  });
+  return 'created';
+}
