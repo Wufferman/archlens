@@ -24,6 +24,11 @@ export interface GitConfig {
   shareInstanceToken: boolean;
   /** Shared secret of push webhooks (absent: the webhook endpoint is off). */
   webhookSecret?: string;
+  /**
+   * The hour (server time, 0-23) the nightly drift check reads every linked box's code and flags the boxes whose
+   * model it no longer matches; null: off.
+   */
+  driftCheckHour: number | null;
   /** Encrypts connected-account tokens in their cookies. */
   tokenKey: Buffer;
   warnings: string[];
@@ -95,6 +100,14 @@ export function loadGitConfig(
   if (webhookSecret && webhookSecret.length < 16)
     throw new ConfigError('GIT_WEBHOOK_SECRET must be at least 16 characters');
 
+  const drift = (get('GIT_DRIFT_CHECK_HOUR') ?? '3').trim().toLowerCase();
+  const driftCheckHour = /^(off|false|no|none)$/.test(drift) ? null : Number(drift);
+  if (
+    driftCheckHour !== null &&
+    !(Number.isInteger(driftCheckHour) && driftCheckHour >= 0 && driftCheckHour <= 23)
+  )
+    throw new ConfigError('GIT_DRIFT_CHECK_HOUR must be an hour from 0 to 23, or off');
+
   const secret = get('AUTH_SESSION_SECRET');
   const tokenKey = secret
     ? createHash('sha256').update(`archlens git tokens\0${secret}`).digest()
@@ -103,13 +116,14 @@ export function loadGitConfig(
     warnings.push(
       'AUTH_SESSION_SECRET is not set: connected Git accounts are forgotten when the server restarts',
     );
-  return { hosts, shareInstanceToken, webhookSecret, tokenKey, warnings };
+  return { hosts, shareInstanceToken, webhookSecret, driftCheckHour, tokenKey, warnings };
 }
 
 /** For tests and the default when nothing is configured: public GitHub.com only. */
 export const DEFAULT_GIT: GitConfig = {
   hosts: [{ ...GITHUB_COM }],
   shareInstanceToken: false,
+  driftCheckHour: null,
   tokenKey: randomBytes(32),
   warnings: [],
 };

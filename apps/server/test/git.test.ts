@@ -560,6 +560,40 @@ describe('git routes', () => {
     expect(gh.hooks).toHaveLength(1);
   });
 
+  it('flags boxes whose model the code no longer matches, and unflags them once it does', async () => {
+    const { app, landscapeId, systemId, services } = await setup({
+      GITHUB_TOKEN: 'instance-token',
+    });
+    const check = async () =>
+      (await app.inject({ method: 'POST', url: '/api/admin/drift-check' })).json();
+    const activity = async () =>
+      (await app.inject({ url: `/api/landscapes/${landscapeId}/code-activity` })).json();
+    expect(await check()).toEqual({ checked: 1, outOfDate: 1, failed: 0 });
+    const flagged = (await activity())[systemId];
+    expect(flagged.drift).toBeGreaterThan(0);
+    expect(flagged.files).toBe(0);
+    // Apply what the code says: the next check finds nothing and drops the flag.
+    const scan = await app.inject({
+      method: 'POST',
+      url: `/api/landscapes/${landscapeId}/scan`,
+      payload: { objectId: systemId },
+    });
+    await services.landscapes.sync(landscapeId, scan.json().spec);
+    // (Applying added boxes with their own code links: they are checked too.)
+    expect(await check()).toMatchObject({ outOfDate: 0, failed: 0 });
+    expect((await activity())[systemId]).toBeUndefined();
+  });
+
+  it('reads GIT_DRIFT_CHECK_HOUR', () => {
+    expect(loadGitConfig({}, { signInEnabled: false }).driftCheckHour).toBe(3);
+    expect(
+      loadGitConfig({ GIT_DRIFT_CHECK_HOUR: 'off' }, { signInEnabled: false }).driftCheckHour,
+    ).toBeNull();
+    expect(() => loadGitConfig({ GIT_DRIFT_CHECK_HOUR: '24' }, { signInEnabled: false })).toThrow(
+      /GIT_DRIFT_CHECK_HOUR/,
+    );
+  });
+
   it('keeps code behind sign-in but lets webhooks through', async () => {
     const { app } = await setup(
       {},

@@ -123,9 +123,16 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             )}
             {push && (
               <span
-                className={`h-2 w-2 rounded-full ${push.structural ? 'bg-amber-500' : 'bg-sky-500'}`}
-                title={`Code changed: ${push.message || push.sha.slice(0, 7)}${push.author ? ` (${push.author})` : ''}${push.structural ? ' · rescan suggested' : ''}`}
-                data-testid="code-changed"
+                className={`h-2 w-2 rounded-full ${push.drift ? 'bg-rose-500' : push.structural ? 'bg-amber-500' : 'bg-sky-500'}`}
+                title={[
+                  push.drift &&
+                    `Model out of date: the code suggests ${push.drift} change${push.drift === 1 ? '' : 's'}`,
+                  push.files > 0 &&
+                    `Code changed: ${push.message || push.sha.slice(0, 7)}${push.author ? ` (${push.author})` : ''}${push.structural ? ' · rescan suggested' : ''}`,
+                ]
+                  .filter(Boolean)
+                  .join('\n')}
+                data-testid={push.drift ? 'model-out-of-date' : 'code-changed'}
               />
             )}
           </div>

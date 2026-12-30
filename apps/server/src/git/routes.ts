@@ -396,6 +396,87 @@ export function registerGit(
     },
   );
 
+  // --- nightly drift check ---------------------------------------------------------------------
+  /**
+   * Read the code of every box with its own link, with the instance token, and flag the ones whose model it no
+   * longer matches (what a scan would change), or unflag those that match again. One box at a time, to stay light;
+   * files read before come from the shared cache, so an unchanged repository costs a listing.
+   */
+  let checking: Promise<{ checked: number; outOfDate: number; failed: number }> | null = null;
+  const SCANNABLE = new Set(['system', 'app', 'store']);
+  function checkDrift() {
+    checking ??= (async () => {
+      const s = instanceService();
+      let checked = 0;
+      let outOfDate = 0;
+      let failed = 0;
+      for (const l of await svc.landscapes.list()) {
+        const found: Record<string, number> = {};
+        const snapshot = await svc.landscapes.snapshot(l.id);
+        for (const o of snapshot.objects) {
+          if (!o.source?.repo || !SCANNABLE.has(o.type)) continue;
+          try {
+            const proposal = await s.scan(await svc.landscapes.snapshot(l.id), o.id);
+            const r = await svc.landscapes.sync(l.id, proposal.spec, { dryRun: true });
+            found[o.id] = r.data.plan.summary.length;
+            checked++;
+          } catch (e) {
+            failed++;
+            app.log.info({ object: o.id, err: (e as Error).message }, 'drift check failed');
+          }
+        }
+        const cur =
+          ((await access.getSetting(activityKey(l.id))) as CodeActivity | undefined) ?? {};
+        const next: CodeActivity = { ...cur };
+        const at = new Date().toISOString();
+        for (const [id, n] of Object.entries(found)) {
+          if (n) outOfDate++;
+          const e = next[id];
+          if (n)
+            next[id] = e
+              ? { ...e, drift: n }
+              : {
+                  sha: '',
+                  message: '',
+                  author: '',
+                  at,
+                  files: 0,
+                  structural: false,
+                  url: '',
+                  drift: n,
+                };
+          else if (e?.drift !== undefined) {
+            if (e.files) {
+              const { drift: _d, ...rest } = e;
+              next[id] = rest;
+            } else delete next[id];
+          }
+        }
+        if (JSON.stringify(next) !== JSON.stringify(cur))
+          await access.putSetting(activityKey(l.id), next);
+      }
+      app.log.info({ checked, outOfDate, failed }, 'drift check done');
+      return { checked, outOfDate, failed };
+    })().finally(() => {
+      checking = null;
+    });
+    return checking;
+  }
+  /** Every night at the configured hour (server time). */
+  function scheduleDriftCheck() {
+    if (cfg.driftCheckHour === null) return;
+    const next = new Date();
+    next.setHours(cfg.driftCheckHour, 0, 0, 0);
+    if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+    later(next.getTime() - Date.now(), () => {
+      void checkDrift()
+        .catch((e) => app.log.warn({ err: (e as Error).message }, 'drift check failed'))
+        .finally(scheduleDriftCheck);
+    });
+  }
+  /** Run the drift check now (an admin; the nightly one runs by itself). */
+  app.post('/api/admin/drift-check', async () => checkDrift());
+
   // --- adding push webhooks ---------------------------------------------------------------------
   /**
    * Point the repositories of a landscape's objects (or only the given ones) at this instance's push webhook, with
@@ -477,6 +558,7 @@ export function registerGit(
     for (const t of timers) clearTimeout(t);
     timers.clear();
   });
+  if (options.warm) scheduleDriftCheck();
   /** The SBOM is read with the instance's own token: no person asks, so one answer fits every caller. */
   const instanceService = () =>
     createGitService({

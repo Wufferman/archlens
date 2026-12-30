@@ -221,19 +221,37 @@ export function CodeSection({ object, readOnly }: { object: ModelObject; readOnl
           )}
           {push && (
             <div
-              className={`rounded-lg p-2 text-xs ${push.structural ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300' : 'bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300'}`}
+              className={`rounded-lg p-2 text-xs ${push.drift ? 'bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300' : push.structural ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300' : 'bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300'}`}
               data-testid="code-push"
             >
-              <div className="font-medium">
-                Code changed: {push.message || push.sha.slice(0, 7)}
-              </div>
-              <div>
-                {push.author && `${push.author} · `}
-                {push.files} file{push.files === 1 ? '' : 's'}
-                {push.structural &&
-                  ' · build or deployment files changed, a scan may find something'}
-              </div>
+              {!!push.drift && (
+                <div
+                  className="font-medium text-rose-700 dark:text-rose-300"
+                  data-testid="code-drift"
+                >
+                  Model out of date: the code suggests {push.drift} change
+                  {push.drift === 1 ? '' : 's'}
+                </div>
+              )}
+              {push.files > 0 && (
+                <>
+                  <div className="font-medium">
+                    Code changed: {push.message || push.sha.slice(0, 7)}
+                  </div>
+                  <div>
+                    {push.author && `${push.author} · `}
+                    {push.files} file{push.files === 1 ? '' : 's'}
+                    {push.structural &&
+                      ' · build or deployment files changed, a scan may find something'}
+                  </div>
+                </>
+              )}
               <div className="mt-1 flex gap-3">
+                {!!push.drift && canEdit && scannable && (
+                  <button type="button" className="underline" onClick={() => reviewScan(object.id)}>
+                    Review the changes
+                  </button>
+                )}
                 {push.url && (
                   <a className="underline" href={push.url} target="_blank" rel="noreferrer">
                     See the changes

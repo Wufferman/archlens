@@ -153,6 +153,16 @@ shows the commit, links to the changes and has **Mark as seen**. Only boxes with
 are flagged. Signatures are checked (`X-Hub-Signature-256` / `X-Gitea-Signature`); unsigned or
 wrongly signed requests are refused.
 
+## Model out of date (nightly drift check)
+
+Every night (at `GIT_DRIFT_CHECK_HOUR`, server time, 3 by default) archlens reads the code of every
+system, app and store with its own code link, with the instance token, and works out what a scan would
+change. A box whose model no longer matches gets a red dot, and its code panel says how many changes
+the code suggests, with **Review the changes**. Once the model matches again (after applying, or
+because the code changed back), the next check takes the dot away. Files read before come from the
+shared cache, so a repository that did not change costs one listing. Admins can run it at once with
+`POST /api/admin/drift-check`.
+
 ## Configuration
 
 GitHub.com works without configuration (public repositories). Everything else is optional:
@@ -171,6 +181,7 @@ GitHub.com works without configuration (public repositories). Everything else is
 | `GITEA_SCOPES`                             | Default `read:repository read:user`                                                                                           |
 | `GIT_SHARE_INSTANCE_TOKEN`                 | Read code with the instance token for people without a connected account (default: on when sign-in is off, off when it is on) |
 | `GIT_WEBHOOK_SECRET`                       | Turns on push webhooks at `/api/git/webhook` (at least 16 characters)                                                         |
+| `GIT_DRIFT_CHECK_HOUR`                     | Hour (0-23, server time) of the nightly drift check; `off` turns it off. Default 3                                            |
 
 archlens only ever calls the hosts configured here, so a link to another host is refused rather
 than fetched.

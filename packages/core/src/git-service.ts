@@ -98,6 +98,11 @@ export interface CodePush {
   /** A manifest, Dockerfile, compose file or workflow changed: a rescan may find something. */
   structural: boolean;
   url: string;
+  /**
+   * The nightly drift check found the model out of date: this many changes would bring it in line with the code.
+   * An entry with only this (no push since) has `files` 0.
+   */
+  drift?: number;
 }
 
 export interface GitServiceOptions {
