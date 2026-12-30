@@ -59,6 +59,7 @@ import {
   toSyncSpec,
   type SyncSpec,
   SyncOptionsSchema,
+  withoutOperations,
   type SyncPlan,
   type SyncRef,
   computeImpact,
@@ -999,7 +1000,9 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
     sync: (landscapeId: string, spec: unknown, options: unknown = {}) =>
       mutate(async (ctx): Promise<{ plan: SyncPlan; applied: boolean }> => {
         const opts = validate(SyncOptionsSchema, options ?? {});
-        const plan = planSync(await ctx.snapshot(landscapeId), spec, { prune: opts.prune });
+        const full = planSync(await ctx.snapshot(landscapeId), spec, { prune: opts.prune });
+        // Some changes left out (ticked off in a scan's review): the rest still applies cleanly.
+        const plan = opts.skip?.length ? withoutOperations(full, new Set(opts.skip)).plan : full;
         if (opts.dryRun || !plan.operations.length) return { plan, applied: false };
         await applySyncPlan(ctx, landscapeId, plan);
         return { plan, applied: true };

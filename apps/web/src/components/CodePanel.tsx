@@ -10,6 +10,7 @@ import {
   type ModelObject,
   type Source,
   type SyncPlan,
+  withoutOperations,
 } from '@archlens/model';
 import { client, errorMessage, mutate, toast, useCan, useStore } from '../store';
 import { updateObject } from '../actions';
@@ -454,6 +455,8 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
   }>({});
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ read: number; total: number } | null>(null);
+  /** Changes ticked off (their summary lines): applying leaves them, and what needs them, out. */
+  const [skip, setSkip] = useState<ReadonlySet<string>>(new Set());
   /** 0: open the kept scan (or join the running one); more: scan again. */
   const [round, setRound] = useState(0);
 
@@ -461,6 +464,7 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
     let live = true;
     setState({});
     setProgress(null);
+    setSkip(new Set());
     (async () => {
       try {
         // A scan is a job: closing this dialog does not stop it, and opening it again shows its result.
@@ -486,7 +490,13 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
   const apply = async () => {
     if (!state.proposal) return;
     setBusy(true);
-    const r = await mutate(() => client().landscapes.sync(landscapeId, state.proposal!.spec));
+    const r = await mutate(() =>
+      client().landscapes.sync(
+        landscapeId,
+        state.proposal!.spec,
+        skip.size ? { skip: [...skip] } : {},
+      ),
+    );
     setBusy(false);
     if (r) {
       toast(`Applied ${r.data.plan.summary.length} change(s) from the code`);
@@ -502,6 +512,11 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
 
   const { proposal, plan, error } = state;
   const resolved = resolveSource(snapshot, object.id);
+  const dropped = useMemo(
+    () => (plan ? withoutOperations(plan, skip).dropped : new Set<number>()),
+    [plan, skip],
+  );
+  const chosen = (plan?.summary.length ?? 0) - dropped.size;
   return (
     <Modal title={`Scan code: ${object.name}`} onClose={onClose} wide="xl">
       <div className="space-y-3 text-sm" data-testid="scan-dialog">
@@ -558,7 +573,16 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
                   ? `${plan.summary.length} change(s)`
                   : 'Nothing to change: the model already matches the code.'}
               </div>
-              <PlanLines lines={plan.summary} />
+              {plan.summary.length > 1 ? (
+                <PickPlanLines
+                  lines={plan.summary}
+                  skip={skip}
+                  dropped={dropped}
+                  onChange={setSkip}
+                />
+              ) : (
+                <PlanLines lines={plan.summary} />
+              )}
               {plan.warnings.length > 0 && (
                 <ul className="mt-2 space-y-0.5 text-xs text-amber-700 dark:text-amber-400">
                   {plan.warnings.map((w, i) => (
@@ -630,15 +654,91 @@ export function ScanDialog({ object, onClose }: { object: ModelObject; onClose: 
           </Button>
           <Button
             variant="primary"
-            disabled={!plan?.summary.length || busy}
+            disabled={!chosen || busy}
             onClick={apply}
             data-testid="scan-apply"
           >
-            Apply
+            {dropped.size && chosen ? `Apply ${chosen} of ${plan!.summary.length}` : 'Apply'}
           </Button>
         </div>
       </div>
     </Modal>
+  );
+}
+
+const lineColor = (l: string) =>
+  l.startsWith('+')
+    ? 'text-emerald-700 dark:text-emerald-400'
+    : l.startsWith('-')
+      ? 'text-red-600 dark:text-red-400'
+      : 'text-amber-700 dark:text-amber-400';
+
+/**
+ * The plan's lines with a tick box each: tick one off to leave it out. What needs a line that is off (the
+ * components of an app that is not added, a connection to it) goes off with it, greyed, and comes back with it.
+ */
+function PickPlanLines({
+  lines,
+  skip,
+  dropped,
+  onChange,
+}: {
+  lines: string[];
+  skip: ReadonlySet<string>;
+  dropped: ReadonlySet<number>;
+  onChange: (skip: ReadonlySet<string>) => void;
+}) {
+  const toggle = (l: string) => {
+    const next = new Set(skip);
+    if (!next.delete(l)) next.add(l);
+    onChange(next);
+  };
+  const all = skip.size === 0;
+  return (
+    <div>
+      <div className="mb-1 flex gap-3 text-xs text-slate-500">
+        <button
+          type="button"
+          className="hover:underline disabled:opacity-50"
+          disabled={all}
+          onClick={() => onChange(new Set())}
+        >
+          All
+        </button>
+        <button
+          type="button"
+          className="hover:underline disabled:opacity-50"
+          disabled={dropped.size === lines.length}
+          onClick={() => onChange(new Set(lines))}
+        >
+          None
+        </button>
+        <span>Untick what you do not want; what needs it is left out too.</span>
+      </div>
+      <ul className="max-h-72 space-y-0.5 overflow-auto font-mono text-xs" data-testid="scan-pick">
+        {lines.map((l, i) => {
+          const off = dropped.has(i);
+          const needed = off && !skip.has(l);
+          return (
+            <li key={i}>
+              <label
+                className={`flex items-start gap-1.5 rounded px-1 hover:bg-slate-50 dark:hover:bg-slate-800 ${needed ? 'cursor-not-allowed' : 'cursor-pointer'} ${off ? 'text-slate-400 line-through dark:text-slate-500' : lineColor(l)}`}
+                title={needed ? 'Left out: it needs a change that is ticked off' : undefined}
+              >
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={!off}
+                  disabled={needed}
+                  onChange={() => toggle(l)}
+                />
+                <span className="min-w-0 break-words">{l}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

@@ -189,7 +189,12 @@ export const SyncSpecSchema = z
 export type SyncSpec = z.infer<typeof SyncSpecSchema>;
 
 export const SyncOptionsSchema = z
-  .object({ prune: z.boolean().optional(), dryRun: z.boolean().optional() })
+  .object({
+    prune: z.boolean().optional(),
+    dryRun: z.boolean().optional(),
+    /** Changes to leave out, as their plan summary lines (and with them what needs them). */
+    skip: z.array(z.string().max(2000)).max(5000).optional(),
+  })
   .strict();
 export type SyncOptions = z.infer<typeof SyncOptionsSchema>;
 
@@ -1082,4 +1087,79 @@ export function toSyncSpec(s: LandscapeSnapshot): SyncSpec {
     })),
   };
   return spec;
+}
+
+/**
+ * The plan without the changes whose summary lines are in `skip`, and without what needs one of them: the
+ * components of an app that is not created, a connection to it, a flow along such a connection. Lists of
+ * references (a zone's members, what a pipeline ships or a host runs) only lose the missing ones. `dropped` holds
+ * the indexes of every operation left out, asked for or not.
+ */
+export function withoutOperations(
+  plan: SyncPlan,
+  skip: ReadonlySet<string>,
+): { plan: SyncPlan; dropped: Set<number> } {
+  const dropped = new Set<number>();
+  if (!skip.size) return { plan, dropped };
+  const gone = new Set<string>();
+  const missing = (r: SyncRef | null | undefined) => !!r && 'key' in r && gone.has(r.key);
+  const keep = (rs: SyncRef[] | undefined) => rs?.filter((r) => !missing(r));
+  const ops: SyncOperation[] = [];
+  const summary: string[] = [];
+  plan.operations.forEach((op, i) => {
+    let out: SyncOperation | null = op;
+    if (skip.has(plan.summary[i] ?? '')) out = null;
+    else
+      switch (op.op) {
+        case 'createObject':
+          if (missing(op.parent)) out = null;
+          break;
+        case 'createConnection':
+          if (missing(op.from) || missing(op.to)) out = null;
+          break;
+        case 'upsertFlow':
+          if (missing(op.diagram) || op.steps.some((x) => missing(x.connection))) out = null;
+          break;
+        case 'upsertDeployment':
+          if (missing(op.environment) || missing(op.object)) out = null;
+          break;
+        case 'upsertZone':
+          if (op.fields.members)
+            out = { ...op, fields: { ...op.fields, members: keep(op.fields.members) } };
+          break;
+        case 'upsertPipeline':
+          out = {
+            ...op,
+            fields: {
+              ...op.fields,
+              ...(op.fields.ships && { ships: keep(op.fields.ships) }),
+              ...(op.fields.stages && {
+                stages: op.fields.stages.map((st) =>
+                  missing(st.environment) ? { ...st, environment: null } : st,
+                ),
+              }),
+            },
+          };
+          break;
+        case 'upsertHost':
+          out = {
+            ...op,
+            fields: {
+              ...op.fields,
+              ...(missing(op.fields.environment) && { environment: null }),
+              ...(missing(op.fields.parent) && { parent: null }),
+              ...(op.fields.runs && { runs: keep(op.fields.runs) }),
+            },
+          };
+          break;
+      }
+    if (out) {
+      ops.push(out);
+      summary.push(plan.summary[i]!);
+    } else {
+      dropped.add(i);
+      if ('key' in op && typeof op.key === 'string') gone.add(op.key);
+    }
+  });
+  return { plan: { ...plan, operations: ops, summary }, dropped };
 }
