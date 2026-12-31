@@ -220,6 +220,16 @@ export const MONGO_MIGRATIONS: { version: number; name: string; up(db: Db): Prom
       for (const field of MONGO_INDEXES.zones) await col.createIndex({ [field]: 1 });
     },
   },
+  {
+    // Architecture rules on a landscape: existing ones have none.
+    version: 11,
+    name: '0011_architecture_rules',
+    async up(db) {
+      await db
+        .collection(ENTITY_SPECS.landscapes.table)
+        .updateMany({ rules: { $exists: false } }, { $set: { rules: [] } });
+    },
+  },
 ];
 export const MONGO_SCHEMA_VERSION = MONGO_MIGRATIONS[MONGO_MIGRATIONS.length - 1]!.version;
 type Meta = { _id: string; version: number };

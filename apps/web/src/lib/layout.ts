@@ -18,10 +18,35 @@ const SCOPE = '__scope';
 /** Room around the scope's boxes for its frame and title (the canvas draws it 40px out). */
 const SCOPE_PADDING = '[top=70,left=60,bottom=60,right=60]';
 
+/** Width to height the canvas roughly has: a layout this shape shows the largest boxes. */
+const SCREEN = 1.6;
+
+/** Each try may take as long as the first one: a graph this slow to lay out keeps its plain layout. */
+const SLOW_MS = 600;
+
+/**
+ * Other ways to lay out a graph that came out far from the screen's shape: at most so many boxes in a column when
+ * it is a tall strip; folded into several rows, or downwards, when it is a long one.
+ */
+const variants = (count: number, tall: boolean): Record<string, string>[] =>
+  tall
+    ? [0.6, 1, 1.5].map((f) => ({
+        'elk.layered.layering.strategy': 'COFFMAN_GRAHAM',
+        'elk.layered.layering.coffmanGraham.layerBound': String(
+          Math.max(3, Math.round(Math.sqrt(count) * f)),
+        ),
+      }))
+    : [
+        { 'elk.layered.wrapping.strategy': 'MULTI_EDGE', 'elk.aspectRatio': String(SCREEN) },
+        { 'elk.direction': 'DOWN' },
+      ];
+
 /**
  * Layered left-to-right layout with elkjs (loaded on demand: it is large). On a system or app
  * diagram the parts inside the scope are laid out together inside a frame, and what they talk to
- * outside goes around it, so the frame holds only its own parts. Returns top-left positions per node id.
+ * outside goes around it, so the frame holds only its own parts. A result that would be a thin strip
+ * on screen is tried in other shapes, and the one that shows the boxes largest wins. Returns top-left
+ * positions per node id.
  */
 export async function layoutGraph(
   nodes: LayoutNode[],
@@ -29,6 +54,38 @@ export async function layoutGraph(
 ): Promise<Map<string, { x: number; y: number }>> {
   const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
   const elk = new ELK();
+  const started = Date.now();
+  const first = await layoutOnce(elk, nodes, edges, {});
+  /** How large the whole diagram can be drawn on a screen-shaped canvas. */
+  const scale = (at: Map<string, { x: number; y: number }>) => {
+    const w = Math.max(...nodes.map((n) => (at.get(n.id)?.x ?? 0) + n.w));
+    const h = Math.max(...nodes.map((n) => (at.get(n.id)?.y ?? 0) + n.h));
+    return { scale: Math.min(SCREEN / w, 1 / h), aspect: w / h };
+  };
+  const shape = scale(first);
+  // Small, or already about right: the plain layout reads best.
+  if (nodes.length < 8 || (shape.aspect > 0.9 && shape.aspect < 4)) return first;
+  if (Date.now() - started > SLOW_MS) return first;
+  let best = { at: first, scale: shape.scale };
+  for (const options of variants(nodes.length, shape.aspect < 1)) {
+    try {
+      const at = await layoutOnce(elk, nodes, edges, options);
+      const next = scale(at).scale;
+      // Only a clear gain is worth leaving the usual direction for.
+      if (next > best.scale * 1.15) best = { at, scale: next };
+    } catch {
+      /* this variant does not work for this graph */
+    }
+  }
+  return best.at;
+}
+
+async function layoutOnce(
+  elk: InstanceType<(typeof import('elkjs/lib/elk.bundled.js'))['default']>,
+  nodes: LayoutNode[],
+  edges: LayoutEdge[],
+  options: Record<string, string>,
+): Promise<Map<string, { x: number; y: number }>> {
   const box = (n: LayoutNode) => ({ id: n.id, width: n.w, height: n.h });
   const inside = nodes.filter((n) => n.inside);
   const scoped = inside.length > 0 && inside.length < nodes.length;
@@ -42,6 +99,7 @@ export async function layoutGraph(
       'elk.layered.spacing.nodeNodeBetweenLayers': '130',
       'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       'elk.edgeRouting': 'POLYLINE',
+      ...options,
     },
     children: scoped
       ? [

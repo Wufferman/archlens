@@ -401,6 +401,20 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
       await createTables(db, driver, V10_TABLES, V10_INDEXES);
     },
   },
+  {
+    // archlens 0.11: architecture rules on a landscape. A nullable text column (MySQL cannot give TEXT a
+    // default); NULL reads as no rules. Idempotent.
+    name: '0011_architecture_rules',
+    async up(db) {
+      const tables = await db.introspection.getTables();
+      const table = tables.find((t) => t.name === 'landscapes');
+      if (table?.columns.some((c) => c.name === 'rules')) return;
+      await db.schema
+        .alterTable('landscapes')
+        .addColumn('rules', sql.raw(columnType('json')) as any)
+        .execute();
+    },
+  },
   // Append new migrations here.
 ];
 

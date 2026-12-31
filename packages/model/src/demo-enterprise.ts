@@ -1,4 +1,5 @@
 import { SnapshotBuilder } from './fixtures';
+import { uuidv7 } from './ids';
 import { ENTERPRISE_LAYOUT } from './demo-enterprise-layout';
 import { DEFAULT_NODE_SIZE } from './rules';
 import type { Connection, Diagram, Environment, LandscapeSnapshot, ModelObject } from './schemas';
@@ -35,6 +36,9 @@ export function buildEnterpriseLandscape(
     byName.set(o.name, o);
     return o;
   };
+
+  // Shows what the rules find: apps that read another system's database.
+  b.snapshot.landscape.rules = [{ id: uuidv7(), kind: 'foreign-store', allowed: [] }];
 
   // --- People -------------------------------------------------------------
   for (const [name, description] of ACTORS) add(b.object('actor', name, { description }));
