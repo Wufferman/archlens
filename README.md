@@ -253,7 +253,8 @@ Other settings:
 | Variable                                                               | Default        | Purpose                                                                         |
 | ---------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------- |
 | `DB_AUTO_MIGRATE`                                                      | `true`         | Apply migrations at startup (after a backup)                                    |
-| `DB_BACKUP_DIR`                                                        | next to data   | Where pre-migration backups go                                                  |
+| `DB_BACKUP_DIR`                                                        | next to data   | Where backups go: one every night, and one before a migration                   |
+| `DB_BACKUP_HOUR`, `DB_BACKUP_KEEP`                                     | `2`, `7`       | Hour (0-23, server time) of the nightly backup, or `off`, and how many to keep  |
 | `DB_CONNECT_TIMEOUT_MS`                                                | `60000`        | Keep retrying the database this long at startup                                 |
 | `SEED_DEMO`                                                            | `true`         | Seed the demo landscape into an empty database                                  |
 | `MCP_ENABLED` / `MCP_TOKEN`                                            | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth                          |

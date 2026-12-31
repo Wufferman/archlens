@@ -47,7 +47,8 @@ export type Route =
   | { name: 'connections' }
   | { name: 'users' }
   | { name: 'branding' }
-  | { name: 'landscape'; landscapeId: string }
+  /** `checks`: with the checks panel open (Atrium links here). */
+  | { name: 'landscape'; landscapeId: string; checks?: boolean }
   | { name: 'diagram'; landscapeId: string; diagramId: string }
   | { name: 'delivery'; landscapeId: string }
   | { name: 'infrastructure'; landscapeId: string }
@@ -66,6 +67,8 @@ export function parseRoute(path: string): Route {
   if (parts[0] === 'users' && parts.length === 1) return { name: 'users' };
   if (parts[0] === 'branding' && parts.length === 1) return { name: 'branding' };
   if (parts[0] === 'l' && parts.length === 2) return { name: 'landscape', landscapeId: parts[1]! };
+  if (parts[0] === 'l' && parts[2] === 'checks' && parts.length === 3)
+    return { name: 'landscape', landscapeId: parts[1]!, checks: true };
   if (parts[0] === 'l' && parts[2] === 'd' && parts.length === 4) {
     return { name: 'diagram', landscapeId: parts[1]!, diagramId: parts[3]! };
   }

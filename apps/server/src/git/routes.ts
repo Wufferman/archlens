@@ -11,9 +11,14 @@ import {
   type ScanFailure,
   type ScanJob,
   hostFor,
+  mergeBase,
+  pullChanges,
+  pullComment,
+  putPullComment,
   toCycloneDx,
   TtlCache,
   type CodeActivity,
+  type PullChanges,
   type GitHostInfo,
   type WebhookResult,
   type Services,
@@ -81,6 +86,13 @@ export function openToken(
 
 type Q = { Querystring: { repo?: string; ref?: string; path?: string } };
 
+/** The boxes of a landscape a drift check newly found out of date with their code. */
+export interface DriftFound {
+  landscapeId: string;
+  landscape: string;
+  boxes: string[];
+}
+
 /**
  * Code for the side panel (README, files, commits, pull requests), "connect your account",
  * scanning code into a model proposal, and push webhooks that flag changed code.
@@ -96,6 +108,8 @@ export function registerGit(
     version?: string;
     /** Build SBOMs at start and after every change, so they are ready when asked for (the running server). */
     warm?: boolean;
+    /** Called after a drift check with the boxes it newly found out of date. */
+    onDrift?: (found: DriftFound[]) => void;
   } = {},
 ) {
   const f = options.fetch ?? fetch;
@@ -410,6 +424,7 @@ export function registerGit(
       let checked = 0;
       let outOfDate = 0;
       let failed = 0;
+      const news: DriftFound[] = [];
       for (const l of await svc.landscapes.list()) {
         const found: Record<string, number> = {};
         const snapshot = await svc.landscapes.snapshot(l.id);
@@ -429,6 +444,9 @@ export function registerGit(
           ((await access.getSetting(activityKey(l.id))) as CodeActivity | undefined) ?? {};
         const next: CodeActivity = { ...cur };
         const at = new Date().toISOString();
+        const boxes = snapshot.objects.filter((o) => found[o.id] && !cur[o.id]?.drift);
+        if (boxes.length)
+          news.push({ landscapeId: l.id, landscape: l.name, boxes: boxes.map((o) => o.name) });
         for (const [id, n] of Object.entries(found)) {
           if (n) outOfDate++;
           const e = next[id];
@@ -456,6 +474,7 @@ export function registerGit(
           await access.putSetting(activityKey(l.id), next);
       }
       app.log.info({ checked, outOfDate, failed }, 'drift check done');
+      if (news.length) options.onDrift?.(news);
       return { checked, outOfDate, failed };
     })().finally(() => {
       checking = null;
@@ -529,6 +548,7 @@ export function registerGit(
             hookUrl,
             cfg.webhookSecret,
             f,
+            cfg.pullComments,
           );
           results.push({ repo, status });
         } catch (e) {
@@ -799,16 +819,19 @@ export function registerGit(
           '',
       );
       if (event === 'ping') return { ok: true };
-      if (event !== 'push') return { ok: true, ignored: event };
-      let payload: PushPayload;
+      const pull = event === 'pull_request' && cfg.pullComments;
+      if (event !== 'push' && !pull) return { ok: true, ignored: event };
+      let payload: PushPayload & PullPayload;
       try {
         const text = raw.toString('utf8');
         payload = JSON.parse(
           text.startsWith('payload=') ? (new URLSearchParams(text).get('payload') ?? '{}') : text,
-        ) as PushPayload;
+        ) as PushPayload & PullPayload;
       } catch {
         return reply.status(400).send({ error: 'VALIDATION', message: 'Not JSON' });
       }
+      // Reading the code takes longer than a Git host waits for an answer.
+      if (pull) return { ok: true, reviewing: reviewPull(payload) };
       const touched = await recordPush(payload);
       req.log.info(
         { repo: payload.repository?.html_url, flagged: touched.length },
@@ -818,6 +841,79 @@ export function registerGit(
       return { ok: true, flagged: touched.length };
     });
   });
+
+  interface PullPayload {
+    action?: string;
+    number?: number;
+    pull_request?: {
+      number?: number;
+      /** Gitea: the commit the branch started from. */
+      merge_base?: string;
+      base?: { ref?: string; sha?: string };
+      head?: { sha?: string };
+    };
+  }
+
+  /** One review at a time; a newer push to a pull request replaces the review still waiting for it. */
+  const waiting = new Map<string, () => Promise<void>>();
+  let reviewing = false;
+  function reviewPull(p: PullPayload & PushPayload): boolean {
+    const pr = p.pull_request;
+    const number = pr?.number ?? p.number;
+    const found = p.repository?.html_url ? hostFor(cfg.hosts, p.repository.html_url) : null;
+    const host = found?.host as GitHostConfig | undefined;
+    if (
+      !['opened', 'reopened', 'synchronize', 'synchronized'].includes(p.action ?? '') ||
+      !number ||
+      !pr?.base?.sha ||
+      !pr.head?.sha ||
+      !found ||
+      !host?.token
+    )
+      return false;
+    const token = host.token;
+    const repo = repoUrl(found.ref).toLowerCase();
+    const branch = pr.base.ref;
+    const head = pr.head.sha;
+    const base = pr.merge_base || pr.base.sha;
+    waiting.set(`${repo}#${number}`, async () => {
+      const from = await mergeBase(host, token, found.ref, base, head, f);
+      const s = instanceService();
+      const changes: PullChanges[] = [];
+      for (const l of await svc.landscapes.list()) {
+        const snapshot = await svc.landscapes.snapshot(l.id);
+        const scans: Parameters<typeof pullChanges>[1] = [];
+        for (const o of snapshot.objects) {
+          const src = o.source?.repo && SCANNABLE.has(o.type) ? parseRepoUrl(o.source.repo) : null;
+          if (!src || repoUrl(src).toLowerCase() !== repo) continue;
+          if ((o.source!.ref || p.repository?.default_branch) !== branch) continue;
+          scans.push({
+            before: await s.scan(snapshot, o.id, undefined, from),
+            after: await s.scan(snapshot, o.id, undefined, head),
+          });
+        }
+        const url = auth.publicUrl ? `${auth.publicUrl}/l/${l.id}` : undefined;
+        if (scans.length) changes.push(pullChanges(snapshot, scans, url));
+      }
+      if (!changes.length) return; // nothing is linked to this branch
+      const comment = await putPullComment(host, token, found.ref, number, pullComment(changes), f);
+      app.log.info({ repo, pull: number, comment }, 'pull request reviewed');
+    });
+    void reviewWaiting();
+    return true;
+  }
+  async function reviewWaiting() {
+    if (reviewing) return;
+    reviewing = true;
+    for (let next; (next = waiting.entries().next().value);) {
+      const [pull, review] = next;
+      waiting.delete(pull);
+      await review().catch((e: Error) =>
+        app.log.warn({ pull, err: e.message }, 'pull request review failed'),
+      );
+    }
+    reviewing = false;
+  }
 
   interface PushPayload {
     ref?: string;
@@ -909,7 +1005,10 @@ export function registerGit(
     }
     return flagged;
   }
-  return { sbomOf, landscapeChanged };
+  /** What pushes and the drift check found in a landscape's code. */
+  const activityOf = async (id: string) =>
+    ((await access.getSetting(activityKey(id))) as CodeActivity | undefined) ?? {};
+  return { sbomOf, landscapeChanged, activityOf };
 }
 
 const uniq = <T>(xs: Iterable<T>) => [...new Set(xs)];

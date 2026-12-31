@@ -140,6 +140,17 @@ export function bytesToText(bytes: Uint8Array): string | null {
 
 const firstLine = (s: string) => (s.split('\n')[0] ?? '').slice(0, 200);
 
+/** The headers every request to a host's API carries. */
+export function gitHeaders(host: GitHost, token?: string): Record<string, string> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (host.kind === 'github') {
+    headers.Accept = 'application/vnd.github+json';
+    headers['X-GitHub-Api-Version'] = '2022-11-28';
+  }
+  if (token) headers.Authorization = host.kind === 'gitea' ? `token ${token}` : `Bearer ${token}`;
+  return headers;
+}
+
 /**
  * An API client for one repository on one host. `token` is the person's or the instance's
  * access token (absent: anonymous, public repositories only).
@@ -153,12 +164,7 @@ export function gitApi(
   if (!repo.owner || !repo.name || [repo.owner, repo.name].some((x) => /^\.{1,2}$|[/\\]/.test(x)))
     throw new GitError('Invalid repository', 400);
   const root = `${host.apiUrl}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (host.kind === 'github') {
-    headers.Accept = 'application/vnd.github+json';
-    headers['X-GitHub-Api-Version'] = '2022-11-28';
-  }
-  if (token) headers.Authorization = host.kind === 'gitea' ? `token ${token}` : `Bearer ${token}`;
+  const headers = gitHeaders(host, token);
 
   const get = async <T>(url: string): Promise<T> => {
     let res: Response;
@@ -361,12 +367,7 @@ export async function listRepositories(
   fetchFn: typeof fetch = fetch,
   page = 1,
 ): Promise<RepoPage> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (host.kind === 'github') {
-    headers.Accept = 'application/vnd.github+json';
-    headers['X-GitHub-Api-Version'] = '2022-11-28';
-  }
-  if (token) headers.Authorization = host.kind === 'gitea' ? `token ${token}` : `Bearer ${token}`;
+  const headers = gitHeaders(host, token);
   const q = query.trim().slice(0, 100);
   let url: string;
   if (host.kind === 'gitea')
@@ -465,13 +466,10 @@ export async function ensurePushWebhook(
   hookUrl: string,
   secret: string,
   fetchFn: typeof fetch = fetch,
+  /** Pull requests too, to comment on them. */
+  pulls = false,
 ): Promise<'created' | 'updated'> {
-  const headers: Record<string, string> = {
-    Accept: host.kind === 'github' ? 'application/vnd.github+json' : 'application/json',
-    'Content-Type': 'application/json',
-    Authorization: host.kind === 'gitea' ? `token ${token}` : `Bearer ${token}`,
-  };
-  if (host.kind === 'github') headers['X-GitHub-Api-Version'] = '2022-11-28';
+  const headers = { ...gitHeaders(host, token), 'Content-Type': 'application/json' };
   const base = `${host.apiUrl}/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.name)}/hooks`;
   const call = async (url: string, init: RequestInit = {}) => {
     let res: Response;
@@ -496,7 +494,12 @@ export async function ensurePushWebhook(
   }[];
   const existing = Array.isArray(hooks) ? hooks.find((h) => same(h.config?.url)) : undefined;
   const config = { url: hookUrl, content_type: 'json', secret };
-  const body = { config, events: ['push'], active: true };
+  // Gitea sends the pushes to a pull request as an event of their own.
+  const events = [
+    'push',
+    ...(pulls ? ['pull_request', ...(host.kind === 'gitea' ? ['pull_request_sync'] : [])] : []),
+  ];
+  const body = { config, events, active: true };
   if (existing) {
     await call(`${base}/${existing.id}`, { method: 'PATCH', body: JSON.stringify(body) });
     return 'updated';

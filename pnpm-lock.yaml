@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@atrium/contract': file:vendor/atrium/atrium-contract-0.3.0.tgz
+  '@atrium/contract': file:vendor/atrium/atrium-contract-0.4.0.tgz
 
 importers:
 
@@ -57,8 +57,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/storage
       '@atrium/sdk':
-        specifier: file:../../vendor/atrium/atrium-sdk-0.3.0.tgz
-        version: file:vendor/atrium/atrium-sdk-0.3.0.tgz
+        specifier: file:../../vendor/atrium/atrium-sdk-0.4.0.tgz
+        version: file:vendor/atrium/atrium-sdk-0.4.0.tgz
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -93,6 +93,9 @@ importers:
         specifier: ^4.1.0
         version: 4.6.7
     devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^7.6.13
+        version: 7.6.13
       esbuild:
         specifier: ^0.25.0
         version: 0.25.12
@@ -252,13 +255,13 @@ importers:
 
 packages:
 
-  '@atrium/contract@file:vendor/atrium/atrium-contract-0.3.0.tgz':
-    resolution: {integrity: sha512-t8+z7rd0UTFGW4hxMfH6eMgTCmfCmfI7nQjfW/WzQuUjNv/oIB0YDxmSPzRSnThKKdNKxRMAqaQRDd0gEMQ8qA==, tarball: file:vendor/atrium/atrium-contract-0.3.0.tgz}
-    version: 0.3.0
+  '@atrium/contract@file:vendor/atrium/atrium-contract-0.4.0.tgz':
+    resolution: {integrity: sha512-R4FOc8Q2if68bJO/wTxysduwKtnWwxlJ+nl0OgeCJO7L2aL+XsEvD7Ac0GoSOMSByQqkL5BAq3QkwjXYv2A6Mw==, tarball: file:vendor/atrium/atrium-contract-0.4.0.tgz}
+    version: 0.4.0
 
-  '@atrium/sdk@file:vendor/atrium/atrium-sdk-0.3.0.tgz':
-    resolution: {integrity: sha512-JfCTc6K901WFQidjuR57XQ9KOxvaJvgGY+rlxKdbRfhtHWimC6HL322e2mszC61A86jk3X6LSUBYvnxFx+3ZRw==, tarball: file:vendor/atrium/atrium-sdk-0.3.0.tgz}
-    version: 0.3.0
+  '@atrium/sdk@file:vendor/atrium/atrium-sdk-0.4.0.tgz':
+    resolution: {integrity: sha512-KhiKblm550hV9ZJLhNtU360McOXLs5bPglQFoO4VqUb7b1UAGgKvZ8NjN4cgvk2noop9q/5z9UWy+hr40wk2tg==, tarball: file:vendor/atrium/atrium-sdk-0.4.0.tgz}
+    version: 0.4.0
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -2710,13 +2713,13 @@ packages:
 
 snapshots:
 
-  '@atrium/contract@file:vendor/atrium/atrium-contract-0.3.0.tgz':
+  '@atrium/contract@file:vendor/atrium/atrium-contract-0.4.0.tgz':
     dependencies:
       zod: 4.6.7
 
-  '@atrium/sdk@file:vendor/atrium/atrium-sdk-0.3.0.tgz':
+  '@atrium/sdk@file:vendor/atrium/atrium-sdk-0.4.0.tgz':
     dependencies:
-      '@atrium/contract': file:vendor/atrium/atrium-contract-0.3.0.tgz
+      '@atrium/contract': file:vendor/atrium/atrium-contract-0.4.0.tgz
       jose: 6.3.1
 
   '@babel/code-frame@7.29.7':

@@ -41,7 +41,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 /** `/` → the first landscape; `/l/:id` → its context diagram. */
-function Redirect({ landscapeId }: { landscapeId?: string }) {
+function Redirect({ landscapeId, checks }: { landscapeId?: string; checks?: boolean }) {
   useEffect(() => {
     (async () => {
       try {
@@ -52,7 +52,10 @@ function Redirect({ landscapeId }: { landscapeId?: string }) {
           id = all[0]!.id;
         }
         const s = await client().landscapes.snapshot(id);
-        useStore.setState({ snapshot: s });
+        useStore.setState({
+          snapshot: s,
+          ...(checks ? { checksOpen: true, zonePanel: null } : {}),
+        });
         const root = s.diagrams.find((d) => d.level === 'context');
         navigate(root ? diagramPathFor(id, root.id) : '/landscapes', { replace: true });
       } catch (e) {
@@ -60,7 +63,7 @@ function Redirect({ landscapeId }: { landscapeId?: string }) {
         navigate('/landscapes', { replace: true });
       }
     })();
-  }, [landscapeId]);
+  }, [landscapeId, checks]);
   return (
     <Centered>
       <Spinner />
@@ -136,6 +139,7 @@ export function App() {
       redoStack: [],
       selection: null,
       flowPlay: null,
+      shownChanges: null,
     });
     toast('Demo reset');
     navigate('/', { replace: true });
@@ -147,7 +151,7 @@ export function App() {
       page = <Redirect />;
       break;
     case 'landscape':
-      page = <Redirect landscapeId={route.landscapeId} />;
+      page = <Redirect landscapeId={route.landscapeId} checks={route.checks} />;
       break;
     case 'landscapes':
       page = <LandscapesPage />;

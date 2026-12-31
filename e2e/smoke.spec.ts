@@ -39,6 +39,59 @@ test('loads the seeded webshop on the context diagram with lifted connections', 
   await shot(page, 'context');
 });
 
+test('checks: a rule marks what breaks it, and colouring the boxes shows a legend', async ({
+  page,
+}) => {
+  await openHome(page);
+  await page.getByTestId('checks-toggle').click();
+  await page.getByTestId('add-rule').click();
+  await page.getByTestId('rule-kind-forbid').click();
+  await page.getByLabel('This: by').selectOption('object');
+  await page.getByLabel('This: which').selectOption({ label: 'Webshop' });
+  await page.getByLabel('must not use: by').selectOption('object');
+  await page.getByLabel('must not use: which').selectOption({ label: 'Payment Provider' });
+  await page.getByTestId('rule-save').click();
+  await expect(page.getByTestId('rule')).toHaveCount(1);
+  await expect(page.getByTestId('violation').first()).toContainText('Payment Provider');
+  await expect(page.getByTestId('broken-Webshop')).toBeVisible();
+  await shot(page, 'checks');
+  // Clicking a finding goes to a diagram that shows it.
+  await page.getByTestId('violation').first().click();
+  await expect(page.getByTestId('checks-panel')).toBeVisible();
+  page.once('dialog', (d) => d.accept());
+  await page.getByLabel('Delete this rule').click();
+  await expect(page.getByTestId('rule')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="broken-"]')).toHaveCount(0);
+
+  await openHome(page);
+  await page.getByTestId('color-by').selectOption('technology');
+  await expect(page.getByTestId('legend')).toBeVisible();
+  await shot(page, 'colour-by');
+  await page.getByTestId('color-by').selectOption('type');
+  await expect(page.getByTestId('legend')).toHaveCount(0);
+});
+
+test('history: a change is shown on the diagram', async ({ page }) => {
+  await openHome(page);
+  await page.getByTestId('add-system').click();
+  await expect(node(page, 'New System')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page
+    .getByRole('link', { name: 'History' })
+    .or(page.getByRole('button', { name: 'History' }))
+    .first()
+    .click();
+  await page.getByTestId('show-on-diagram').click();
+  await expect(page.getByTestId('changes-bar')).toContainText('+1');
+  await expect(page.getByTestId('change-added-New System')).toBeVisible();
+  await shot(page, 'changes-on-diagram');
+  await page.getByLabel('Stop showing changes').click();
+  await expect(page.getByTestId('changes-bar')).toHaveCount(0);
+  await page.getByRole('button', { name: /Undo/ }).first().click();
+  await expect(node(page, 'New System')).toHaveCount(0);
+});
+
 test('white labeling: name, logo, favicon and colour come from branding.json', async ({ page }) => {
   const logo =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#0f766e"/></svg>';

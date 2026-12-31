@@ -1,10 +1,10 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MemoryRepository } from '@archlens/storage/node';
 import { buildApp } from '../src/app';
 import { DISABLED_AUTH, loadAuthConfig } from '../src/auth/config';
 import { loadGitConfig } from '../src/git/config';
-import { openToken, sealToken } from '../src/git/routes';
+import { openToken, sealToken, type DriftFound } from '../src/git/routes';
 
 const WEBHOOK_SECRET = 'w'.repeat(32);
 
@@ -22,6 +22,17 @@ function fakeGitHub() {
     'docker-compose.yml':
       'services:\n  api:\n    build: ./api\n    environment:\n      DATABASE_URL: postgres://db/x\n  db:\n    image: postgres:16\n',
     'api/package.json': JSON.stringify({ name: 'api', scripts: { start: 'node .' } }),
+  };
+  /** Files as they are at a pull request's head commit, over the ones above (null: gone). */
+  const head: Record<string, string | null> = {};
+  const comments: { id: number; body: string }[] = [];
+  const at = (ref: string | null) => {
+    if (ref !== 'head1' && ref !== 'head2') return files;
+    const all = { ...files };
+    for (const [p, text] of Object.entries(head))
+      if (text === null) delete all[p];
+      else all[p] = text;
+    return all;
   };
   const fetchFn = (async (input: string | URL, init: RequestInit = {}) => {
     const url = new URL(String(input));
@@ -77,6 +88,20 @@ function fakeGitHub() {
       }
       return json(hooks);
     }
+    if (p === '/issues/7/comments') {
+      if (init.method === 'POST') {
+        const c = { id: comments.length + 1, body: JSON.parse(String(init.body)).body as string };
+        comments.push(c);
+        return json(c, 201);
+      }
+      return json(comments);
+    }
+    if (p.startsWith('/issues/comments/')) {
+      const c = comments.find((x) => x.id === Number(p.split('/').pop()))!;
+      c.body = JSON.parse(String(init.body)).body as string;
+      return json(c);
+    }
+    if (p.startsWith('/compare/')) return json({ merge_base_commit: { sha: 'abc123' } });
     if (p === '')
       return json({
         default_branch: 'main',
@@ -92,6 +117,7 @@ function fakeGitHub() {
       );
     if (p.startsWith('/contents/')) {
       const path = decodeURIComponent(p.slice('/contents/'.length));
+      const files = at(url.searchParams.get('ref'));
       if (!(path in files)) return json({ message: 'Not Found' }, 404);
       return json({
         path,
@@ -103,20 +129,26 @@ function fakeGitHub() {
     if (p === '/commits')
       return json([
         {
-          sha: 'abc123',
+          sha: /^head/.test(url.searchParams.get('sha') ?? '')
+            ? url.searchParams.get('sha')
+            : 'abc123',
           html_url: 'u',
           commit: { message: 'Hello', author: { name: 'Ada', date: '2026-01-01' } },
         },
       ]);
-    if (p === '/git/trees/abc123')
+    if (p.startsWith('/git/trees/'))
       return json({
         sha: 't',
         truncated: false,
-        tree: Object.keys(files).map((path) => ({ path, type: 'blob', size: 10 })),
+        tree: Object.keys(at(p.split('/').pop()!)).map((path) => ({
+          path,
+          type: 'blob',
+          size: 10,
+        })),
       });
     return json({ message: 'Not Found' }, 404);
   }) as typeof fetch;
-  return { calls, fetchFn, hooks };
+  return { calls, fetchFn, hooks, head, comments };
 }
 
 async function setup(env: Record<string, string> = {}, authEnv?: Record<string, string>) {
@@ -128,7 +160,8 @@ async function setup(env: Record<string, string> = {}, authEnv?: Record<string, 
   );
   const repo = new MemoryRepository({ driver: 'memory' });
   await repo.migrate();
-  const built = buildApp(repo, { auth, git, fetch: gh.fetchFn });
+  const drift: DriftFound[][] = [];
+  const built = buildApp(repo, { auth, git, fetch: gh.fetchFn, onDrift: (d) => drift.push(d) });
   await built.app.ready();
   const { data } = await built.services.landscapes.create({ name: 'Shop' });
   const sys = await built.services.objects.create(data.landscape.id, {
@@ -136,7 +169,7 @@ async function setup(env: Record<string, string> = {}, authEnv?: Record<string, 
     name: 'Shop',
     source: { repo: 'https://github.com/acme/shop', ref: '', path: '' },
   });
-  return { ...built, gh, git, landscapeId: data.landscape.id, systemId: sys.data.object.id };
+  return { ...built, gh, git, drift, landscapeId: data.landscape.id, systemId: sys.data.object.id };
 }
 
 describe('git config', () => {
@@ -560,8 +593,68 @@ describe('git routes', () => {
     expect(gh.hooks).toHaveLength(1);
   });
 
+  it('comments on a pull request with what it changes in the model, and keeps the comment up to date', async () => {
+    const { app, gh, landscapeId, services } = await setup({
+      GITHUB_TOKEN: 'instance-token',
+      GIT_PR_COMMENTS: 'true',
+    });
+    await services.landscapes.update(landscapeId, {
+      rules: [
+        {
+          id: '01890000-0000-7000-8000-000000000001',
+          kind: 'require',
+          field: 'description',
+          types: ['app'],
+        },
+      ],
+    });
+    const pull = async (sha: string, action = 'synchronize') => {
+      const payload = JSON.stringify({
+        action,
+        number: 7,
+        repository: { html_url: 'https://github.com/acme/shop', default_branch: 'main' },
+        pull_request: { number: 7, base: { ref: 'main', sha: 'tip' }, head: { sha } },
+      });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/git/webhook',
+        payload,
+        headers: {
+          'content-type': 'application/json',
+          'x-github-event': 'pull_request',
+          'x-hub-signature-256': `sha256=${createHmac('sha256', WEBHOOK_SECRET).update(payload).digest('hex')}`,
+        },
+      });
+      return res.json();
+    };
+    // A pull request that changes nothing in the model gets no comment.
+    expect(await pull('head0', 'opened')).toEqual({ ok: true, reviewing: true });
+    await vi.waitFor(() => expect(gh.calls.some((c) => c.url.includes('/issues/7/'))).toBe(true));
+    expect(gh.comments).toEqual([]);
+
+    // A new service, and the database gone.
+    gh.head['docker-compose.yml'] =
+      'services:\n  api:\n    build: ./api\n  billing:\n    build: ./billing\n';
+    gh.head['billing/package.json'] = JSON.stringify({ name: 'billing', scripts: { start: 'x' } });
+    await pull('head1');
+    await vi.waitFor(() => expect(gh.comments).toHaveLength(1));
+    const [added, gone] = gh.comments[0]!.body.split('No longer in the code:');
+    expect(added).toMatch(/^\+ .*Billing/m);
+    expect(added).not.toMatch(/^\+ .*Api/im); // it is in the code already, whatever the model says
+    expect(added).toContain('Breaks an architecture rule');
+    expect(gone).toMatch(/^- store /m);
+
+    // Taken back: the same comment says so.
+    for (const k of Object.keys(gh.head)) delete gh.head[k];
+    await pull('head2');
+    await vi.waitFor(() => expect(gh.comments[0]!.body).toContain('no longer changes'));
+    expect(gh.comments).toHaveLength(1);
+    // Closing it, or having the comments off, does nothing.
+    expect(await pull('head2', 'closed')).toEqual({ ok: true, reviewing: false });
+  });
+
   it('flags boxes whose model the code no longer matches, and unflags them once it does', async () => {
-    const { app, landscapeId, systemId, services } = await setup({
+    const { app, landscapeId, systemId, services, drift } = await setup({
       GITHUB_TOKEN: 'instance-token',
     });
     const check = async () =>
@@ -569,6 +662,10 @@ describe('git routes', () => {
     const activity = async () =>
       (await app.inject({ url: `/api/landscapes/${landscapeId}/code-activity` })).json();
     expect(await check()).toEqual({ checked: 1, outOfDate: 1, failed: 0 });
+    expect(drift).toEqual([[{ landscapeId, landscape: 'Shop', boxes: ['Shop'] }]]);
+    // Only what is new is told of.
+    await check();
+    expect(drift).toHaveLength(1);
     const flagged = (await activity())[systemId];
     expect(flagged.drift).toBeGreaterThan(0);
     expect(flagged.files).toBe(0);

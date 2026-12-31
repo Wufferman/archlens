@@ -10,6 +10,7 @@ import {
 } from '@archlens/storage/node';
 import { loadAuthConfig, type AuthConfig } from './auth/config';
 import { loadGitConfig, type GitConfig } from './git/config';
+import { backupSettings, type BackupSettings } from './backup';
 import {
   loadLogShippingConfig,
   loadMetricsConfig,
@@ -49,6 +50,8 @@ export interface ServerConfig {
   seedDemo: boolean;
   bodyLimit: number;
   backupDir: string;
+  /** Nightly backups (DB_BACKUP_HOUR, DB_BACKUP_KEEP), to the same folder. */
+  backups: BackupSettings;
   /** MCP endpoint at /mcp (Streamable HTTP); token optional (Bearer). */
   mcp: { enabled: boolean; token?: string; name?: string };
   db: DatabaseConfig & { auto?: { driver: ServerDriver; url: string }[] };
@@ -94,6 +97,12 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     (db.driver === 'sqlite' && db.sqlitePath && db.sqlitePath !== ':memory:'
       ? join(dirname(db.sqlitePath), 'backups')
       : '/data/backups');
+  let backups: BackupSettings;
+  try {
+    backups = backupSettings(cleaned, 'DB_', backupDir);
+  } catch (e) {
+    throw new ConfigError((e as Error).message);
+  }
   return {
     port: parsed.data.PORT,
     host: parsed.data.HOST,
@@ -101,6 +110,7 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     seedDemo: parsed.data.SEED_DEMO,
     bodyLimit: parsed.data.BODY_LIMIT_MB * 1024 * 1024,
     backupDir,
+    backups,
     mcp: {
       enabled: parsed.data.MCP_ENABLED,
       token: parsed.data.MCP_TOKEN,

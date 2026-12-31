@@ -22,8 +22,8 @@ const SCOPE_PADDING = '[top=70,left=60,bottom=60,right=60]';
 /** Width to height the canvas roughly has: a layout this shape shows the largest boxes. */
 const SCREEN = 1.6;
 
-/** Each try may take as long as the first one: a graph this slow to lay out keeps its plain layout. */
-const SLOW_MS = 600;
+/** With more lines than this every try takes seconds: such a diagram keeps its plain layout. */
+const MAX_EDGES = 300;
 
 /**
  * Other ways to lay out a graph that came out far from the screen's shape: at most so many boxes in a column when
@@ -55,7 +55,6 @@ export async function layoutGraph(
 ): Promise<Map<string, { x: number; y: number }>> {
   const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
   const elk = new ELK();
-  const started = Date.now();
   const first = await layoutOnce(elk, nodes, edges, {});
   /** How large the whole diagram can be drawn on a screen-shaped canvas. */
   const scale = (at: Map<string, { x: number; y: number }>) => {
@@ -66,7 +65,7 @@ export async function layoutGraph(
   const shape = scale(first);
   // Small, or already about right: the plain layout reads best.
   if (nodes.length < 8 || (shape.aspect > 0.9 && shape.aspect < 4)) return first;
-  if (Date.now() - started > SLOW_MS) return first;
+  if (edges.length > MAX_EDGES) return first;
   let best = { at: first, scale: shape.scale };
   for (const options of variants(nodes.length, shape.aspect < 1)) {
     try {
