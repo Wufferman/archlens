@@ -1,8 +1,23 @@
+import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { describeTarget, resolveAutoDriver } from '@archlens/storage/node';
 import { loadServerConfig } from '../src/config';
 
 describe('configuration', () => {
+  it('finds the client behind proxies, which a caller from the internet cannot forge', async () => {
+    const seen = async (setting: string | undefined, forwarded: string) => {
+      const app = Fastify({ trustProxy: loadServerConfig({ TRUST_PROXY: setting }).trustProxy });
+      app.get('/', async (req) => req.ip);
+      return (await app.inject({ url: '/', headers: { 'x-forwarded-for': forwarded } })).body;
+    };
+    // Through the bundled nginx alone, and with another proxy in front of it.
+    expect(await seen(undefined, '1.1.1.1, 203.0.113.7')).toBe('203.0.113.7');
+    expect(await seen(undefined, '1.1.1.1, 203.0.113.7, 192.168.1.10')).toBe('203.0.113.7');
+    expect(await seen('false', '203.0.113.7')).toBe('127.0.0.1');
+    expect(await seen('true', '1.1.1.1, 203.0.113.7')).toBe('1.1.1.1');
+    expect(() => loadServerConfig({ TRUST_PROXY: '1' })).toThrow(/not a number/);
+  });
+
   it('defaults to SQLite with no configuration', () => {
     const c = loadServerConfig({});
     // Booleans, not the strings they are written as (a default on a transform is the parsed value in zod 4).
