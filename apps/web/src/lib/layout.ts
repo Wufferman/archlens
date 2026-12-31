@@ -1,3 +1,4 @@
+import type { ELK as Elk } from 'elkjs/lib/elk-api';
 import { descendantsOf, type DiagramView, type ModelObject } from '@archlens/model';
 
 /** One box to lay out. `inside`: it belongs in the diagram's scope frame. */
@@ -81,7 +82,7 @@ export async function layoutGraph(
 }
 
 async function layoutOnce(
-  elk: InstanceType<(typeof import('elkjs/lib/elk.bundled.js'))['default']>,
+  elk: Elk,
   nodes: LayoutNode[],
   edges: LayoutEdge[],
   options: Record<string, string>,

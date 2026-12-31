@@ -26,6 +26,7 @@ import {
   type OnSelectionChangeParams,
 } from '@xyflow/react';
 import {
+  changesOnDiagram,
   childDiagramOf,
   computeDiagramView,
   outsideEdgeIds,
@@ -33,12 +34,14 @@ import {
   descendantsOf,
   edgeForConnection,
   indexById,
+  representativeOn,
   resolveSource,
   type DiagramView,
   type ObjectType,
   type ViewEdge,
 } from '@archlens/model';
 import { setShowOutsideLines, useStore } from '../store';
+import type { CodeActivity } from '@archlens/core';
 import { reportPresence } from '../lib/live';
 import { connectObjects, connectProblem, connectToNewObject } from '../lib/connect';
 import {
@@ -50,14 +53,23 @@ import {
 import { ObjectNode, type ObjectFlowNode } from './ObjectNode';
 import { BoundaryNode, type BoundaryFlowNode } from './BoundaryNode';
 import { ZoneNode, type ZoneFlowNode } from './ZoneNode';
-import { ConnectionEdge, type ConnectionFlowEdge } from './ConnectionEdge';
+import {
+  BROKEN_COLOR,
+  CHANGE_COLORS,
+  ConnectionEdge,
+  type ConnectionFlowEdge,
+} from './ConnectionEdge';
+import { ChangesBar, GhostNode, Legend, type GhostFlowNode } from './overlays';
+import { useViolations } from '../lib/checks';
+import { legendFor } from '../lib/overlay';
 import { TYPE_COLORS, TYPE_LABELS } from '../lib/c4';
 import { bundleEdges, type BundleBox, type BundleJoints } from '../lib/bundles';
 
-const nodeTypes = { object: ObjectNode, boundary: BoundaryNode, zone: ZoneNode };
+const nodeTypes = { object: ObjectNode, boundary: BoundaryNode, zone: ZoneNode, ghost: GhostNode };
 const edgeTypes = { connection: ConnectionEdge };
 export const DRAG_OBJECT = 'application/x-archlens-object';
 export const DRAG_TYPE = 'application/x-archlens-type';
+const NO_ACTIVITY: CodeActivity = {};
 const BOUNDARY_ID = '__boundary';
 /** Frames drawn around boxes (the scope boundary, zones): not dragged, selected or opened. */
 const isFrame = (id: string) => id.startsWith('__');
@@ -74,11 +86,13 @@ const canConnectFrom = (fromId: string, toId: string) => {
 };
 
 /** Whether two plain objects hold the same values, field by field. */
-function sameFields(a: object, b: object, except?: string): boolean {
+function sameFields(a: object, b: object, except: string[] = []): boolean {
   const x = a as Record<string, unknown>;
   const y = b as Record<string, unknown>;
   const keys = Object.keys(y);
-  return keys.length === Object.keys(x).length && keys.every((k) => k === except || x[k] === y[k]);
+  return (
+    keys.length === Object.keys(x).length && keys.every((k) => except.includes(k) || x[k] === y[k])
+  );
 }
 const samePoint = (a?: { x: number; y: number }, b?: { x: number; y: number }) =>
   a?.x === b?.x && a?.y === b?.y;
@@ -89,7 +103,8 @@ function sameEdge(a: ConnectionFlowEdge, b: ConnectionFlowEdge): boolean {
     a.source === b.source &&
     a.target === b.target &&
     markerColor(a) === markerColor(b) &&
-    sameFields(a.data!, b.data!, 'joints') &&
+    sameFields(a.data!, b.data!, ['joints', 'view']) &&
+    (a.data!.view === b.data!.view || a.id.startsWith('__gone:')) &&
     samePoint(a.data!.joints?.start, b.data!.joints?.start) &&
     samePoint(a.data!.joints?.end, b.data!.joints?.end)
   );
@@ -216,6 +231,59 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
     () => focusOf(selectedObjectId)?.nodeIds ?? null,
     [focusOf, selectedObjectId],
   );
+  // Boxes coloured by technology, tag, uptime or code, with a legend whose entries can be picked.
+  const colorBy = useStore((s) => s.colorBy);
+  const colorFocus = useStore((s) => s.colorFocus);
+  const codeActivity = useStore((s) => (s.colorBy === 'code' ? s.codeActivity : NO_ACTIVITY));
+  const uptime = useStore((s) => (s.colorBy === 'uptime' ? s.uptime : null));
+  const legend = useMemo(
+    () =>
+      view && snapshot
+        ? legendFor(
+            colorBy,
+            view.nodes.map((n) => n.object),
+            snapshot,
+            codeActivity,
+            uptime,
+          )
+        : null,
+    [view, snapshot, colorBy, codeActivity, uptime],
+  );
+  const tints = useMemo(
+    () => new Map(legend?.flatMap((e) => e.objectIds.map((id) => [id, e] as const))),
+    [legend],
+  );
+  // The changes of a commit picked in the history, drawn on the diagram as it is now.
+  const shownChanges = useStore((s) => s.shownChanges);
+  const changed = useMemo(
+    () =>
+      fullView && snapshot && shownChanges
+        ? changesOnDiagram(fullView, snapshot, shownChanges.changes)
+        : null,
+    [fullView, snapshot, shownChanges],
+  );
+  // Where the model breaks its rules: on the box itself, or on the one it is in.
+  const violations = useViolations();
+  const broken = useMemo(() => {
+    const boxes = new Map<string, string>();
+    const lines = new Set(violations.flatMap((v) => v.connectionIds));
+    if (view && snapshot && violations.length) {
+      const placed = new Set(view.nodes.map((n) => n.object.id));
+      const index = indexById(snapshot.objects);
+      const messages = new Map<string, Set<string>>();
+      for (const v of violations)
+        for (const id of v.objectIds) {
+          const at = representativeOn(id, placed, index);
+          if (at) messages.set(at, (messages.get(at) ?? new Set()).add(v.message));
+        }
+      for (const [id, m] of messages)
+        boxes.set(
+          id,
+          [...m].slice(0, 5).join('\n') + (m.size > 5 ? `\nand ${m.size - 5} more` : ''),
+        );
+    }
+    return { boxes, lines };
+  }, [view, snapshot, violations]);
   const rf = useReactFlow();
   // The canvas zoom, for things that keep their size on screen (the connect dots).
   const zoom = useFlowStore((s) => s.transform[2]);
@@ -272,8 +340,14 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
           readOnly,
           dimmed:
             (!!highlight && !highlight.nodeIds.has(object.id)) ||
-            (!!fadedBoxes && !fadedBoxes.has(object.id)),
+            (!!fadedBoxes && !fadedBoxes.has(object.id)) ||
+            (!!legend && !!colorFocus && tints.get(object.id)?.label !== colorFocus) ||
+            (!!changed && !changed.objects.has(object.id) && !changed.inside.has(object.id)),
           highlighted: !!highlight?.nodeIds.has(object.id),
+          tint: tints.get(object.id)?.color,
+          change: changed?.objects.get(object.id),
+          changesInside: changed?.inside.get(object.id),
+          broken: broken.boxes.get(object.id),
           editing: editingObjectId === object.id && !readOnly,
           onRename: renameObject,
           onZoom: zoomInto,
@@ -296,7 +370,21 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
       });
       return objectNodes;
     });
-  }, [view, snapshot, readOnly, highlight, fadedBoxes, editingObjectId, zoomInto, canZoomIntoCode]);
+  }, [
+    view,
+    snapshot,
+    readOnly,
+    highlight,
+    fadedBoxes,
+    editingObjectId,
+    zoomInto,
+    canZoomIntoCode,
+    tints,
+    legend,
+    colorFocus,
+    changed,
+    broken,
+  ]);
 
   // Scope boundary (e.g. the system frame on an App diagram), sized around its inner objects.
   const boundary = useMemo<BoundaryFlowNode | null>(() => {
@@ -361,9 +449,33 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
       });
   }, [zones, view, nodes]);
 
+  // Boxes the shown commit took away, where they were. They get an id of their own, as frames do.
+  const ghosts = useMemo<GhostFlowNode[]>(
+    () =>
+      (changed?.removed ?? []).map(({ object, placement: p }) => ({
+        id: `__gone:${object.id}`,
+        type: 'ghost' as const,
+        position: { x: p.x, y: p.y },
+        width: p.w,
+        height: p.h,
+        data: { object },
+        draggable: false,
+        selectable: false,
+        connectable: false,
+        focusable: false,
+        zIndex: 1,
+      })),
+    [changed],
+  );
+
   const allNodes = useMemo(
-    () => [...(boundary ? [boundary as Node] : []), ...(zoneNodes as Node[]), ...nodes],
-    [boundary, zoneNodes, nodes],
+    () => [
+      ...(boundary ? [boundary as Node] : []),
+      ...(zoneNodes as Node[]),
+      ...(ghosts as Node[]),
+      ...nodes,
+    ],
+    [boundary, zoneNodes, ghosts, nodes],
   );
 
   // Lines going the same way from or to a box share a trunk next to it (see bundles.ts). Worked
@@ -414,11 +526,19 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
     };
     const next = view.edges.map((e): ConnectionFlowEdge => {
       const hl = highlight?.edgeId === e.id;
+      const change = changed?.edges.get(e.id);
+      const isBroken = broken.lines.size > 0 && e.connectionIds.some((c) => broken.lines.has(c));
       const marker = {
         type: MarkerType.ArrowClosed,
         width: 16,
         height: 16,
-        color: hl ? 'var(--brand)' : 'var(--edge-color)',
+        color: hl
+          ? 'var(--brand)'
+          : change
+            ? CHANGE_COLORS[change]
+            : isBroken
+              ? BROKEN_COLOR
+              : 'var(--edge-color)',
       };
       return {
         id: e.id,
@@ -431,7 +551,10 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
         markerStart: e.direction === 'bidirectional' ? marker : undefined,
         data: {
           view: e,
-          dimmed: (!!highlight && !hl) || (!!focus && !focus.edgeIds.has(e.id)),
+          dimmed:
+            (!!highlight && !hl) || (!!focus && !focus.edgeIds.has(e.id)) || (!!changed && !change),
+          change,
+          broken: isBroken,
           highlighted: hl,
           focused: !!focus?.edgeIds.has(e.id),
           stepNumber: highlight?.stepNumbers.get(e.id),
@@ -445,13 +568,47 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
         },
       };
     });
+    // Lines the shown commit took away, between the boxes there are or were.
+    const gone = new Set(changed?.removed.map((r) => r.object.id));
+    const end = (id: string) => (gone.has(id) ? `__gone:${id}` : id);
+    for (const c of changed?.removedConnections ?? [])
+      next.push({
+        id: `__gone:${c.id}`,
+        type: 'connection',
+        source: end(c.originId),
+        target: end(c.targetId),
+        selectable: false,
+        focusable: false,
+        deletable: false,
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          width: 16,
+          height: 16,
+          color: CHANGE_COLORS.removed,
+        },
+        data: {
+          view: {
+            id: `__gone:${c.id}`,
+            kind: 'direct',
+            originId: c.originId,
+            targetId: c.targetId,
+            connectionIds: [],
+            label: c.description,
+            technology: c.technology,
+            direction: c.direction,
+          },
+          dimmed: false,
+          highlighted: false,
+          change: 'removed',
+        },
+      });
     const kept = next.map((e) => {
       const old = drawnEdges.current.get(e.id);
       return old && sameEdge(old, e) ? old : e;
     });
     drawnEdges.current = new Map(kept.map((e) => [e.id, e]));
     return kept;
-  }, [view, highlight, focus, joints, diagramId, readOnly, selectedEdgeId]);
+  }, [view, highlight, focus, joints, diagramId, readOnly, selectedEdgeId, changed, broken]);
 
   const flushMoves = useCallback(() => {
     const moves = [...pendingMoves.current.values()];
@@ -705,13 +862,21 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
           position="bottom-right"
           className="!hidden md:!block"
           nodeColor={(n) => {
+            const tint = (n.data as { tint?: string }).tint;
+            if (tint) return tint;
             const o = (n.data as { object?: { type: ObjectType; external: boolean } }).object;
-            if (!o || n.type === 'boundary' || n.type === 'zone') return 'transparent';
+            if (!o || n.type === 'boundary' || n.type === 'zone' || n.type === 'ghost')
+              return 'transparent';
             return o.external ? '#cbd5e1' : TYPE_COLORS[o.type];
           }}
           nodeBorderRadius={6}
         />
       </ReactFlow>
+      {changed ? (
+        <ChangesBar diagramId={diagramId} shown={changed} onOpenDiagram={onZoomInto} />
+      ) : (
+        legend && <Legend entries={legend} />
+      )}
       {view.scope && outside.size > 0 && (
         // Above the zoom buttons: says what is left out, and brings it back.
         <button

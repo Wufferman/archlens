@@ -32,6 +32,10 @@ export type ConnectionEdgeData = {
   focused?: boolean;
   /** Where the line joins the trunk it shares with lines going the same way (see bundles.ts). */
   joints?: BundleJoints;
+  /** What the commit being shown did to it. */
+  change?: 'added' | 'changed' | 'removed';
+  /** It breaks an architecture rule. */
+  broken?: boolean;
 };
 export type ConnectionFlowEdge = Edge<ConnectionEdgeData, 'connection'>;
 
@@ -44,6 +48,10 @@ const SNAP = 10;
  * other lines), except on lines that are selected, focused or part of a playing flow.
  */
 const LABEL_MIN_ZOOM = 0.45;
+
+/** The line's colour when it is marked; its arrowhead takes the same one (see Canvas). */
+export const CHANGE_COLORS = { added: '#10b981', changed: '#f59e0b', removed: '#f43f5e' };
+export const BROKEN_COLOR = '#e11d48';
 
 type Pt = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -229,12 +237,15 @@ function ConnectionEdgeInner({
       }
     : {};
 
+  const marked = data.change ? CHANGE_COLORS[data.change] : data.broken ? BROKEN_COLOR : null;
   const stroke = data.highlighted
     ? 'var(--brand)'
-    : emphasised
-      ? 'color-mix(in oklab, var(--brand) 85%, white)'
-      : 'var(--edge-color)';
-  const width = data.highlighted ? 3 : emphasised ? 2.25 : 1.5;
+    : marked && !selected
+      ? marked
+      : emphasised
+        ? 'color-mix(in oklab, var(--brand) 85%, white)'
+        : 'var(--edge-color)';
+  const width = data.highlighted ? 3 : emphasised || marked ? 2.25 : 1.5;
   const readable =
     zoom >= LABEL_MIN_ZOOM ||
     emphasised ||
@@ -255,7 +266,7 @@ function ConnectionEdgeInner({
         style={{
           stroke,
           strokeWidth: width,
-          strokeDasharray: lifted ? '6 5' : undefined,
+          strokeDasharray: data.change === 'removed' ? '3 5' : lifted ? '6 5' : undefined,
           opacity: data.dimmed ? 0.18 : 1,
           transition: dragged ? undefined : 'opacity 200ms, stroke 200ms',
         }}

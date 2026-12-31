@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { changedFields, entryLabel, type Commit, type CommitEntry } from '@archlens/model';
+import {
+  changedFields,
+  diagramsChanged,
+  entryLabel,
+  type Commit,
+  type CommitEntry,
+} from '@archlens/model';
 import type { CommitSummary } from '@archlens/core';
 import {
   HeaderActions,
@@ -12,6 +18,7 @@ import {
   ViewTabs,
 } from '../components/Header';
 import { Button, EditOnly, Spinner } from '../components/ui';
+import { diagramPathFor, navigate } from '../lib/router';
 import { client, errorMessage, mutate, toast, useStore } from '../store';
 
 type FullCommit = Commit & { shortId: string };
@@ -107,6 +114,8 @@ function CommitDetail({
   const layout = commit.changes.filter(
     (e) => e.entity === 'diagramObjects' || e.entity === 'diagramConnections',
   );
+  const snapshot = useStore((s) => s.snapshot)!;
+  const diagrams = useMemo(() => diagramsChanged(snapshot, commit.changes), [snapshot, commit]);
   const main = commit.changes.filter((e) => !layout.includes(e));
   const shown = main.length ? main : layout;
   return (
@@ -125,6 +134,27 @@ function CommitDetail({
             })}
           </p>
         </div>
+        {!commit.truncated && diagrams.length > 0 && (
+          <Button
+            variant="primary"
+            data-testid="show-on-diagram"
+            title="See what was added, changed and removed on the diagram"
+            onClick={() => {
+              useStore.setState({
+                shownChanges: {
+                  commitId: commit.id,
+                  message: commit.message,
+                  changes: commit.changes,
+                },
+                selection: null,
+                flowPlay: null,
+              });
+              navigate(diagramPathFor(commit.landscapeId, diagrams[0]!.diagramId));
+            }}
+          >
+            Show on diagram
+          </Button>
+        )}
         <EditOnly>
           <Button
             onClick={async () => {

@@ -15,6 +15,7 @@ const SHORTCUTS: [string[], string][] = [
   [['G'], 'Add systems or apps from Git repositories'],
   [['L'], 'Auto-layout the diagram'],
   [['F'], 'Toggle the flows panel'],
+  [['C'], 'Toggle the checks panel (rules, and boxes out of date with their code)'],
   [['←', '→'], 'Step through a playing flow'],
   [['Esc'], 'Clear selection / stop flow'],
   [['Shift', 'drag'], 'Select several objects'],
