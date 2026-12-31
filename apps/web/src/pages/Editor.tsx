@@ -30,7 +30,7 @@ import {
   HeaderActions,
   HeaderDivider,
 } from '../components/Header';
-import { Button } from '../components/ui';
+import { Button, Menu, MenuItem } from '../components/ui';
 import { AiAssistant } from '../components/AiAssistant';
 import { noteValueMoment } from '../components/Support';
 import {
@@ -309,22 +309,17 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
               ✦ AI
             </Button>
           )}
-          <Button
-            variant="ghost"
-            onClick={() => exportLandscapeJson(landscapeId)}
-            title="Download the whole landscape as JSON"
-          >
-            Export JSON
-          </Button>
-          {canManage && (
-            <Button
-              variant="ghost"
-              onClick={importLandscapeJson}
-              title="Import a landscape JSON file"
-            >
-              Import
-            </Button>
-          )}
+          <Menu label="Export ▾" title="Export" testId="export-menu" align="right">
+            <MenuItem onClick={() => exportImage('png')} data-testid="export-png">
+              Diagram as PNG
+            </MenuItem>
+            <MenuItem onClick={() => exportImage('svg')} data-testid="export-svg">
+              Diagram as SVG
+            </MenuItem>
+            <MenuItem onClick={() => exportLandscapeJson(landscapeId)} data-testid="export-json">
+              Whole landscape as JSON
+            </MenuItem>
+          </Menu>
           <Button
             variant="ghost"
             title="Copy a read-only link to this diagram"
@@ -340,15 +335,13 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
           >
             Share
           </Button>
-          <button
-            type="button"
-            className="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-            aria-label="Keyboard shortcuts"
-            onClick={() => setHelp(true)}
-          >
-            ?<span className="ml-2 lg:hidden">Keyboard shortcuts</span>
-          </button>
-          <ThemeToggle />
+          <Menu label="⋯" title="More" testId="header-more" align="right">
+            {canManage && <MenuItem onClick={importLandscapeJson}>Import a landscape</MenuItem>}
+            <MenuItem hint="?" onClick={() => setHelp(true)}>
+              Keyboard shortcuts
+            </MenuItem>
+            <ThemeToggle />
+          </Menu>
         </HeaderActions>
       </HeaderBar>
       <div className="relative flex min-h-0 flex-1">
@@ -375,7 +368,6 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
             onAddExisting={() => setAddExisting(true)}
             onAddFromGit={canAddFromGit ? () => setAddFromGit(true) : undefined}
             onLayout={layout}
-            onExport={exportImage}
             onToggleFlows={() => openPanel(flowsOpen ? null : 'flows')}
             flowsOpen={flowsOpen}
             onToggleZones={

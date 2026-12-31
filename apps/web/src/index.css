@@ -135,3 +135,15 @@ body {
 .dark .react-flow__minimap {
   border-color: #1e293b;
 }
+
+/* Zoomed out: names and status. The rest comes back when you zoom in or select something. */
+[data-far] .detail:not(.selected *, [data-open] *) {
+  display: none;
+}
+[data-far] .box-name:not(.selected *) {
+  font-size: 21px;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

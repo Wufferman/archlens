@@ -43,6 +43,7 @@ test('checks: a rule marks what breaks it, and colouring the boxes shows a legen
   page,
 }) => {
   await openHome(page);
+  await page.getByTestId('view-options').click();
   await page.getByTestId('checks-toggle').click();
   await page.getByTestId('add-rule').click();
   await page.getByTestId('rule-kind-forbid').click();
@@ -64,6 +65,7 @@ test('checks: a rule marks what breaks it, and colouring the boxes shows a legen
   await expect(page.locator('[data-testid^="broken-"]')).toHaveCount(0);
 
   await openHome(page);
+  await page.getByTestId('view-options').click();
   await page.getByTestId('color-by').selectOption('technology');
   await expect(page.getByTestId('legend')).toBeVisible();
   await shot(page, 'colour-by');
@@ -73,6 +75,7 @@ test('checks: a rule marks what breaks it, and colouring the boxes shows a legen
 
 test('history: a change is shown on the diagram', async ({ page }) => {
   await openHome(page);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-system').click();
   await expect(node(page, 'New System')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -417,6 +420,7 @@ test('an AI agent editing over MCP shows up live, step by step, as one commit', 
 
 test('creates a system, zooms in, adds an app and a store and connects them', async ({ page }) => {
   await openHome(page);
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-system').click();
   const input = page.getByLabel('Object name');
   await input.fill('Billing');
@@ -424,9 +428,11 @@ test('creates a system, zooms in, adds an app and a store and connects them', as
   await expect(node(page, 'Billing')).toBeVisible();
   await zoomInto(page, 'Billing');
   await expect(page.getByText('This diagram is empty')).toBeVisible();
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-app').click();
   await page.getByLabel('Object name').fill('Billing API');
   await page.getByLabel('Object name').press('Enter');
+  await page.getByTestId('add-menu').click();
   await page.getByTestId('add-store').click();
   await page.getByLabel('Object name').fill('Invoices DB');
   await page.getByLabel('Object name').press('Enter');
@@ -800,11 +806,13 @@ test('exports SVG, PNG and JSON', async ({ page }) => {
     ['export-png', '.png'],
   ] as const) {
     const dl = page.waitForEvent('download');
+    await page.getByTestId('export-menu').click();
     await page.getByTestId(id).click();
     expect((await dl).suggestedFilename()).toMatch(new RegExp(`\\${ext}$`));
   }
   const dl = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export JSON' }).first().click();
+  await page.getByTestId('export-menu').click();
+  await page.getByTestId('export-json').click();
   const file = await dl;
   expect(file.suggestedFilename()).toMatch(/\.archlens\.json$/);
   const path = await file.path();
@@ -831,7 +839,8 @@ test('buy me a coffee: quiet link, one gentle card after real use, QR that loads
   await openHome(page);
   const exportJson = async () => {
     const dl = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export JSON' }).first().click();
+    await page.getByTestId('export-menu').click();
+    await page.getByTestId('export-json').click();
     await dl;
   };
   await exportJson();
@@ -869,14 +878,27 @@ test('read-only share view has no editing UI and survives reload', async ({ page
   await shot(page, 'read-only');
 });
 
+test('zoomed out, boxes show only name and status until selected', async ({ page }) => {
+  await openHome(page);
+  const text = node(page, 'Webshop').getByText('Lets customers buy products online');
+  await expect(text).toBeVisible();
+  for (let i = 0; i < 3; i++) await page.locator('.react-flow__controls-zoomout').click();
+  await expect(text).toBeHidden();
+  await expect(node(page, 'Webshop').getByText('Webshop', { exact: true })).toBeVisible();
+  await node(page, 'Webshop').click();
+  await expect(text).toBeVisible();
+});
+
 test('dark mode', async ({ page }) => {
   await openHome(page);
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await page.getByTestId('header-more').click();
+  await page.getByRole('button', { name: 'Dark mode' }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
   await zoomInto(page, 'Webshop');
   await page.waitForTimeout(400);
   await shot(page, 'dark');
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await page.getByTestId('header-more').click();
+  await page.getByRole('button', { name: 'Light mode' }).click();
 });
 
 test('demo: reset restores the seed', async ({ page }) => {
@@ -944,7 +966,7 @@ test('phone: every page fits the screen, actions fold into a menu, panels become
   await expect(page.getByRole('complementary').getByText('Name')).toBeVisible();
   await shot(page, 'phone-diagram');
   await page.getByTestId('more-actions').click();
-  await expect(page.getByRole('menu').getByText('Export JSON')).toBeVisible();
+  await expect(page.getByRole('menu').getByText('Whole landscape as JSON')).toBeVisible();
   await shot(page, 'phone-menu');
   await page.keyboard.press('Escape');
   await view('Infrastructure');

@@ -163,7 +163,7 @@ because the code changed back), the next check takes the dot away. Files read be
 shared cache, so a repository that did not change costs one listing. Admins can run it at once with
 `POST /api/admin/drift-check`.
 
-**Checks** in the diagram toolbar lists every box that is out of date, with **Review** for each and
+**View → Checks** in the diagram toolbar lists every box that is out of date, with **Review** for each and
 **Scan all**. Connected to [Atrium](atrium.md), people get one notification when a check finds
 boxes that were not out of date before.
 

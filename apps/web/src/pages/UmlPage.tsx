@@ -33,7 +33,7 @@ import {
   ThemeToggle,
   ViewTabs,
 } from '../components/Header';
-import { Button, Field, inputClass } from '../components/ui';
+import { Button, Field, inputClass, Menu, MenuItem } from '../components/ui';
 import { errorMessage, toast, useStore } from '../store';
 import { diagramPathFor, navigate, umlPathFor } from '../lib/router';
 import { downloadBlob, safeFileName } from '../lib/download';
@@ -318,41 +318,28 @@ export function UmlPage({
         <ViewTabs active="uml" />
         <HeaderTitle>{snapshot.landscape.name}</HeaderTitle>
         <HeaderActions>
-          <Button
-            variant="ghost"
-            onClick={() =>
-              void exportUmlImage('svg', fileBase).catch((e) => toast(errorMessage(e), 'error'))
-            }
-          >
-            SVG
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() =>
-              void exportUmlImage('png', fileBase).catch((e) => toast(errorMessage(e), 'error'))
-            }
-          >
-            PNG
-          </Button>
-          {result && (
-            <Button
-              variant="ghost"
-              title="Copy as PlantUML"
-              onClick={() => copy(result.text, 'PlantUML')}
-              data-testid="copy-plantuml"
-            >
-              PlantUML
-            </Button>
-          )}
-          {result && 'mermaid' in result && result.mermaid && (
-            <Button
-              variant="ghost"
-              title="Copy as Mermaid"
-              onClick={() => copy(result.mermaid!, 'Mermaid')}
-            >
-              Mermaid
-            </Button>
-          )}
+          <Menu label="Export ▾" title="Export" testId="export-menu" align="right">
+            {(['png', 'svg'] as const).map((format) => (
+              <MenuItem
+                key={format}
+                onClick={() =>
+                  void exportUmlImage(format, fileBase).catch((e) =>
+                    toast(errorMessage(e), 'error'),
+                  )
+                }
+              >
+                Diagram as {format.toUpperCase()}
+              </MenuItem>
+            ))}
+            {result && (
+              <MenuItem onClick={() => copy(result.text, 'PlantUML')} data-testid="copy-plantuml">
+                Copy as PlantUML
+              </MenuItem>
+            )}
+            {result && 'mermaid' in result && result.mermaid && (
+              <MenuItem onClick={() => copy(result.mermaid!, 'Mermaid')}>Copy as Mermaid</MenuItem>
+            )}
+          </Menu>
           <ThemeToggle />
         </HeaderActions>
       </HeaderBar>
