@@ -7,7 +7,7 @@ import { MemoryRepository, ConfigError } from '@archlens/storage/node';
 import { buildApp } from '../src/app';
 import { loadAuthConfig } from '../src/auth/config';
 import { loadServerConfig } from '../src/config';
-import { landscapeEvents } from '../src/atrium';
+import { driftNotice, landscapeEvents } from '../src/atrium';
 
 const ATRIUM = 'https://atrium.test';
 const CONNECT = 'atr_con_archlens-test-token';
@@ -70,6 +70,7 @@ describe('with ATRIUM_URL', () => {
   let app: FastifyInstance;
   let key: CryptoKey;
   let landscapeId: string;
+  let services: ReturnType<typeof buildApp>['services'];
   const kid = 'k1';
   const codes = new Map<string, { challenge: string; roles: string[] }>();
   const tokenAuth: string[] = [];
@@ -213,11 +214,13 @@ describe('with ATRIUM_URL', () => {
     };
     const repo = new MemoryRepository();
     const built = buildApp(repo, {
+      backupFailure: () => 'The disk is full',
       auth: loadAuthConfig(env, noFile),
       fetch: fakeFetch,
       atrium: { settings: atriumSettings(env), publicUrl: env.PUBLIC_URL, jwks },
     });
     app = built.app;
+    services = built.services;
     await app.ready();
     landscapeId = (await built.services.landscapes.create({ name: 'Shop' })).data.landscape.id;
     await built.services.objects.create(landscapeId, {
@@ -236,6 +239,7 @@ describe('with ATRIUM_URL', () => {
     const m = (await app.inject('/.well-known/atrium.json')).json();
     expect(m.requires).toEqual([
       expect.objectContaining({ capability: 'uptime.status@1', optional: true }),
+      expect.objectContaining({ capability: 'notify@1', optional: true }),
     ]);
     const { session } = await signIn(['viewer']);
     const cookie = { cookie: session! };
@@ -275,6 +279,7 @@ describe('with ATRIUM_URL', () => {
       'inventory.sbom@1',
       'inventory.services@1',
       'search@1',
+      'attention@1',
     ]);
     const challenge = { atrium: ATRIUM, system: 'archlens', nonce: '0123456789abcdef0123' };
     const ok = await app.inject({
@@ -335,6 +340,50 @@ describe('with ATRIUM_URL', () => {
     ]);
   });
 
+  it('says what needs attention: broken rules, and a failed backup to administrators', async () => {
+    const attention = async (role: string) =>
+      (
+        await app.inject({
+          url: '/api/atrium/attention',
+          headers: {
+            authorization: `Bearer ${await token({
+              sub: 'u1',
+              client_id: 'atrium',
+              act: { sub: 'atrium' },
+              scope: 'attention',
+              cap: 'attention@1',
+              email: 'ada@example.com',
+              roles: [role],
+            })}`,
+          },
+        })
+      ).json().items;
+    expect(await attention('viewer')).toEqual([]);
+    await services.landscapes.update(landscapeId, {
+      rules: [
+        {
+          id: '01890000-0000-7000-8000-000000000001',
+          kind: 'require',
+          field: 'code',
+          types: ['system'],
+        },
+      ],
+    });
+    expect(await attention('viewer')).toEqual([
+      expect.objectContaining({
+        title: 'Shop: architecture rules broken in 1 place',
+        url: `/l/${landscapeId}/checks`,
+        severity: 'medium',
+      }),
+    ]);
+    expect((await attention('admin'))[0]).toMatchObject({
+      title: 'The nightly backup failed',
+      detail: 'The disk is full',
+    });
+    await services.landscapes.update(landscapeId, { rules: [] });
+    expect((await app.inject('/api/atrium/attention')).statusCode).toBe(401);
+  });
+
   it('lets Atrium call /mcp on behalf of a person, with their archlens role', async () => {
     const mcp = async (auth: string, method = 'tools/list') =>
       app.inject({
@@ -376,6 +425,35 @@ describe('with ATRIUM_URL', () => {
     const none = await signIn([]);
     expect(none.session).toBeUndefined();
     expect(decodeURIComponent(String(none.back.headers.location))).toContain('no role');
+  });
+});
+
+describe('drift notice', () => {
+  it('sends one notification for everything a check newly found', async () => {
+    const sent: { url: string; body: unknown }[] = [];
+    const fake = (async (u: URL, init: RequestInit) => {
+      sent.push({ url: String(u), body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ accepted: true }), { status: 202 });
+    }) as unknown as typeof fetch;
+    driftNotice(atriumSettings({ ATRIUM_URL: ATRIUM, ATRIUM_CLIENT_SECRET: 'cs' }), {
+      fetch: fake,
+    })([
+      { landscapeId: 'a', landscape: 'Shop', boxes: ['Api', 'Web'] },
+      { landscapeId: 'b', landscape: 'Office', boxes: ['Payroll'] },
+    ]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sent).toEqual([
+      {
+        url: `${ATRIUM}/api/capabilities/notify`,
+        body: {
+          title: '3 boxes are out of date with the code',
+          body: 'Shop: Api, Web\nOffice: Payroll',
+          severity: 'low',
+          link: '/landscapes',
+          audience: { roles: ['developer', 'architect', 'admin'] },
+        },
+      },
+    ]);
   });
 });
 

@@ -24,9 +24,12 @@ import {
   type AtriumToken,
   type Manifest,
 } from '@atrium/sdk';
+import { checkRules } from '@archlens/model';
+import type { DriftFound } from './git/routes';
 import {
   runningServices,
   type ChangeEvent,
+  type CodeActivity,
   type Services,
   type UptimeAnswer,
 } from '@archlens/core';
@@ -48,6 +51,10 @@ export interface AtriumOptions {
   version?: string;
   /** A landscape's CycloneDX SBOM (from the git routes). */
   sbomOf: (landscapeId: string) => Promise<{ components: unknown[] }>;
+  /** What pushes and the drift check found in a landscape's code (from the git routes). */
+  activityOf: (landscapeId: string) => Promise<CodeActivity>;
+  /** Why the last nightly backup failed; null when it worked. */
+  backupFailure?: () => string | null;
   /** Tests: Atrium's keys and fetch. */
   jwks?: Jwks;
   fetch?: typeof fetch;
@@ -87,6 +94,7 @@ export function archlensManifest(publicUrl: string, version = '0.1.0'): Manifest
           'Apps, stores and systems per environment, with their addresses and dependencies, for uptime monitors.',
       },
       { capability: 'search@1', href: '/api/atrium/search' },
+      { capability: 'attention@1', href: '/api/atrium/attention' },
     ],
     requires: [
       {
@@ -94,6 +102,11 @@ export function archlensManifest(publicUrl: string, version = '0.1.0'): Manifest
         optional: true,
         description:
           'Shows on the diagrams and the infrastructure view which services are up, degraded or down, from the monitors made from inventory.services@1.',
+      },
+      {
+        capability: 'notify@1',
+        optional: true,
+        description: 'Tells developers and architects when the code has moved on from the model.',
       },
     ],
     events: { emits: ['archlens.landscape.changed@1'] },
@@ -278,6 +291,51 @@ export function registerAtrium(app: FastifyInstance, svc: Services, o: AtriumOpt
     },
   );
 
+  // attention@1: what someone should look at: boxes out of date with their code, broken rules, a failed backup.
+  app.get<{ Querystring: { limit?: string } }>('/api/atrium/attention', async (req, reply) => {
+    const token = await guard(req, reply, 'attention');
+    if (!token) return reply;
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+    const items: {
+      title: string;
+      url: string;
+      severity: 'info' | 'low' | 'medium' | 'high' | 'critical';
+      detail?: string;
+    }[] = [];
+    const failed = o.backupFailure?.();
+    if (failed && roleFromToken(token) === 'admin')
+      items.push({
+        title: 'The nightly backup failed',
+        url: '/',
+        severity: 'high',
+        detail: failed,
+      });
+    for (const l of await svc.landscapes.list()) {
+      const snap = await svc.landscapes.snapshot(l.id);
+      const activity = await o.activityOf(l.id);
+      const url = `/l/${l.id}/checks`;
+      const old = snap.objects.filter((x) => activity[x.id]?.drift).map((x) => x.name);
+      if (old.length)
+        items.push({
+          title: `${l.name}: ${old.length} ${old.length === 1 ? 'box is' : 'boxes are'} out of date with the code`,
+          url,
+          severity: 'low',
+          detail: names(old),
+        });
+      const broken = checkRules(snap);
+      if (broken.length)
+        items.push({
+          title: `${l.name}: architecture rules broken in ${broken.length} ${broken.length === 1 ? 'place' : 'places'}`,
+          url,
+          severity: 'medium',
+          detail: broken[0]!.message.slice(0, 500),
+        });
+    }
+    const order = ['critical', 'high', 'medium', 'low', 'info'];
+    items.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
+    return { items: items.slice(0, limit) };
+  });
+
   app.addHook('onListen', async () => {
     if (settings.connectToken)
       void registerWithAtrium(settings, manifest, {
@@ -340,6 +398,40 @@ export function registerAtrium(app: FastifyInstance, svc: Services, o: AtriumOpt
         return null;
       }
     },
+  };
+}
+
+/** The first few names, and how many more there are. */
+const names = (all: string[]) =>
+  (all.slice(0, 5).join(', ') + (all.length > 5 ? ` and ${all.length - 5} more` : '')).slice(
+    0,
+    500,
+  );
+
+/**
+ * One notification in Atrium when the nightly check finds boxes the code has moved on from. Only what is new since
+ * the last check: what stays out of date is on Atrium's home page (attention@1).
+ */
+export function driftNotice(
+  settings: AtriumSettings,
+  options: { fetch?: typeof fetch; log?: (m: string) => void } = {},
+) {
+  if (!settings.enabled || !settings.clientSecret) return (_found: DriftFound[]) => {};
+  const client = atriumClient(settings, SYSTEM_ID, { fetch: options.fetch });
+  return (found: DriftFound[]) => {
+    const n = found.reduce((sum, l) => sum + l.boxes.length, 0);
+    client
+      .notify({
+        title: `${n} ${n === 1 ? 'box is' : 'boxes are'} out of date with the code`,
+        body: found
+          .map((l) => `${l.landscape}: ${names(l.boxes)}`)
+          .join('\n')
+          .slice(0, 2000),
+        severity: 'low',
+        link: found.length === 1 ? `/l/${found[0]!.landscapeId}/checks` : '/landscapes',
+        audience: { roles: ['developer', 'architect', 'admin'] },
+      })
+      .catch((e: Error) => options.log?.(`notification not sent: ${e.message}`));
   };
 }
 

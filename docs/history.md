@@ -7,6 +7,9 @@ connections"), and every record it changed, before and after. Open a landscape a
 
 - **See what changed.** Pick a commit: added records are green, deleted ones red, and changed ones
   show each field from old to new. Changes to where things sit on diagrams are folded away.
+- **Show on diagram** draws the commit's changes on the diagrams as they are now: added boxes and
+  lines green, changed ones amber, removed ones red and dashed where they were. The bar at the top
+  lists the other diagrams it touched.
 - **Revert** undoes one commit, as a new commit (so reverting the revert redoes it). If a later
   commit changed the same records, archlens says so and changes nothing: revert the later ones
   first, or restore to a point.

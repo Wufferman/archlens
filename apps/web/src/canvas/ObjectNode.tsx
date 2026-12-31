@@ -14,11 +14,20 @@ export type ObjectNodeData = {
   readOnly: boolean;
   dimmed: boolean;
   highlighted: boolean;
+  /** The box's colour when boxes are not coloured by type. */
+  tint?: string;
+  /** What the commit being shown did to this box. */
+  change?: 'added' | 'changed';
+  /** Changes that commit made further in. */
+  changesInside?: number;
+  /** How the box (or something in it) breaks architecture rules, a line each. */
+  broken?: string;
   editing: boolean;
-  onRename: (name: string | null) => void;
-  onZoom: () => void;
+  // Shared by all boxes (they take the box's id), so a box is only redrawn when it changes.
+  onRename: (id: string, name: string | null) => void;
+  onZoom: (id: string) => void;
   /** Whether a connection dragged from `fromId` may end here (see lib/connect). */
-  canConnectFrom: (fromId: string) => boolean;
+  canConnectFrom: (fromId: string, toId: string) => boolean;
 };
 export type ObjectFlowNode = Node<ObjectNodeData, 'object'>;
 
@@ -29,12 +38,13 @@ const SIDES = [Position.Top, Position.Right, Position.Bottom, Position.Left];
 
 function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlowNode>) {
   const { object: o, readOnly } = data;
-  const color = colorFor(o.type, o.external);
-  const connection = useConnection();
-  const fromId = connection.inProgress ? connection.fromNode?.id : undefined;
+  const color = data.tint ?? colorFor(o.type, o.external);
+  // Only where a drag started, not each pointer move: otherwise every box follows the pointer.
+  const connecting = useConnection((c) => c.inProgress);
+  const fromId = useConnection((c) => (c.inProgress ? c.fromNode?.id : undefined));
   const dragging = !!fromId && fromId !== o.id;
   // While someone drags a connection: light up where it may end, fade where it may not.
-  const isTarget = dragging && data.canConnectFrom(fromId!);
+  const isTarget = dragging && data.canConnectFrom(fromId!, o.id);
   const refused = dragging && !isTarget;
   const [draft, setDraft] = useState(o.name);
   const peers = usePeersOn(o.id);
@@ -82,6 +92,20 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
           </span>
         </div>
       )}
+      {data.change && (
+        <div
+          className={`pointer-events-none absolute -inset-1.5 rounded-xl border-[3px] ${data.change === 'added' ? 'border-emerald-500' : 'border-amber-500'}`}
+          data-testid={`change-${data.change}-${o.name}`}
+        />
+      )}
+      {(data.change || data.changesInside) && (
+        <span
+          className={`absolute -top-3.5 left-2 z-10 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-white ${data.change === 'added' ? 'bg-emerald-600' : 'bg-amber-600'}`}
+        >
+          {data.change === 'added' ? '+ added' : data.change ? '~ changed' : ''}
+          {data.changesInside ? `${data.change ? ' · ' : ''}${data.changesInside} inside` : ''}
+        </span>
+      )}
       <div
         className={`relative flex h-full w-full flex-col overflow-hidden border bg-white shadow-sm transition-[opacity,box-shadow] duration-200 dark:bg-slate-900 ${shape} ${
           data.dimmed || refused ? 'opacity-30' : ''
@@ -94,7 +118,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
         style={{
           width,
           height,
-          borderColor: o.external ? '#cbd5e1' : `${color}66`,
+          borderColor: o.external && !data.tint ? '#cbd5e1' : `${color}66`,
           // @ts-expect-error CSS custom property for the ring colour
           '--tw-ring-color': data.highlighted ? `${color}55` : color,
         }}
@@ -111,6 +135,21 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
               <span className="text-slate-400 normal-case tracking-normal">· external</span>
             )}
             <span className="flex-1" />
+            {data.broken && (
+              <button
+                type="button"
+                className="nodrag flex h-4 w-4 items-center justify-center rounded-full bg-rose-600 text-[10px] leading-none font-bold text-white"
+                title={`Breaks a rule\n${data.broken}`}
+                aria-label={`${o.name} breaks a rule`}
+                data-testid={`broken-${o.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  useStore.setState({ checksOpen: true, zonePanel: null });
+                }}
+              >
+                !
+              </button>
+            )}
             <UptimeBadge objectId={o.id} inside />
             {o.source?.repo && (
               <span
@@ -145,10 +184,10 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 e.stopPropagation();
-                if (e.key === 'Enter') data.onRename(draft.trim() || null);
-                if (e.key === 'Escape') data.onRename(null);
+                if (e.key === 'Enter') data.onRename(o.id, draft.trim() || null);
+                if (e.key === 'Escape') data.onRename(o.id, null);
               }}
-              onBlur={() => data.onRename(draft.trim() || null)}
+              onBlur={() => data.onRename(o.id, draft.trim() || null)}
             />
           ) : (
             <div
@@ -197,7 +236,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
           className={ZOOM_BUTTON}
           onClick={(e) => {
             e.stopPropagation();
-            data.onZoom();
+            data.onZoom(o.id);
           }}
         >
           <svg
@@ -223,7 +262,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             data-testid="code-zoom"
             onClick={(e) => {
               e.stopPropagation();
-              data.onZoom();
+              data.onZoom(o.id);
             }}
           >
             <svg
@@ -253,9 +292,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             title="Drag to connect"
             data-testid={`connect-${side}`}
             className={`!h-[calc(14px/var(--zoom,1))] !w-[calc(14px/var(--zoom,1))] !border-2 !border-white shadow transition-opacity pointer-coarse:!h-[calc(20px/var(--zoom,1))] pointer-coarse:!w-[calc(20px/var(--zoom,1))] ${
-              selected && !connection.inProgress
-                ? '!opacity-100'
-                : '!opacity-0 group-hover:!opacity-100'
+              selected && !connecting ? '!opacity-100' : '!opacity-0 group-hover:!opacity-100'
             }`}
             style={{ background: color }}
           />

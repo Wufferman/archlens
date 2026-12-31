@@ -1,8 +1,15 @@
 import type { AuthUser } from './lib/auth';
 import { create } from 'zustand';
 import { applyChanges, removedRecords, type ChangeSet, type MutationResult } from '@archlens/core';
-import { can, isModelError, type LandscapeSnapshot, type Permission } from '@archlens/model';
+import {
+  can,
+  isModelError,
+  type CommitEntry,
+  type LandscapeSnapshot,
+  type Permission,
+} from '@archlens/model';
 import type { AccessInfo, DataClient } from './data/client';
+import type { ColorBy } from './lib/overlay';
 import type { CodeActivity, LandscapeUptime, PresencePeer } from '@archlens/core';
 
 export type Selection =
@@ -38,6 +45,14 @@ interface State {
   flowPlay: { flowId: string; step: number } | null;
   /** The zones panel is open (on the system landscape), optionally editing one zone. */
   zonePanel: { zoneId: string | null } | null;
+  /** The checks panel is open: out-of-date boxes and architecture rules. */
+  checksOpen: boolean;
+  /** What the boxes are coloured by. */
+  colorBy: ColorBy;
+  /** The legend entry whose boxes stand out, if one is picked. */
+  colorFocus: string | null;
+  /** A commit whose changes are drawn on the diagrams. */
+  shownChanges: { commitId: string; message: string; changes: CommitEntry[] } | null;
   editingObjectId: string | null;
   /** A connection just drawn: its side panel focuses the description field once. */
   focusConnectionId: string | null;
@@ -85,6 +100,10 @@ export const useStore = create<State>(() => ({
   toasts: [],
   flowPlay: null,
   zonePanel: null,
+  checksOpen: false,
+  colorBy: 'type',
+  colorFocus: null,
+  shownChanges: null,
   editingObjectId: null,
   focusConnectionId: null,
   lastDiagramId: null,
@@ -181,7 +200,15 @@ export async function loadLandscape(landscapeId: string, opts: { quiet?: boolean
       snapshot,
       loading: false,
       ...(switching
-        ? { undoStack: [], redoStack: [], selection: null, flowPlay: null, codeActivity: {} }
+        ? {
+            undoStack: [],
+            redoStack: [],
+            selection: null,
+            flowPlay: null,
+            codeActivity: {},
+            shownChanges: null,
+            colorFocus: null,
+          }
         : {}),
     });
     void loadCodeActivity(landscapeId);

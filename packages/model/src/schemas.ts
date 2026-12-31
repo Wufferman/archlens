@@ -24,10 +24,54 @@ export const LinkSchema = z.object({
 });
 export type Link = z.infer<typeof LinkSchema>;
 
+/** Which boxes a rule is about. A tag, zone or box also means everything inside it. */
+export const RuleSelectorSchema = z
+  .object({
+    by: z.enum(['any', 'type', 'tag', 'zone', 'object', 'external']),
+    /** The type, tag, or the id of the zone or box; empty for `any` and `external`. */
+    value: z.string().trim().max(100).default(''),
+  })
+  .strict()
+  .refine((s) => s.by === 'any' || s.by === 'external' || !!s.value, {
+    message: 'Pick what the rule is about',
+    path: ['value'],
+  });
+export type RuleSelector = z.infer<typeof RuleSelectorSchema>;
+
+/** Connections someone looked at and accepted: the rule leaves them alone. */
+const Allowed = z.array(IdSchema).max(1000).default([]);
+
+/** A rule the model should follow, checked as it changes (see architecture.ts). */
+export const ArchitectureRuleSchema = z.discriminatedUnion('kind', [
+  z.object({ id: IdSchema, kind: z.literal('foreign-store'), allowed: Allowed }).strict(),
+  z.object({ id: IdSchema, kind: z.literal('cycles'), allowed: Allowed }).strict(),
+  z
+    .object({
+      id: IdSchema,
+      kind: z.literal('forbid'),
+      from: RuleSelectorSchema,
+      to: RuleSelectorSchema,
+      allowed: Allowed,
+    })
+    .strict(),
+  z
+    .object({
+      id: IdSchema,
+      kind: z.literal('require'),
+      field: z.enum(['description', 'technology', 'code']),
+      types: z.array(ObjectTypeSchema).min(1, 'Pick at least one type').max(5),
+    })
+    .strict(),
+]);
+export type ArchitectureRule = z.infer<typeof ArchitectureRuleSchema>;
+const Rules = z.array(ArchitectureRuleSchema).max(50);
+
 export const LandscapeSchema = z.object({
   id: IdSchema,
   name: Name,
   description: Description.default(''),
+  /** Rules the model should follow. */
+  rules: Rules.default([]),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -376,7 +420,7 @@ export const LandscapeSnapshotSchema = z.object({
 export type LandscapeSnapshot = z.infer<typeof LandscapeSnapshotSchema>;
 
 export const EXPORT_FORMAT = 'archlens.landscape';
-export const EXPORT_VERSION = 8;
+export const EXPORT_VERSION = 9;
 
 export const ExportDocumentSchema = LandscapeSnapshotSchema.extend({
   format: z.literal(EXPORT_FORMAT),
@@ -397,7 +441,7 @@ export const CreateLandscapeInputSchema = z.object({
 export type CreateLandscapeInput = z.infer<typeof CreateLandscapeInputSchema>;
 
 export const UpdateLandscapeInputSchema = z
-  .object({ name: Name, description: Description })
+  .object({ name: Name, description: Description, rules: Rules })
   .partial()
   .strict();
 export type UpdateLandscapeInput = z.infer<typeof UpdateLandscapeInputSchema>;

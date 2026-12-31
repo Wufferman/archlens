@@ -10,3 +10,4 @@ export * from './scan-jobs';
 export * from './inventory';
 export * from './running';
 export * from './uptime';
+export * from './pull-comment';

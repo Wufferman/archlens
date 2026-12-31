@@ -205,6 +205,8 @@ export interface GitService {
     snapshot: LandscapeSnapshot,
     objectId: string,
     onProgress?: (p: ScanProgress) => void,
+    /** The commit to read instead of the branch the box is linked to. */
+    at?: string,
   ): Promise<ScanProposal>;
   /**
    * What each app and store runs: packages from lockfiles and manifests, images from
@@ -279,14 +281,14 @@ export function createGitService(opts: GitServiceOptions): GitService {
     commits: (repo, ref, path) =>
       cached(repo, `commits|${ref}|${clean(path)}`, (api) => api.commits(ref, clean(path), 10)),
     pulls: (repo) => cached(repo, 'pulls', (api) => api.pulls(10)),
-    async scan(snapshot, objectId, onProgress) {
+    async scan(snapshot, objectId, onProgress, at) {
       const src = resolveSource(snapshot, objectId);
       if (!src) throw new GitError('This object is not linked to a repository yet', 400);
       const o = snapshot.objects.find((x) => x.id === objectId)!;
       if (o.type !== 'system' && o.type !== 'app' && o.type !== 'store')
         throw new GitError('Scan a system or an app: they are what code maps into', 400);
       const r = resolve(src.repo);
-      const ref = src.ref || (await service.repo(src.repo)).defaultBranch;
+      const ref = at || src.ref || (await service.repo(src.repo)).defaultBranch;
       onProgress?.({ read: 0, total: 0 });
       const tree = await cache.get(`${r.key}|tree|${ref}`, () => r.api.tree(ref));
       const components = o.type !== 'system';

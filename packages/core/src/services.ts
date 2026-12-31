@@ -337,7 +337,9 @@ function newChildDiagram(o: ModelObject): Diagram | null {
 }
 
 const AUTO_GAP = 80;
-const AUTO_PER_ROW = 4;
+/** How many boxes per row, so a block of `count` boxes comes out about as wide as a screen. */
+const autoPerRow = (count: number, size: { w: number; h: number }) =>
+  Math.max(4, Math.round(Math.sqrt((count * 1.6 * (size.h + AUTO_GAP)) / (size.w + AUTO_GAP))));
 
 /** Place a newly created object on a diagram below what is already there. */
 function autoPlacement(
@@ -345,14 +347,17 @@ function autoPlacement(
   added: DiagramObject[],
   diagram: Diagram,
   object: ModelObject,
+  /** How many boxes are being added next to this one, this one included. */
+  together: number,
 ): DiagramObject {
   const size = DEFAULT_NODE_SIZE[object.type];
   const existing = s.diagramObjects.filter((p) => p.diagramId === diagram.id);
   const fresh = added.filter((p) => p.diagramId === diagram.id);
   const left = existing.length ? Math.min(...existing.map((p) => p.x)) : 0;
   const top = existing.length ? Math.max(...existing.map((p) => p.y + p.h)) + 140 : 0;
-  const col = fresh.length % AUTO_PER_ROW;
-  const row = Math.floor(fresh.length / AUTO_PER_ROW);
+  const perRow = autoPerRow(together, size);
+  const col = fresh.length % perRow;
+  const row = Math.floor(fresh.length / perRow);
   return {
     id: uuidv7(),
     landscapeId: object.landscapeId,
@@ -377,6 +382,13 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
   const diagrams = [...base.diagrams];
   const placed: DiagramObject[] = [];
   const objects = indexById(base.objects);
+  /** New boxes per parent: they are laid out as one block. */
+  const siblings = new Map<string, number>();
+  for (const op of plan.operations)
+    if (op.op === 'createObject') {
+      const key = JSON.stringify(op.parent);
+      siblings.set(key, (siblings.get(key) ?? 0) + 1);
+    }
   let hostCount = base.hosts.reduce((m, h) => Math.max(m, h.position + 1), 0);
 
   for (const op of plan.operations) {
@@ -412,7 +424,13 @@ async function applySyncPlan(ctx: Ctx, landscapeId: string, plan: SyncPlan) {
           parentId ? d.scopeObjectId === parentId : d.level === 'context',
         );
         if (host) {
-          const placement = autoPlacement(base, placed, host, object);
+          const placement = autoPlacement(
+            base,
+            placed,
+            host,
+            object,
+            siblings.get(JSON.stringify(op.parent)) ?? 1,
+          );
           await ctx.insert('diagramObjects', [placement]);
           placed.push(placement);
         }
@@ -859,6 +877,7 @@ export function createServices(repo: Repository, options: ServiceOptions = {}) {
           id: v.id ?? uuidv7(),
           name: v.name,
           description: v.description ?? '',
+          rules: [],
           createdAt: now,
           updatedAt: now,
         };

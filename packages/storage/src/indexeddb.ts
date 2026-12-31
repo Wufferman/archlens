@@ -75,6 +75,17 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = 
   },
   // Zones on the system landscape.
   10: (database) => createStores(database, ['zones']),
+  // Architecture rules on a landscape: existing ones have none.
+  11: (database, tx) => {
+    if (!database.objectStoreNames.contains('landscapes')) return;
+    void (async () => {
+      let cursor = await tx.objectStore('landscapes').openCursor();
+      while (cursor) {
+        if (cursor.value.rules === undefined) await cursor.update({ ...cursor.value, rules: [] });
+        cursor = await cursor.continue();
+      }
+    })();
+  },
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 

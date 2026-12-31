@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { writeFile } from 'node:fs/promises';
 import {
   ConfigError,
   connectWithRetry,
@@ -8,6 +9,7 @@ import {
   SchemaTooNewError,
 } from '@archlens/storage/node';
 import { buildApp } from './app';
+import { copySqlite, nightlyBackups } from './backup';
 import { loadServerConfig } from './config';
 import { createLogger } from './observability/logging';
 
@@ -62,10 +64,32 @@ async function main() {
       'WARNING: MongoDB is not a replica set; multi-document transactions are unavailable, cascades run as ordered idempotent steps',
     );
   }
+  // Every night, and before a migration: a copy of the SQLite file, or every row as JSON from the other databases.
+  const sqlite = config.db.driver === 'sqlite' ? config.db.sqlitePath : undefined;
+  const backups = nightlyBackups({
+    ...config.backups,
+    name: `archlens-${repo.driver}`,
+    extension: sqlite ? 'db' : 'json',
+    write: async (file) =>
+      sqlite
+        ? copySqlite(sqlite, file)
+        : writeFile(
+            file,
+            JSON.stringify({
+              kind: 'archlens.raw-backup',
+              driver: repo.driver,
+              createdAt: new Date().toISOString(),
+              schema: await repo.schemaStatus(),
+              tables: await repo.dumpRaw(),
+            }),
+          ),
+    log,
+  });
   try {
     const result = await prepareDatabase(repo, {
       autoMigrate: config.db.autoMigrate,
       backupDir: config.backupDir,
+      backup: backups.save,
       log,
     });
     if (result.applied.length)
@@ -79,6 +103,7 @@ async function main() {
   }
 
   const { app, services } = buildApp(repo, {
+    backupFailure: backups.failure,
     loggerInstance: logging.logger,
     metrics: config.metrics,
     bodyLimit: config.bodyLimit,
@@ -98,8 +123,10 @@ async function main() {
     );
   if (config.seedDemo) await services.landscapes.seedDemoIfEmpty();
 
+  const stopBackups = backups.start();
   const shutdown = async (signal: string) => {
     log(`${signal} received, shutting down`);
+    stopBackups();
     await app.close();
     await repo.close();
     await logging.close();

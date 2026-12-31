@@ -13,6 +13,9 @@ import { SidePanel } from '../components/SidePanel';
 import { ModelTree } from '../components/ModelTree';
 import { Toolbar } from '../components/Toolbar';
 import { FlowPanel } from '../components/FlowPanel';
+import { ChecksPanel } from '../components/ChecksPanel';
+import { useOutOfDate, useViolations } from '../lib/checks';
+import { COLOR_BY } from '../lib/overlay';
 import { ZonePanel } from '../components/ZonePanel';
 import { AddExistingDialog } from '../components/AddExistingDialog';
 import { AddRepoDialog } from '../components/AddRepoDialog';
@@ -69,6 +72,21 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
   useEffect(() => {
     if (zonePanel) setFlowsOpen(false);
   }, [zonePanel]);
+  const checksOpen = useStore((s) => s.checksOpen);
+  useEffect(() => {
+    if (checksOpen) setFlowsOpen(false);
+  }, [checksOpen]);
+  const violations = useViolations();
+  const outOfDate = useOutOfDate();
+  const colorBy = useStore((s) => s.colorBy);
+  const hasUptime = useStore((s) => !!s.uptime?.available);
+  const openPanel = (panel: 'flows' | 'zones' | 'checks' | null) => {
+    setFlowsOpen(panel === 'flows');
+    useStore.setState({
+      zonePanel: panel === 'zones' ? { zoneId: null } : null,
+      checksOpen: panel === 'checks',
+    });
+  };
   const [aiOpen, setAiOpen] = useState(false);
   useEffect(() => useStore.setState({ lastDiagramId: diagramId }), [diagramId]);
   const diagramFlows = snapshot.flows.filter((f) => f.diagramId === diagramId && f.steps.length);
@@ -97,6 +115,37 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
     },
     [landscapeId],
   );
+
+  /** Show boxes (and a line between them): on this diagram when they are here, else on one that has them. */
+  const showOnDiagram = (objectIds: string[], connectionIds: string[] = []) => {
+    const on = (id: string) =>
+      objectIds.filter((o) =>
+        snapshot.diagramObjects.some((p) => p.diagramId === id && p.objectId === o),
+      ).length;
+    const best = snapshot.diagrams
+      .map((d) => ({ id: d.id, n: on(d.id) + (d.id === diagramId ? 0.5 : 0) }))
+      .sort((a, b) => b.n - a.n)[0];
+    if (!best || best.n < 1) return;
+    if (best.id !== diagramId) openDiagram(best.id);
+    const line = connectionIds.length === 1 && best.n >= 2 ? connectionIds[0] : undefined;
+    const box = objectIds.find((o) =>
+      snapshot.diagramObjects.some((p) => p.diagramId === best.id && p.objectId === o),
+    )!;
+    useStore.setState({
+      selection: line ? { kind: 'connection', id: line } : { kind: 'object', id: box },
+    });
+    // Bring it out from behind the panels (another diagram needs a moment to be drawn first).
+    setTimeout(
+      () =>
+        void rf.fitView({
+          nodes: objectIds.map((id) => ({ id })),
+          duration: 400,
+          padding: 0.9,
+          maxZoom: 0.9,
+        }),
+      best.id === diagramId ? 0 : 450,
+    );
+  };
 
   const center = () => {
     const el = document.querySelector('[data-testid=canvas]')?.getBoundingClientRect();
@@ -173,7 +222,8 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
       else if (e.key === 'a' || e.key === 'A') setAddExisting(true);
       else if ((e.key === 'g' || e.key === 'G') && canAddFromGit) setAddFromGit(true);
       else if (e.key === 'l' || e.key === 'L') void layout();
-      else if (e.key === 'f' || e.key === 'F') setFlowsOpen((v) => !v);
+      else if (e.key === 'f' || e.key === 'F') openPanel(flowsOpen ? null : 'flows');
+      else if (e.key === 'c' || e.key === 'C') openPanel(checksOpen ? null : 'checks');
       else if ((e.key === 'z' || e.key === 'Z' || e.key === 'Enter') && sel?.kind === 'object') {
         const d = childDiagramOf(sel.id, snapshot.diagrams);
         if (d) openDiagram(d.id);
@@ -326,20 +376,20 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
             onAddFromGit={canAddFromGit ? () => setAddFromGit(true) : undefined}
             onLayout={layout}
             onExport={exportImage}
-            onToggleFlows={() => {
-              setFlowsOpen((v) => !v);
-              useStore.setState({ zonePanel: null });
-            }}
+            onToggleFlows={() => openPanel(flowsOpen ? null : 'flows')}
             flowsOpen={flowsOpen}
             onToggleZones={
               view.diagram.level === 'context'
-                ? () => {
-                    useStore.setState({ zonePanel: zonePanel ? null : { zoneId: null } });
-                    setFlowsOpen(false);
-                  }
+                ? () => openPanel(zonePanel ? null : 'zones')
                 : undefined
             }
             zonesOpen={!!zonePanel}
+            onToggleChecks={() => openPanel(checksOpen ? null : 'checks')}
+            checksOpen={checksOpen}
+            checksFound={violations.length + outOfDate.length}
+            colorBy={colorBy}
+            onColorBy={(by) => useStore.setState({ colorBy: by, colorFocus: null })}
+            colorOptions={COLOR_BY.filter((c) => c.id !== 'uptime' || hasUptime)}
             onUndo={undo}
             onRedo={redo}
             canUndo={undoStack.length > 0}
@@ -365,8 +415,15 @@ function EditorInner({ landscapeId, diagramId }: { landscapeId: string; diagramI
               Play flow: {diagramFlows[0].name}
             </button>
           )}
-          {zonePanel && view.diagram.level === 'context' && !flowsOpen && (
+          {zonePanel && view.diagram.level === 'context' && !flowsOpen && !checksOpen && (
             <ZonePanel readOnly={!canEdit} onClose={() => useStore.setState({ zonePanel: null })} />
+          )}
+          {checksOpen && !flowsOpen && (
+            <ChecksPanel
+              readOnly={!canEdit}
+              onClose={() => useStore.setState({ checksOpen: false })}
+              onShow={showOnDiagram}
+            />
           )}
           {flowsOpen && (
             <FlowPanel view={view} readOnly={!canEdit} onClose={() => setFlowsOpen(false)} />

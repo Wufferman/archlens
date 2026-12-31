@@ -116,6 +116,27 @@ describe('upgrading installed databases', () => {
     await repo.close();
   });
 
+  it('lets the server make that backup, before anything is migrated', async () => {
+    const path = join(tmp(), 'archlens.db');
+    copyFileSync(new URL(`./fixtures/${goldens[goldens.length - 1]}`, import.meta.url), path);
+    const repo = await openSqlite(path);
+    const latest = SQL_MIGRATIONS[SQL_MIGRATIONS.length - 1]!.name;
+    await sql`delete from archlens_migrations where name = ${latest}`.execute(kysely(repo));
+    let pending: string[] = [];
+    const result = await prepareDatabase(repo, {
+      autoMigrate: true,
+      backupDir: join(tmp(), 'unused'),
+      backup: async (label) => {
+        pending = (await repo.schemaStatus()).pending;
+        return label;
+      },
+      now: () => new Date('2030-01-01T00:00:00Z'),
+    });
+    expect(pending).toEqual([latest]);
+    expect(result.backupFile).toBe(`2030-01-01-before-${latest}`);
+    await repo.close();
+  });
+
   it('does not back up or migrate when the schema is current', async () => {
     const dir = tmp();
     const repo = await openSqlite(join(dir, 'a.db'));

@@ -50,7 +50,13 @@ export const ENTITY_SPECS: Record<EntityName, EntitySpec> = {
   landscapes: {
     entity: 'landscapes',
     table: 'landscapes',
-    columns: [c('id', 'id'), c('name', 'name'), c('description', 'text'), ...times],
+    columns: [
+      c('id', 'id'),
+      c('name', 'name'),
+      c('description', 'text'),
+      c('rules', 'json'),
+      ...times,
+    ],
     indexes: [],
   },
   objects: {

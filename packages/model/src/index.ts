@@ -15,6 +15,8 @@ export * from './impact';
 export * from './map';
 export * from './access';
 export * from './history';
+export * from './diff';
+export * from './architecture';
 export * from './demo-enterprise-layout';
 export * from './uml';
 export * from './git';

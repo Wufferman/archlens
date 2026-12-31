@@ -7,6 +7,7 @@ import {
   ExportDocumentSchema,
   type ExportDocument,
   type LandscapeSnapshot,
+  type RuleSelector,
 } from './schemas';
 
 export function toExportDocument(snapshot: LandscapeSnapshot): ExportDocument {
@@ -81,6 +82,12 @@ export const EXPORT_UPGRADERS: Record<
   }),
   // v7 → v8 (archlens 0.10): coloured zones that group systems.
   7: (doc) => ({ ...doc, version: 8, zones: doc.zones ?? [] }),
+  // v8 → v9 (archlens 0.11): architecture rules on the landscape.
+  8: (doc) => ({
+    ...doc,
+    version: 9,
+    landscape: { rules: [], ...(doc.landscape as Record<string, unknown>) },
+  }),
 };
 
 /** Bring an older export document up to the current format version. */
@@ -260,6 +267,14 @@ export function remapSnapshot(
       ...s.landscape,
       id: landscapeId,
       name: options.name ?? s.landscape.name,
+      rules: s.landscape.rules.map((r) => {
+        const own = { ...r, id: newId() };
+        if ('allowed' in own) own.allowed = own.allowed.map(id);
+        if (own.kind !== 'forbid') return own;
+        const sel = (x: RuleSelector) =>
+          x.by === 'zone' || x.by === 'object' ? { ...x, value: id(x.value) } : x;
+        return { ...own, from: sel(own.from), to: sel(own.to) };
+      }),
       createdAt: now,
       updatedAt: now,
     },

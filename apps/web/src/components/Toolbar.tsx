@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { creatableTypes, type DiagramLevel, type ObjectType } from '@archlens/model';
 import { colorFor, TYPE_LABELS, TypeIcon } from '../lib/c4';
 import { DRAG_TYPE } from '../canvas/Canvas';
+import type { ColorBy } from '../lib/overlay';
 
 function ToolButton({
   children,
@@ -23,7 +24,7 @@ function ToolButton({
       aria-label={title}
       data-testid={testId}
       onClick={onClick}
-      className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-medium transition ${active ? 'bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+      className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium whitespace-nowrap transition ${active ? 'bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
     >
       {children}
     </button>
@@ -45,6 +46,15 @@ export interface ToolbarProps {
   /** The zones panel (system landscape only). */
   onToggleZones?: () => void;
   zonesOpen?: boolean;
+  /** The checks panel: out-of-date boxes and architecture rules. */
+  onToggleChecks: () => void;
+  checksOpen: boolean;
+  /** How many things the checks found. */
+  checksFound: number;
+  colorBy: ColorBy;
+  onColorBy: (by: ColorBy) => void;
+  /** Leave out what there is nothing to show for (uptime without a monitor). */
+  colorOptions: { id: ColorBy; label: string }[];
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -57,7 +67,7 @@ export interface ToolbarProps {
 export function Toolbar(p: ToolbarProps) {
   return (
     <div
-      className="absolute top-3 left-1/2 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center overflow-x-auto gap-0.5 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-md backdrop-blur dark:border-slate-700 dark:bg-slate-900/95"
+      className="absolute inset-x-2 top-3 z-10 mx-auto flex w-fit max-w-[calc(100%-1rem)] items-center overflow-x-auto gap-0.5 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-md backdrop-blur dark:border-slate-700 dark:bg-slate-900/95"
       role="toolbar"
       aria-label="Diagram tools"
     >
@@ -128,6 +138,48 @@ export function Toolbar(p: ToolbarProps) {
           ▢ <span className="hidden xl:inline">Zones</span>
         </ToolButton>
       )}
+      <ToolButton
+        title={
+          p.checksFound
+            ? `Checks: ${p.checksFound} to look at (C)`
+            : 'Checks: architecture rules, and boxes out of date with their code (C)'
+        }
+        onClick={p.onToggleChecks}
+        active={p.checksOpen}
+        testId="checks-toggle"
+      >
+        ✓ <span className="hidden xl:inline">Checks</span>
+        {p.checksFound > 0 && (
+          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+            {p.checksFound}
+          </span>
+        )}
+      </ToolButton>
+      <label
+        className={`relative flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-sm font-medium whitespace-nowrap focus-within:ring-2 focus-within:ring-brand-300 ${p.colorBy !== 'type' ? 'bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+        title="Colour the boxes by…"
+      >
+        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden>
+          <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor" />
+        </svg>
+        <span className="hidden xl:inline">
+          {p.colorBy === 'type' ? 'Colour' : p.colorOptions.find((c) => c.id === p.colorBy)?.label}
+        </span>
+        <select
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 dark:bg-slate-900"
+          aria-label="Colour the boxes by"
+          data-testid="color-by"
+          value={p.colorBy}
+          onChange={(e) => p.onColorBy(e.target.value as ColorBy)}
+        >
+          {p.colorOptions.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </label>
       {!p.readOnly && (
         <>
           <Sep />

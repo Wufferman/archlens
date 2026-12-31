@@ -145,7 +145,7 @@ Without such a token, add the webhook on GitHub or Gitea by hand:
 - **URL**: `https://archlens.example.com/api/git/webhook`
 - **Content type**: `application/json`
 - **Secret**: the value of `GIT_WEBHOOK_SECRET`
-- **Events**: just the push event
+- **Events**: just the push event (and pull requests, for [comments on them](#pull-requests))
 
 Every push to a box's branch that touches files in its folder puts a dot on the box (blue: code
 changed; amber: build or deployment files changed, so a scan may find something). The side panel
@@ -162,6 +162,26 @@ the code suggests, with **Review the changes**. Once the model matches again (af
 because the code changed back), the next check takes the dot away. Files read before come from the
 shared cache, so a repository that did not change costs one listing. Admins can run it at once with
 `POST /api/admin/drift-check`.
+
+**Checks** in the diagram toolbar lists every box that is out of date, with **Review** for each and
+**Scan all**. Connected to [Atrium](atrium.md), people get one notification when a check finds
+boxes that were not out of date before.
+
+## Pull requests
+
+With `GIT_PR_COMMENTS=true` (next to `GIT_WEBHOOK_SECRET`), archlens comments on pull requests that
+change the architecture: what the model would get once merged, what is no longer in the code, and
+the [architecture rules](rules.md) it would break. There is one comment per pull request, updated
+with every push, and none when nothing changes. It covers boxes with their own code link to the
+branch the pull request goes into.
+
+- The instance token needs to be allowed to comment: _Pull requests: write_ on a fine-grained GitHub
+  token, `write:issue` on a Gitea token.
+- The webhook has to send pull requests too. Webhooks archlens adds do; run **Watch pushes** again
+  for the ones it added before. By hand, tick **Pull requests** (in Gitea also **Pull request
+  synchronized**).
+- Everyone who can read the pull request can read the comment, with the names of your landscape,
+  systems and apps in it. Leave it off for public repositories when those names are not public.
 
 ## Configuration
 
@@ -181,6 +201,7 @@ GitHub.com works without configuration (public repositories). Everything else is
 | `GITEA_SCOPES`                             | Default `read:repository read:user`                                                                                           |
 | `GIT_SHARE_INSTANCE_TOKEN`                 | Read code with the instance token for people without a connected account (default: on when sign-in is off, off when it is on) |
 | `GIT_WEBHOOK_SECRET`                       | Turns on push webhooks at `/api/git/webhook` (at least 16 characters)                                                         |
+| `GIT_PR_COMMENTS`                          | `true`: comment on pull requests with what they change in the model. Default off                                              |
 | `GIT_DRIFT_CHECK_HOUR`                     | Hour (0-23, server time) of the nightly drift check; `off` turns it off. Default 3                                            |
 
 archlens only ever calls the hosts configured here, so a link to another host is refused rather

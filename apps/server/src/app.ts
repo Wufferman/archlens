@@ -26,8 +26,8 @@ import { loadIdentity, newIdentity, type Identity, type StoredIdentity } from '.
 import { registerAccess, type Access } from './access';
 import { registerBranding } from './branding';
 import { DEFAULT_GIT, type GitConfig } from './git/config';
-import { registerGit } from './git/routes';
-import { landscapeEvents, registerAtrium, type AtriumOptions } from './atrium';
+import { registerGit, type DriftFound } from './git/routes';
+import { driftNotice, landscapeEvents, registerAtrium, type AtriumOptions } from './atrium';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -40,6 +40,10 @@ const STATUS: Record<ModelErrorCode, number> = {
 };
 
 export interface AppOptions {
+  /** Told of the boxes a drift check newly found out of date (default: a notification in Atrium). */
+  onDrift?: (found: DriftFound[]) => void;
+  /** Why the last nightly backup failed (null when it worked), for Atrium's home page. */
+  backupFailure?: () => string | null;
   logger?: FastifyServerOptions['logger'];
   /** Build SBOMs at start and after changes, so they are ready when asked for (the running server; not tests). */
   warmSboms?: boolean;
@@ -60,7 +64,7 @@ export interface AppOptions {
   /** Connecting to other archlens instances. */
   federation?: { instanceName?: string; publicUrl?: string; fetch?: typeof fetch };
   /** Atrium, the parent application (off unless ATRIUM_URL is set). */
-  atrium?: Omit<AtriumOptions, 'sbomOf' | 'version'>;
+  atrium?: Omit<AtriumOptions, 'sbomOf' | 'activityOf' | 'backupFailure' | 'version'>;
 }
 
 type Params = { id: string; connectionId?: string };
@@ -329,6 +333,14 @@ export function buildApp(
     fetch: options.fetch,
     version: options.version,
     warm: options.warmSboms,
+    onDrift: options.onDrift
+      ? options.onDrift
+      : options.atrium?.settings.enabled
+        ? driftNotice(options.atrium.settings, {
+            fetch: options.atrium.fetch,
+            log: (m) => app.log.warn(`[atrium] ${m}`),
+          })
+        : undefined,
   });
   afterChange = git.landscapeChanged;
 
@@ -351,6 +363,8 @@ export function buildApp(
         fetch: options.atrium.fetch ?? options.fetch,
         version: options.version,
         sbomOf: git.sbomOf,
+        activityOf: git.activityOf,
+        backupFailure: options.backupFailure,
       })
     : null;
 

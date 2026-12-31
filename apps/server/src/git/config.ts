@@ -24,6 +24,8 @@ export interface GitConfig {
   shareInstanceToken: boolean;
   /** Shared secret of push webhooks (absent: the webhook endpoint is off). */
   webhookSecret?: string;
+  /** Comment on pull requests with what they change in the model (needs the webhook and a token that may). */
+  pullComments: boolean;
   /**
    * The hour (server time, 0-23) the nightly drift check reads every linked box's code and flags the boxes whose
    * model it no longer matches; null: off.
@@ -100,6 +102,16 @@ export function loadGitConfig(
   if (webhookSecret && webhookSecret.length < 16)
     throw new ConfigError('GIT_WEBHOOK_SECRET must be at least 16 characters');
 
+  const pullComments = bool(get('GIT_PR_COMMENTS'));
+  if (pullComments && !webhookSecret)
+    throw new ConfigError(
+      'GIT_PR_COMMENTS needs GIT_WEBHOOK_SECRET: the webhook tells archlens about pull requests',
+    );
+  if (pullComments && !hosts.some((h) => h.token))
+    warnings.push(
+      'GIT_PR_COMMENTS=true, but no host has an instance token (GITHUB_TOKEN, GITEA_TOKEN) to comment with',
+    );
+
   const drift = (get('GIT_DRIFT_CHECK_HOUR') ?? '3').trim().toLowerCase();
   const driftCheckHour = /^(off|false|no|none)$/.test(drift) ? null : Number(drift);
   if (
@@ -116,13 +128,22 @@ export function loadGitConfig(
     warnings.push(
       'AUTH_SESSION_SECRET is not set: connected Git accounts are forgotten when the server restarts',
     );
-  return { hosts, shareInstanceToken, webhookSecret, driftCheckHour, tokenKey, warnings };
+  return {
+    hosts,
+    shareInstanceToken,
+    webhookSecret,
+    pullComments,
+    driftCheckHour,
+    tokenKey,
+    warnings,
+  };
 }
 
 /** For tests and the default when nothing is configured: public GitHub.com only. */
 export const DEFAULT_GIT: GitConfig = {
   hosts: [{ ...GITHUB_COM }],
   shareInstanceToken: false,
+  pullComments: false,
   driftCheckHour: null,
   tokenKey: randomBytes(32),
   warnings: [],

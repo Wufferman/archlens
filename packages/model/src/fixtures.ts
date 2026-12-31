@@ -40,7 +40,7 @@ export class SnapshotBuilder {
   constructor(name = 'Test landscape', description = '') {
     const id = uuidv7();
     this.snapshot = {
-      landscape: { id, name, description, createdAt: this.now, updatedAt: this.now },
+      landscape: { id, name, description, rules: [], createdAt: this.now, updatedAt: this.now },
       objects: [],
       connections: [],
       diagrams: [],

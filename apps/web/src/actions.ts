@@ -1,5 +1,6 @@
 import {
   uuidv7,
+  type ArchitectureRule,
   type Connection,
   type DiagramObject,
   type ModelObject,
@@ -300,6 +301,11 @@ export async function saveZone(
 
 export async function deleteZone(id: string) {
   await mutate(() => client().zones.delete(id));
+}
+
+/** Replace the landscape's architecture rules. */
+export async function saveRules(rules: ArchitectureRule[]) {
+  return !!(await mutate(() => client().landscapes.update(L(), { rules })));
 }
 
 // --- Flows (not part of undo history; edited in their own panel) -------------------------------
