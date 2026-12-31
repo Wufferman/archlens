@@ -62,6 +62,39 @@ const BOUNDARY_ID = '__boundary';
 /** Frames drawn around boxes (the scope boundary, zones): not dragged, selected or opened. */
 const isFrame = (id: string) => id.startsWith('__');
 
+const renameObject = (id: string, name: string | null) => {
+  const { snapshot } = useStore.getState();
+  useStore.setState({ editingObjectId: null });
+  const current = snapshot?.objects.find((o) => o.id === id)?.name;
+  if (name && name !== current) void updateObject(id, { name });
+};
+const canConnectFrom = (fromId: string, toId: string) => {
+  const { snapshot } = useStore.getState();
+  return !!snapshot && !connectProblem(snapshot, fromId, toId);
+};
+
+/** Whether two plain objects hold the same values, field by field. */
+function sameFields(a: object, b: object, except?: string): boolean {
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keys = Object.keys(y);
+  return keys.length === Object.keys(x).length && keys.every((k) => k === except || x[k] === y[k]);
+}
+const samePoint = (a?: { x: number; y: number }, b?: { x: number; y: number }) =>
+  a?.x === b?.x && a?.y === b?.y;
+const markerColor = (e: ConnectionFlowEdge) =>
+  [e.markerStart, e.markerEnd].map((m) => (typeof m === 'object' ? m.color : '')).join();
+function sameEdge(a: ConnectionFlowEdge, b: ConnectionFlowEdge): boolean {
+  return (
+    a.source === b.source &&
+    a.target === b.target &&
+    markerColor(a) === markerColor(b) &&
+    sameFields(a.data!, b.data!, 'joints') &&
+    samePoint(a.data!.joints?.start, b.data!.joints?.start) &&
+    samePoint(a.data!.joints?.end, b.data!.joints?.end)
+  );
+}
+
 /** The line while dragging a new connection: an arrow, red where it cannot end. */
 function ConnectLine({ fromX, fromY, toX, toY, connectionStatus }: ConnectionLineComponentProps) {
   const color = connectionStatus === 'invalid' ? '#e11d48' : 'var(--brand)';
@@ -209,14 +242,16 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
     wasAgentEditing.current = agentEditing;
   }, [agentEditing, rf]);
 
-  const zoomInto = useCallback(
-    (objectId: string) => {
-      const d = snapshot ? childDiagramOf(objectId, snapshot.diagrams) : undefined;
-      if (d) onZoomInto(d.id);
-      else onZoomIntoCode?.(objectId);
-    },
-    [snapshot, onZoomInto, onZoomIntoCode],
-  );
+  // Reads the model when it is called, so its identity survives edits and boxes keep their data.
+  const zoomHandlers = useRef({ onZoomInto, onZoomIntoCode });
+  zoomHandlers.current = { onZoomInto, onZoomIntoCode };
+  const zoomInto = useCallback((objectId: string) => {
+    const snap = useStore.getState().snapshot;
+    const d = snap ? childDiagramOf(objectId, snap.diagrams) : undefined;
+    if (d) zoomHandlers.current.onZoomInto(d.id);
+    else zoomHandlers.current.onZoomIntoCode?.(objectId);
+  }, []);
+  const canZoomIntoCode = !!onZoomIntoCode;
 
   // Build React Flow nodes from the view, keeping positions of nodes being dragged.
   useEffect(() => {
@@ -227,6 +262,23 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
       const objectNodes: ObjectFlowNode[] = view.nodes.map(({ placement: p, object }) => {
         const old = prevById.get(object.id);
         const dragging = old?.dragging;
+        const data: ObjectFlowNode['data'] = {
+          object,
+          hasChildDiagram: !!childDiagramOf(object.id, snapshot.diagrams),
+          hasCode:
+            canZoomIntoCode &&
+            object.type !== 'actor' &&
+            !!resolveSource(snapshot, object.id, index),
+          readOnly,
+          dimmed:
+            (!!highlight && !highlight.nodeIds.has(object.id)) ||
+            (!!fadedBoxes && !fadedBoxes.has(object.id)),
+          highlighted: !!highlight?.nodeIds.has(object.id),
+          editing: editingObjectId === object.id && !readOnly,
+          onRename: renameObject,
+          onZoom: zoomInto,
+          canConnectFrom,
+        };
         return {
           id: object.id,
           type: 'object',
@@ -238,31 +290,13 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
           draggable: !readOnly,
           connectable: !readOnly,
           zIndex: 2,
-          data: {
-            object,
-            hasChildDiagram: !!childDiagramOf(object.id, snapshot.diagrams),
-            hasCode:
-              !!onZoomIntoCode &&
-              object.type !== 'actor' &&
-              !!resolveSource(snapshot, object.id, index),
-            readOnly,
-            dimmed:
-              (!!highlight && !highlight.nodeIds.has(object.id)) ||
-              (!!fadedBoxes && !fadedBoxes.has(object.id)),
-            highlighted: !!highlight?.nodeIds.has(object.id),
-            editing: editingObjectId === object.id && !readOnly,
-            onRename: (name) => {
-              useStore.setState({ editingObjectId: null });
-              if (name && name !== object.name) void updateObject(object.id, { name });
-            },
-            onZoom: () => zoomInto(object.id),
-            canConnectFrom: (fromId) => !connectProblem(snapshot, fromId, object.id),
-          },
+          // Unchanged boxes keep their data, so an edit only redraws the boxes it touches.
+          data: old && sameFields(old.data, data) ? (old as ObjectFlowNode).data : data,
         };
       });
       return objectNodes;
     });
-  }, [view, snapshot, readOnly, highlight, fadedBoxes, editingObjectId, zoomInto, onZoomIntoCode]);
+  }, [view, snapshot, readOnly, highlight, fadedBoxes, editingObjectId, zoomInto, canZoomIntoCode]);
 
   // Scope boundary (e.g. the system frame on an App diagram), sized around its inner objects.
   const boundary = useMemo<BoundaryFlowNode | null>(() => {
@@ -361,6 +395,9 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `nodes` is read through geometryKey
   }, [view, geometryKey]);
 
+  // The lines as last drawn. A line whose data came out the same is handed back as it was, so
+  // dragging one box redraws its own lines and not every line on the diagram.
+  const drawnEdges = useRef(new Map<string, ConnectionFlowEdge>());
   const edges = useMemo<ConnectionFlowEdge[]>(() => {
     if (!view) return [];
     // Lines between the same two boxes (either direction) would be drawn on top of each other:
@@ -375,7 +412,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
       // Lanes are measured on the pair's own axis, so lines in opposite directions don't swap.
       return e.originId < e.targetId ? lane : -lane;
     };
-    return view.edges.map((e) => {
+    const next = view.edges.map((e): ConnectionFlowEdge => {
       const hl = highlight?.edgeId === e.id;
       const marker = {
         type: MarkerType.ArrowClosed,
@@ -408,6 +445,12 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
         },
       };
     });
+    const kept = next.map((e) => {
+      const old = drawnEdges.current.get(e.id);
+      return old && sameEdge(old, e) ? old : e;
+    });
+    drawnEdges.current = new Map(kept.map((e) => [e.id, e]));
+    return kept;
   }, [view, highlight, focus, joints, diagramId, readOnly, selectedEdgeId]);
 
   const flushMoves = useCallback(() => {
@@ -616,8 +659,11 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeDragStop={onNodeDragStop}
-        onNodeMouseEnter={(_, n) => n.type === 'object' && setHoveredId(n.id)}
-        onNodeMouseLeave={() => setHoveredId(null)}
+        onNodeMouseEnter={(e, n) => {
+          // Not while a button is down: a box dragged across others would restyle every line.
+          if (n.type === 'object' && !e.buttons) setHoveredId(n.id);
+        }}
+        onNodeMouseLeave={(e) => !e.buttons && setHoveredId(null)}
         onConnect={onConnect}
         onConnectEnd={onConnectEnd}
         isValidConnection={isValidConnection}

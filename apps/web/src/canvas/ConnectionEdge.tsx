@@ -242,6 +242,8 @@ function ConnectionEdgeInner({
     data.stepNumber !== undefined ||
     !!dragged;
   const hasLabel = readable && !!(data.view.label || data.view.technology || data.stepNumber);
+  // A line without a label gets a grip in its middle while it is selected.
+  const hasGrip = editable && !hasLabel && (selected || !!dragged);
   return (
     <>
       <BaseEdge
@@ -258,50 +260,52 @@ function ConnectionEdgeInner({
           transition: dragged ? undefined : 'opacity 200ms, stroke 200ms',
         }}
       />
-      <EdgeLabelRenderer>
-        {hasLabel && (
-          <div
-            className={`nodrag nopan absolute max-w-[180px] touch-none rounded-md border px-2 py-1 text-center text-[11px] leading-tight shadow-sm transition-opacity select-none ${
-              data.highlighted
-                ? 'border-brand-400 bg-brand-50 text-brand-900 dark:bg-brand-950 dark:text-brand-100'
-                : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-            } ${lifted ? 'border-dashed' : ''} ${editable ? 'cursor-move' : ''}`}
-            style={{
-              transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
-              opacity: data.dimmed ? 0.25 : 1,
-              pointerEvents: 'all',
-              // The selected or focused line's label stays on top of labels it overlaps.
-              zIndex: emphasised || dragged ? 1 : undefined,
-            }}
-            title={editable ? 'Drag to move the line, double-click to reset it' : undefined}
-            data-testid={`edge-label-${data.view.label}`}
-            {...grip}
-          >
-            {data.stepNumber !== undefined && (
-              <span className="mr-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white">
-                {data.stepNumber}
-              </span>
-            )}
-            <span className="font-medium">{data.view.label || (lifted ? 'implied' : '')}</span>
-            {data.view.technology && (
-              <div className="text-[10px] text-slate-400">[{data.view.technology}]</div>
-            )}
-          </div>
-        )}
-        {editable && !hasLabel && (selected || dragged) && (
-          // A line without a label gets a grip in its middle while it is selected.
-          <div
-            className="nodrag nopan absolute h-[calc(14px/var(--zoom,1))] w-[calc(14px/var(--zoom,1))] cursor-move touch-none rounded-full border-2 border-white bg-brand-500 shadow pointer-coarse:h-[calc(22px/var(--zoom,1))] pointer-coarse:w-[calc(22px/var(--zoom,1))]"
-            style={{
-              transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
-              pointerEvents: 'all',
-            }}
-            title="Drag to move the line, double-click to reset it"
-            data-testid={`edge-grip-${id}`}
-            {...grip}
-          />
-        )}
-      </EdgeLabelRenderer>
+      {/* Left out when empty: the renderer looks itself up in the page for every line on every move. */}
+      {(hasLabel || hasGrip) && (
+        <EdgeLabelRenderer>
+          {hasLabel && (
+            <div
+              className={`nodrag nopan absolute max-w-[180px] touch-none rounded-md border px-2 py-1 text-center text-[11px] leading-tight shadow-sm transition-opacity select-none ${
+                data.highlighted
+                  ? 'border-brand-400 bg-brand-50 text-brand-900 dark:bg-brand-950 dark:text-brand-100'
+                  : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+              } ${lifted ? 'border-dashed' : ''} ${editable ? 'cursor-move' : ''}`}
+              style={{
+                transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
+                opacity: data.dimmed ? 0.25 : 1,
+                pointerEvents: 'all',
+                // The selected or focused line's label stays on top of labels it overlaps.
+                zIndex: emphasised || dragged ? 1 : undefined,
+              }}
+              title={editable ? 'Drag to move the line, double-click to reset it' : undefined}
+              data-testid={`edge-label-${data.view.label}`}
+              {...grip}
+            >
+              {data.stepNumber !== undefined && (
+                <span className="mr-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white">
+                  {data.stepNumber}
+                </span>
+              )}
+              <span className="font-medium">{data.view.label || (lifted ? 'implied' : '')}</span>
+              {data.view.technology && (
+                <div className="text-[10px] text-slate-400">[{data.view.technology}]</div>
+              )}
+            </div>
+          )}
+          {hasGrip && (
+            <div
+              className="nodrag nopan absolute h-[calc(14px/var(--zoom,1))] w-[calc(14px/var(--zoom,1))] cursor-move touch-none rounded-full border-2 border-white bg-brand-500 shadow pointer-coarse:h-[calc(22px/var(--zoom,1))] pointer-coarse:w-[calc(22px/var(--zoom,1))]"
+              style={{
+                transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
+                pointerEvents: 'all',
+              }}
+              title="Drag to move the line, double-click to reset it"
+              data-testid={`edge-grip-${id}`}
+              {...grip}
+            />
+          )}
+        </EdgeLabelRenderer>
+      )}
     </>
   );
 }
