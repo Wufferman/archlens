@@ -215,6 +215,18 @@ describe('sign-in', () => {
   it('protects the API but not health and sign-in info', async () => {
     expect((await app.inject('/api/health')).statusCode).toBe(200);
     expect((await app.inject('/api/landscapes')).statusCode).toBe(401);
+    // Percent-encoding the path must not slip past the sign-in gate: the gate reads the matched route, not the
+    // raw address, so /%61pi/ (which the router reads as /api/) is still refused.
+    expect((await app.inject('/%61pi/landscapes')).statusCode).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: '/%61pi/admin/users/x@y.test',
+          payload: { role: 'admin' },
+        })
+      ).statusCode,
+    ).toBe(401);
     const me = (await app.inject('/api/auth/me')).json();
     expect(me).toEqual({
       enabled: true,

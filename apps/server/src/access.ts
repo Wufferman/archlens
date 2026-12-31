@@ -181,7 +181,9 @@ export function registerAccess(
   app.addHook('preHandler', async (req: FastifyRequest, reply: FastifyReply) => {
     const needed = permissionFor(req.method, req.routeOptions.url);
     if (!needed || !cfg.enabled) return;
-    if (!req.user) return; // sign-in's hook already answered 401 where it matters
+    // Sign-in's hook has answered already; this is the second lock on the same door.
+    if (!req.user)
+      return reply.status(401).send({ error: 'UNAUTHORIZED', message: 'Sign in required' });
     if (!can(req.role, needed))
       return reply.status(403).send({
         error: 'FORBIDDEN',
