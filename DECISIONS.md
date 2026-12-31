@@ -419,3 +419,11 @@ Format: date — decision — why — alternative considered.
   line-based patterns per language (`apps/web/src/lib/outline.ts`), not a parser: it only helps
   people find their way and never feeds the model, so a small miss costs nothing, and it keeps
   parsers for a dozen languages out of the bundle. Shared views do not offer it.
+- **2026-12-31: As few packages as possible.** Every package is code somebody else can change, so what
+  Node has built in or takes little code is ours: SQLite (`node:sqlite`), `.env` files, the MCP server
+  (`packages/mcp/src/protocol.ts`), metrics (`observability/prometheus.ts`), QR codes, IndexedDB and the
+  interface's store. The server is one bundle, so its image has no `node_modules`. What stays, and how it
+  is guarded, is in [SECURITY.md](SECURITY.md).
+- **2026-12-31: MongoDB support is gone.** It was the only database without SQL, with its own adapter,
+  migrations, driver and test container, and the only one where a cascade could stop halfway. Entries above
+  that mention it are history. Finding MongoDB in scanned code stays.

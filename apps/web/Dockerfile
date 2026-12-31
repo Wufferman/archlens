@@ -4,12 +4,11 @@
 #   docker build -f apps/web/Dockerfile -t archlens-web .
 # The build output is static files, so it is built once on the builder's own platform, even
 # when the image is published for several (only the nginx stage is per platform).
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 WORKDIR /repo
 ENV NODE_EXTRA_CA_CERTS=/run/secrets/ca
-RUN --mount=type=secret,id=ca,required=false \
-    [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
-    npm install -g pnpm@10.28.0 --no-fund --no-audit
+# pnpm itself, in the version and with the hash that package.json names
+RUN corepack enable
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 # The packed @atrium/sdk and @atrium/contract (docs/atrium.md).
 COPY vendor vendor
@@ -25,7 +24,7 @@ COPY apps/web apps/web
 COPY packages packages
 RUN pnpm --filter @archlens/web build
 
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS runtime
 ENV API_UPSTREAM=http://server:3000
 COPY apps/web/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html

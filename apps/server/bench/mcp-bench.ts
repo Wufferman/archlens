@@ -2,10 +2,9 @@
  * Measures the MCP surface: how big tool definitions and answers are (≈ tokens) and how fast
  * calls are, in-process and over HTTP (/mcp). Run: pnpm --filter @archlens/server bench:mcp
  */
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { MemoryRepository } from '@archlens/storage/browser';
 import { createArchlensMcpServer } from '@archlens/mcp';
+import { clientOf } from '../../../packages/mcp/test/client';
 import { buildApp } from '../src/app';
 
 // ≈ tokens: ~4 chars/token for prose, ~3 for JSON-heavy text (Claude-family tokenizers).
@@ -63,14 +62,16 @@ async function main() {
     ...svc,
     map: async () => ({ local: await svc.workspace() }),
   });
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  await server.connect(a);
-  const client = new Client({ name: 'bench', version: '1' });
-  await client.connect(b);
+  const client = clientOf(server);
 
   // 1. Fixed cost: instructions + tool definitions (sent with every model request).
-  const instr = client.getInstructions() ?? '';
-  const tools = (await client.listTools()).tools;
+  const instr = (await client('initialize', { protocolVersion: '2025-11-25' }))
+    .instructions as string;
+  const tools = (await client('tools/list')).tools as {
+    name: string;
+    description: string;
+    inputSchema: object;
+  }[];
   const total = JSON.stringify(tools);
   console.log(`\n## Fixed context cost`);
   console.log(`instructions: ${instr.length} chars ≈ ${tok(instr)} tok`);
@@ -90,7 +91,7 @@ async function main() {
   // 2. Answer sizes and in-process latency.
   console.log(`\n## Answers (chars ≈ tokens, median ms of 20 in-process)`);
   const call = async (name: string, args: Record<string, unknown>) => {
-    const r = (await client.callTool({ name, arguments: args })) as {
+    const r = (await client('tools/call', { name, arguments: args })) as {
       content: { text: string }[];
     };
     return r.content.map((c) => c.text).join('\n');

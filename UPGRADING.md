@@ -14,7 +14,7 @@ You don't need to run anything by hand.
    databases. It shares its unchanged parts with the nightly backups, so it takes little space.
    [docs/backups.md](docs/backups.md) says how to restore one.
 3. **Migrations.** Pending migrations are applied in order. Each one runs exactly once, and the
-   applied list is recorded in `archlens_migrations` (SQL) or `archlens_meta` (MongoDB).
+   applied list is recorded in `archlens_migrations`.
 
 With `DB_AUTO_MIGRATE=false`, a version that needs migrations stops with a message instead of
 running against a schema it doesn't match. Back up the database, then start it once with
@@ -60,8 +60,8 @@ suite.
 | `0008_connection_bends`         | 6             | Where a line was dragged on a diagram (0, 0 for existing) |
 | `0009_object_sources`           | 7             | Where an object's code is: repository, branch, folder     |
 
-Each one only adds tables or columns with a default (or collections, indexes and default values in
-MongoDB and the browser), so existing data is never lost. `0009` adds a column without a default
+Each one only adds tables or columns with a default (in the browser: stores and default
+values), so existing data is never lost. `0009` adds a column without a default
 (MySQL cannot give a text column one); an empty value reads as "not linked to code". Migrations are also safe to re-run, for
 databases such as MySQL that cannot roll back a schema change that was interrupted.
 
@@ -82,7 +82,7 @@ Answers leave out ids unless a tool is called with `ids: true`; every tool accep
 ## Rules for contributors (enforced by tests)
 
 - Migrations are **append-only**: `packages/storage/src/sql-migrations.ts`,
-  `MONGO_MIGRATIONS` in `mongo.ts`, `IDB_UPGRADES` in `indexeddb.ts`. Never edit, reorder or
+  `IDB_UPGRADES` in `indexeddb.ts`. Never edit, reorder or
   remove a released migration. Add a new one.
 - Migrations must never lose data: add columns with defaults, and copy before you drop anything.
   Keep SQL portable across SQLite, PostgreSQL, MySQL and MariaDB.

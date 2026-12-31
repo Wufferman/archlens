@@ -151,3 +151,5 @@
   (`/l/:id/code/:objectId`), with breadcrumbs, a file tree, files with a jump-to outline of
   classes and functions, README, commits and pull requests. Boxes print their folder. Docker
   image builds accept `yaml`'s bare `process`/`buffer` imports.
+- **2026-12-31:** Fewer packages: own MCP server, metrics, QR codes, store and IndexedDB wrapper; Node's own
+  SQLite; one bundled server without `node_modules`; MongoDB support removed. See SECURITY.md.

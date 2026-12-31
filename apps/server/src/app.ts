@@ -149,7 +149,6 @@ export function buildApp(
       return {
         status: 'ok',
         driver: repo.driver,
-        transactions: repo.supportsTransactions,
         version: options.version,
       };
     } catch {

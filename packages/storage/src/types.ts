@@ -17,15 +17,7 @@ import type {
   ModelObject,
 } from '@archlens/model';
 
-export const DRIVERS = [
-  'sqlite',
-  'postgres',
-  'mysql',
-  'mariadb',
-  'mongodb',
-  'indexeddb',
-  'memory',
-] as const;
+export const DRIVERS = ['sqlite', 'postgres', 'mysql', 'mariadb', 'indexeddb', 'memory'] as const;
 export type DriverName = (typeof DRIVERS)[number];
 
 export interface EntityMap {
@@ -139,7 +131,7 @@ export interface SchemaStatus {
 }
 
 /**
- * Storage abstraction used by `@archlens/core`. Every adapter (SQL via Kysely, MongoDB, IndexedDB,
+ * Storage abstraction used by `@archlens/core`. Every adapter (SQL via Kysely, IndexedDB,
  * memory) implements it and must pass the shared contract tests in `test/contract.ts`.
  */
 export interface Repository extends RepositoryTx {
@@ -152,8 +144,6 @@ export interface Repository extends RepositoryTx {
     upsert: Partial<Record<EntityName, { id: string }[]>>;
     remove: Partial<Record<EntityName, string[]>>;
   }): Promise<void>;
-  /** False only for MongoDB without a replica set (cascades then run as ordered, idempotent steps). */
-  readonly supportsTransactions: boolean;
   /**
    * Create/upgrade the schema by applying pending migrations in order (idempotent). Migrations are
    * append-only and never drop data. Throws SchemaTooNewError when the database was migrated by a

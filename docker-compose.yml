@@ -4,7 +4,6 @@
 #   docker compose --profile postgres up --build    -> PostgreSQL
 #   docker compose --profile mysql up --build       -> MySQL
 #   docker compose --profile mariadb up --build     -> MariaDB
-#   docker compose --profile mongodb up --build     -> MongoDB
 #   docker compose --profile monitoring up --build  -> + Prometheus, Loki and Grafana
 #                                                      (set METRICS_TOKEN and LOKI_URL first,
 #                                                      see docs/monitoring.md)
@@ -43,8 +42,8 @@ services:
         condition: service_healthy
 
   # One server for every profile. With DB_DRIVER=auto (compose only) it picks the
-  # database whose container is running on this network (postgres, mysql, mariadb or
-  # mongodb, i.e. whichever profile you enabled) and falls back to SQLite otherwise.
+  # database whose container is running on this network (postgres, mysql or
+  # mariadb, i.e. whichever profile you enabled) and falls back to SQLite otherwise.
   # Set DB_DRIVER/DATABASE_URL explicitly to point at your own database instead.
   server:
     image: ${ARCHLENS_SERVER_IMAGE:-archlens-server}:${ARCHLENS_IMAGE_TAG:-local}
@@ -92,15 +91,13 @@ services:
       DB_AUTO_CANDIDATES: >-
         postgres=postgres://archlens:archlens@postgres:5432/archlens,
         mysql=mysql://archlens:archlens@mysql:3306/archlens?allowPublicKeyRetrieval=true,
-        mariadb=mariadb://archlens:archlens@mariadb:3306/archlens,
-        mongodb=mongodb://mongodb:27017/archlens?replicaSet=rs0
+        mariadb=mariadb://archlens:archlens@mariadb:3306/archlens
     volumes:
       - archlens-data:/data
     depends_on:
       postgres: { condition: service_healthy, required: false }
       mysql: { condition: service_healthy, required: false }
       mariadb: { condition: service_healthy, required: false }
-      mongodb: { condition: service_healthy, required: false }
 
   postgres:
     image: postgres:16-alpine
@@ -147,23 +144,6 @@ services:
       test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
       interval: 5s
       timeout: 3s
-      retries: 30
-
-  mongodb:
-    image: mongo:7
-    profiles: ['mongodb']
-    command: ['--replSet', 'rs0', '--bind_ip_all']
-    volumes:
-      - mongodb-data:/data/db
-    healthcheck:
-      test:
-        - CMD
-        - mongosh
-        - --quiet
-        - --eval
-        - "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongodb:27017' }] }).ok }"
-      interval: 5s
-      timeout: 10s
       retries: 30
 
   # ---- monitoring profile: Prometheus scrapes /metrics, Loki receives the logs, Grafana shows
@@ -226,7 +206,6 @@ volumes:
   postgres-data:
   mysql-data:
   mariadb-data:
-  mongodb-data:
   prometheus-data:
   loki-data:
   grafana-data:

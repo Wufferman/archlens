@@ -10,8 +10,7 @@
  * ARCHLENS_NAME (server name shown to the client), ARCHLENS_LANDSCAPE (landscape id or name used
  * when a tool call names none).
  */
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { createArchlensMcpServer, createHttpBackend } from './index';
+import { createArchlensMcpServer, createHttpBackend, serveStdio } from './index';
 
 const baseUrl = process.env.ARCHLENS_URL || 'http://localhost:8080';
 const backend = createHttpBackend({
@@ -22,6 +21,6 @@ const server = createArchlensMcpServer(backend, {
   name: process.env.ARCHLENS_NAME || undefined,
   defaultLandscape: process.env.ARCHLENS_LANDSCAPE || undefined,
 });
-await server.connect(new StdioServerTransport());
+serveStdio(server);
 // stdout is the protocol channel: log to stderr only.
 console.error(`archlens MCP server (stdio) using ${baseUrl}`);

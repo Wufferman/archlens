@@ -1,5 +1,5 @@
 import type { AuthUser } from './lib/auth';
-import { create } from 'zustand';
+import { createStore } from './lib/create-store';
 import { applyChanges, removedRecords, type ChangeSet, type MutationResult } from '@archlens/core';
 import {
   can,
@@ -88,7 +88,7 @@ interface State {
   uptime: (LandscapeUptime & { landscapeId: string }) | null;
 }
 
-export const useStore = create<State>(() => ({
+export const useStore = createStore<State>({
   client: null,
   snapshot: null,
   loading: false,
@@ -120,7 +120,7 @@ export const useStore = create<State>(() => ({
   uptime: null,
   agentEditing: null,
   flash: {},
-}));
+});
 
 function initialTheme(): 'light' | 'dark' {
   try {

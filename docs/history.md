@@ -21,8 +21,8 @@ Viewers can read the history; developers and up can revert and restore.
 ## How it is recorded
 
 - Commits are written in the same database transaction as the change, so the history never misses
-  or invents one. They live in the `landscape_commits` table (`commits` collection in MongoDB,
-  store in the browser demo), are deleted with their landscape, and are **not** part of exports.
+  or invents one. They live in the `landscape_commits` table (a store in the browser
+  demo), are deleted with their landscape, and are **not** part of exports.
 - Dragging an element saves many small moves: consecutive moves by the same person within 5
   minutes are folded into one "Move N diagram elements" commit.
 - An AI agent's calls for one request become one commit, see

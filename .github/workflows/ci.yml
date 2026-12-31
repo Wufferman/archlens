@@ -14,9 +14,9 @@ jobs:
     name: Lint, typecheck, unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: pnpm
@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        db: [postgres, mysql, mariadb, mongodb]
+        db: [postgres, mysql, mariadb]
     services:
       postgres:
         image: ${{ matrix.db == 'postgres' && 'postgres:16-alpine' || '' }}
@@ -62,20 +62,14 @@ jobs:
         ports: ['3307:3306']
         options: >-
           --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 3s --health-retries 30
-      mongodb:
-        image: ${{ matrix.db == 'mongodb' && 'mongo:7' || '' }}
-        ports: ['27017:27017']
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'" --health-interval 5s --health-timeout 5s --health-retries 30
     env:
       TEST_POSTGRES_URL: ${{ matrix.db == 'postgres' && 'postgres://archlens:archlens@localhost:5432/archlens_test' || '' }}
       TEST_MYSQL_URL: ${{ matrix.db == 'mysql' && 'mysql://archlens:archlens@127.0.0.1:3306/archlens_test?allowPublicKeyRetrieval=true' || '' }}
       TEST_MARIADB_URL: ${{ matrix.db == 'mariadb' && 'mariadb://archlens:archlens@127.0.0.1:3307/archlens_test' || '' }}
-      TEST_MONGODB_URL: ${{ matrix.db == 'mongodb' && 'mongodb://127.0.0.1:27017/archlens_test' || '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: pnpm
@@ -87,16 +81,16 @@ jobs:
     name: Playwright smoke tests (full stack + static demo)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e --trace off
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: e2e-screenshots
@@ -109,8 +103,8 @@ jobs:
     name: Docker images
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build server image
         run: docker build -f apps/server/Dockerfile -t archlens-server:local .
       - name: Build web image

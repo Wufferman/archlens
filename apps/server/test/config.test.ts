@@ -27,7 +27,6 @@ describe('configuration', () => {
     expect(loadServerConfig({ DATABASE_URL: 'postgresql://u:p@h/db' }).db.driver).toBe('postgres');
     expect(loadServerConfig({ DATABASE_URL: 'mysql://u:p@h/db' }).db.driver).toBe('mysql');
     expect(loadServerConfig({ DATABASE_URL: 'mariadb://u:p@h/db' }).db.driver).toBe('mariadb');
-    expect(loadServerConfig({ DATABASE_URL: 'mongodb://h/db' }).db.driver).toBe('mongodb');
     expect(loadServerConfig({ DATABASE_URL: 'sqlite:///tmp/x.db' }).db.sqlitePath).toBe(
       '/tmp/x.db',
     );
@@ -65,12 +64,12 @@ describe('configuration', () => {
     const c = loadServerConfig({
       DB_DRIVER: 'auto',
       DB_AUTO_CANDIDATES:
-        'postgres=postgres://a:b@postgres:5432/x, mongodb=mongodb://mongodb:27017/x',
+        'postgres=postgres://a:b@postgres:5432/x, mariadb=mariadb://a:b@mariadb:3306/x',
     });
     expect(c.db.auto).toHaveLength(2);
-    const onlyMongo = (h: string) =>
-      h === 'mongodb' ? Promise.resolve() : Promise.reject(new Error('nx'));
-    expect((await resolveAutoDriver(c.db.auto!, onlyMongo)).driver).toBe('mongodb');
+    const onlyMariadb = (h: string) =>
+      h === 'mariadb' ? Promise.resolve() : Promise.reject(new Error('nx'));
+    expect((await resolveAutoDriver(c.db.auto!, onlyMariadb)).driver).toBe('mariadb');
     const none = () => Promise.reject(new Error('nx'));
     expect((await resolveAutoDriver(c.db.auto!, none)).driver).toBe('sqlite');
   });

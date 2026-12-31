@@ -7,7 +7,7 @@
 # (DATABASE_URL, sign-in, MCP_TOKEN, …) and every BRAND_* variable works as in the separate
 # archlens-server and archlens-web images. Build from the repository root:
 #   docker build -t archlens .
-ARG NODE_IMAGE=node:24-bookworm-slim
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 # --- API server ---------------------------------------------------------------
 FROM ${NODE_IMAGE} AS server
@@ -15,9 +15,8 @@ WORKDIR /repo
 # Optional: a corporate/proxy CA bundle can be passed as a build secret
 #   docker build --secret id=ca,src=/path/to/ca.crt ...
 ENV NODE_EXTRA_CA_CERTS=/run/secrets/ca
-RUN --mount=type=secret,id=ca,required=false \
-    [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
-    npm install -g pnpm@10.28.0 --no-fund --no-audit
+# pnpm itself, in the version and with the hash that package.json names
+RUN corepack enable
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 # The packed @atrium/sdk and @atrium/contract (docs/atrium.md).
 COPY vendor vendor
@@ -31,18 +30,16 @@ RUN --mount=type=secret,id=ca,required=false \
     pnpm install --frozen-lockfile --filter @archlens/server...
 COPY apps/server apps/server
 COPY packages packages
-RUN --mount=type=secret,id=ca,required=false \
-    [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
-    pnpm --filter @archlens/server build \
- && pnpm --filter @archlens/server deploy --prod --legacy /out
+# The bundle holds everything the server needs: the image has no node_modules.
+RUN pnpm --filter @archlens/server build \
+ && mkdir /out && echo '{"name":"archlens-server","private":true,"type":"module"}' > /out/package.json
 
 # --- Web UI (static files: built once, on the builder's own platform) ----------
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS web
 WORKDIR /repo
 ENV NODE_EXTRA_CA_CERTS=/run/secrets/ca
-RUN --mount=type=secret,id=ca,required=false \
-    [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
-    npm install -g pnpm@10.28.0 --no-fund --no-audit
+# pnpm itself, in the version and with the hash that package.json names
+RUN corepack enable
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 # The packed @atrium/sdk and @atrium/contract (docs/atrium.md).
 COPY vendor vendor
@@ -75,7 +72,6 @@ ENV NODE_ENV=production \
     ARCHLENS_URL=http://127.0.0.1:3000 \
     DB_SQLITE_PATH=/data/archlens.db
 WORKDIR /app
-COPY --from=server --chown=node:node /out/node_modules ./node_modules
 COPY --from=server --chown=node:node /out/package.json ./package.json
 COPY --from=server --chown=node:node /repo/apps/server/dist ./dist
 COPY --from=web --chown=node:node /repo/apps/web/dist /usr/share/nginx/html

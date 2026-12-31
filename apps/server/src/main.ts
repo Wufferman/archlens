@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './env';
 import { writeFile } from 'node:fs/promises';
 import {
   ConfigError,
@@ -59,11 +59,6 @@ async function main() {
   // Never log credentials: driver and host only.
   log(`Connecting to ${config.db.driver} (${describeTarget(config.db)})`);
   const repo = await connectWithRetry(config.db, { log });
-  if (repo.driver === 'mongodb' && !repo.supportsTransactions) {
-    log(
-      'WARNING: MongoDB is not a replica set; multi-document transactions are unavailable, cascades run as ordered idempotent steps',
-    );
-  }
   // Every night, and before a migration: a copy of the SQLite file, or every row as JSON from the other databases.
   const sqlite = config.db.driver === 'sqlite' ? config.db.sqlitePath : undefined;
   const backups = nightlyBackups({

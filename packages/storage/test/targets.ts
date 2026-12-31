@@ -38,11 +38,10 @@ export function contractTargets(): ContractTarget[] {
       return IndexedDbRepository.open(idbName);
     },
   });
-  const net: [string, 'postgres' | 'mysql' | 'mariadb' | 'mongodb'][] = [
+  const net: [string, 'postgres' | 'mysql' | 'mariadb'][] = [
     ['TEST_POSTGRES_URL', 'postgres'],
     ['TEST_MYSQL_URL', 'mysql'],
     ['TEST_MARIADB_URL', 'mariadb'],
-    ['TEST_MONGODB_URL', 'mongodb'],
   ];
   for (const [env, driver] of net) {
     const url = envUrl(env);

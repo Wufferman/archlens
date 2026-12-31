@@ -311,7 +311,7 @@ export function repositoryContract(target: ContractTarget): void {
       expect((await repo.objects.get(id))?.name).toBe('In tx');
     });
 
-    it('rolls back failed transactions (when supported)', async () => {
+    it('rolls back failed transactions', async () => {
       const s = sampleLandscape();
       await insertSnapshot(repo, s);
       const doomed = { ...s.objects[0]!, id: uuidv7() };
@@ -322,10 +322,8 @@ export function repositoryContract(target: ContractTarget): void {
           throw new Error('boom');
         }),
       ).rejects.toThrow('boom');
-      if (repo.supportsTransactions) {
-        expect(await repo.objects.get(doomed.id)).toBeUndefined();
-        expect(await repo.objects.get(s.objects[1]!.id)).toBeDefined();
-      }
+      expect(await repo.objects.get(doomed.id)).toBeUndefined();
+      expect(await repo.objects.get(s.objects[1]!.id)).toBeDefined();
     });
 
     it('handles bulk inserts larger than one statement', async () => {

@@ -1,6 +1,6 @@
 import type { EntityName } from './types';
 
-/** How a field is stored in SQL. Mongo/IndexedDB/memory store entities as-is. */
+/** How a field is stored in SQL. IndexedDB/memory store entities as-is. */
 export type ColumnKind =
   | 'id'
   /** A primary key that is not a generated id (settings keyed by email address). */
