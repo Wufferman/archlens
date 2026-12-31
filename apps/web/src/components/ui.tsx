@@ -1,4 +1,12 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useCan } from '../store';
 
@@ -26,6 +34,94 @@ export function Button({
     />
   );
 }
+
+/** True inside an opened menu: a menu in a menu then lists its items directly. */
+export const InMenu = createContext(false);
+
+/** A button that opens a small menu. A click on one of its buttons closes it; other fields keep it open. */
+export function Menu({
+  label,
+  title,
+  testId,
+  active,
+  align = 'left',
+  children,
+}: {
+  label: ReactNode;
+  title: string;
+  testId?: string;
+  active?: boolean;
+  align?: 'left' | 'center' | 'right';
+  children: ReactNode;
+}) {
+  const nested = useContext(InMenu);
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    // Not a backdrop: something dragged out of the menu must reach what is behind it.
+    const onDown = (e: PointerEvent) =>
+      !root.current?.contains(e.target as globalThis.Node) && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onDown, true);
+    };
+  }, [open]);
+  if (nested) return <>{children}</>;
+  const side = { left: 'left-0', center: 'left-1/2 -translate-x-1/2', right: 'right-0' }[align];
+  return (
+    <div ref={root} className="relative shrink-0">
+      <button
+        type="button"
+        title={title}
+        aria-label={title}
+        aria-expanded={open}
+        data-testid={testId}
+        className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm font-medium whitespace-nowrap transition ${
+          active || open
+            ? 'bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-200'
+            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+        }`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {label}
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label={title}
+          className={`absolute top-10 z-50 flex w-60 max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900 ${side}`}
+          onClick={(e) => (e.target as HTMLElement).closest('button') && setOpen(false)}
+          onDragEnd={() => setOpen(false)}
+        >
+          <InMenu value={true}>{children}</InMenu>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One choice in a menu, with its keyboard shortcut (or a tick) on the right. */
+export function MenuItem({
+  icon,
+  hint,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: ReactNode; hint?: ReactNode }) {
+  return (
+    <Button variant="ghost" {...props} className="w-full !justify-start text-left">
+      {icon && <span className="flex w-5 shrink-0 justify-center">{icon}</span>}
+      <span className="min-w-0 flex-1">{children}</span>
+      {hint && <span className="text-xs text-slate-400">{hint}</span>}
+    </Button>
+  );
+}
+
+/** A thin line between groups of choices. */
+export const MenuLine = () => <div className="my-1 h-px bg-slate-100 dark:bg-slate-800" />;
 
 export function Modal({
   title,

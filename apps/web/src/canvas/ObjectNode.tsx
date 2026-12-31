@@ -191,7 +191,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             />
           ) : (
             <div
-              className={`truncate text-[15px] font-semibold leading-tight ${o.external ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}
+              className={`box-name truncate text-[15px] font-semibold leading-tight ${o.external ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}
               title={o.name}
             >
               {o.name}
@@ -199,7 +199,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
           )}
           {o.source?.repo && o.source.path && (
             <div
-              className="truncate font-mono text-[10px] text-slate-400"
+              className="detail truncate font-mono text-[10px] text-slate-400"
               title={o.source.path}
               data-testid="code-path"
             >
@@ -207,7 +207,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
             </div>
           )}
           {o.technologies.length > 0 && (
-            <div className="flex flex-wrap gap-1 overflow-hidden" style={{ maxHeight: 20 }}>
+            <div className="detail flex flex-wrap gap-1 overflow-hidden" style={{ maxHeight: 20 }}>
               {o.technologies.slice(0, 4).map((t) => (
                 <span
                   key={t}
@@ -220,7 +220,7 @@ function ObjectNodeInner({ data, selected, width, height }: NodeProps<ObjectFlow
           )}
           {o.description && (
             <p
-              className="line-clamp-2 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400"
+              className="detail line-clamp-2 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400"
               title={o.description}
             >
               {o.description}

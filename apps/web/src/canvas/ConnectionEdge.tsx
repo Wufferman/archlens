@@ -290,6 +290,7 @@ function ConnectionEdgeInner({
               }}
               title={editable ? 'Drag to move the line, double-click to reset it' : undefined}
               data-testid={`edge-label-${data.view.label}`}
+              data-open={emphasised || undefined}
               {...grip}
             >
               {data.stepNumber !== undefined && (
@@ -299,7 +300,7 @@ function ConnectionEdgeInner({
               )}
               <span className="font-medium">{data.view.label || (lifted ? 'implied' : '')}</span>
               {data.view.technology && (
-                <div className="text-[10px] text-slate-400">[{data.view.technology}]</div>
+                <div className="detail text-[10px] text-slate-400">[{data.view.technology}]</div>
               )}
             </div>
           )}

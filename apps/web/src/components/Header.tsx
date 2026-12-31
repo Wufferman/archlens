@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { InMenu, MenuItem } from './ui';
 import { UptimeChip } from './Uptime';
 import { diagramPath, diagramTitle, indexById, ROLE_LABELS, type Diagram } from '@archlens/model';
 import { setTheme, useStore } from '../store';
@@ -116,17 +117,22 @@ export function Breadcrumbs({
 
 export function ThemeToggle() {
   const theme = useStore((s) => s.theme);
+  const toggle = () => setTheme(theme === 'dark' ? 'light' : 'dark');
+  if (useContext(InMenu))
+    return (
+      <MenuItem icon={theme === 'dark' ? '☀︎' : '☾'} onClick={toggle}>
+        {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+      </MenuItem>
+    );
   return (
     <button
       type="button"
       className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
       aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
       title="Toggle dark mode"
-      onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      onClick={toggle}
     >
       {theme === 'dark' ? '☀︎' : '☾'}
-      {/* labelled when folded into the "⋯" menu on narrow screens */}
-      <span className="ml-2 lg:hidden">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
     </button>
   );
 }
@@ -206,7 +212,7 @@ export function HeaderActions({ children }: { children: ReactNode }) {
               className="absolute right-0 top-10 z-50 flex w-60 flex-col items-stretch gap-0.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900 [&>*]:!justify-start [&>*]:text-left"
               onClick={() => setOpen(false)}
             >
-              {children}
+              <InMenu value={true}>{children}</InMenu>
             </div>
           </>
         )}

@@ -1,6 +1,6 @@
 # Architecture rules
 
-Rules keep the architecture as you agreed it. Open a diagram, press **Checks** (or `C`) and **Add a
+Rules keep the architecture as you agreed it. Open a diagram, choose **View → Checks** (or press `C`) and **Add a
 rule**. Every box and line that breaks one is marked in red, on the diagrams above it too, and
 **Checks** lists each place with a click to go there.
 
@@ -20,6 +20,6 @@ rule**. Every box and line that breaks one is marked in red, on the diagrams abo
 
 ## Colours
 
-**Colour** in the toolbar colours the boxes by technology, tag, uptime or code instead of by type.
+**View → Colour by** in the toolbar colours the boxes by technology, tag, uptime or code instead of by type.
 The legend says what each colour means; press an entry to see only its boxes. A box without a value of
 its own takes the most common one of what is inside it.

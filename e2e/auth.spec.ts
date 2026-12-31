@@ -84,7 +84,8 @@ test('an expired session sends you back to sign-in', async ({ page, context }) =
   await expect(page.getByTestId('presence')).toBeAttached(); // live stream connected
   await settled;
   await context.clearCookies();
-  await page.getByRole('button', { name: /^Add System/ }).click(); // writes to the API
+  await page.getByTestId('add-menu').click();
+  await page.getByTestId('add-system').click(); // writes to the API
   await expect(page.getByText('Your session has ended. Please sign in again.')).toBeVisible();
 });
 
@@ -100,7 +101,7 @@ test('roles: people get the default role (viewer) until an admin gives them one'
   await ada.getByRole('button', { name: 'Approve' }).click();
   await expect(ada.getByTestId('node-Webshop')).toBeVisible({ timeout: 20_000 });
   await expect(ada.getByTestId('view-only')).toBeVisible();
-  await expect(ada.getByRole('button', { name: /^Add System/ })).toHaveCount(0);
+  await expect(ada.getByTestId('add-menu')).toHaveCount(0);
   await ada.getByTestId('user-menu').click();
   await expect(ada.getByTestId('my-role')).toHaveText('Role: Viewer');
   await ada.waitForTimeout(200);
@@ -127,7 +128,7 @@ test('roles: people get the default role (viewer) until an admin gives them one'
   await ada.reload();
   await expect(ada.getByTestId('node-Webshop')).toBeVisible({ timeout: 20_000 });
   await expect(ada.getByTestId('view-only')).toHaveCount(0);
-  await expect(ada.getByRole('button', { name: /^Add System/ })).toBeVisible();
+  await expect(ada.getByTestId('add-menu')).toBeVisible();
   await adaCtx.close();
   await aliceCtx.close();
 });

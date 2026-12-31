@@ -28,8 +28,15 @@ export async function exportDiagramImage(
     },
     filter: (el: HTMLElement) => !el.classList?.contains('react-flow__handle'),
   };
-  const dataUrl =
-    format === 'png' ? await toPng(viewport, options) : await toSvg(viewport, options);
+  // The picture is full size, so it has all the detail, also when the screen is zoomed out.
+  const far = viewport.closest('[data-far]');
+  far?.removeAttribute('data-far');
+  let dataUrl: string;
+  try {
+    dataUrl = format === 'png' ? await toPng(viewport, options) : await toSvg(viewport, options);
+  } finally {
+    far?.setAttribute('data-far', 'true');
+  }
   const blob = await (await fetch(dataUrl)).blob();
   downloadBlob(blob, `${fileBase}.${format}`);
 }

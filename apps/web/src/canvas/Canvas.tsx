@@ -68,6 +68,8 @@ import { bundleEdges, type BundleBox, type BundleJoints } from '../lib/bundles';
 const nodeTypes = { object: ObjectNode, boundary: BoundaryNode, zone: ZoneNode, ghost: GhostNode };
 const edgeTypes = { connection: ConnectionEdge };
 export const DRAG_OBJECT = 'application/x-archlens-object';
+/** Further out than this, boxes show only name and status and lines only their label (see index.css). */
+const DETAIL_ZOOM = 0.7;
 export const DRAG_TYPE = 'application/x-archlens-type';
 const NO_ACTIVITY: CodeActivity = {};
 const BOUNDARY_ID = '__boundary';
@@ -799,6 +801,7 @@ export function Canvas({ diagramId, readOnly = false, onZoomInto, onZoomIntoCode
     <div
       ref={wrapper}
       style={{ '--zoom': zoom } as CSSProperties}
+      data-far={zoom < DETAIL_ZOOM || undefined}
       className="relative h-full w-full"
       onDragOver={onDragOver}
       onDrop={onDrop}
