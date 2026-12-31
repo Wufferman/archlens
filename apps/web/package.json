@@ -15,7 +15,7 @@
     "@archlens/core": "workspace:*",
     "@archlens/model": "workspace:*",
     "@archlens/storage": "workspace:*",
-    "@xyflow/react": "^12.12.1",
+    "@xyflow/react": "^13.1.0",
     "elkjs": "^0.10.2",
     "html-to-image": "1.11.11",
     "react": "^19.3.1",
