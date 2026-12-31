@@ -88,7 +88,7 @@ A complex landscape: one system of the demo's Retail Group, with what calls it a
   answer with a preview.
 - **Export.** SVG and PNG per diagram; JSON for whole landscapes (versioned format, importable into
   any archlens, any database); read-only share links.
-- **Five databases.** SQLite (default), PostgreSQL, MySQL, MariaDB and MongoDB behind one
+- **Four databases.** SQLite (default), PostgreSQL, MySQL and MariaDB behind one
   repository interface, all running the same contract tests.
 - **Safe upgrades.** Versioned, append-only migrations, an automatic backup before every schema
   upgrade, and a refusal to start against a newer schema. See [UPGRADING.md](UPGRADING.md).
@@ -139,7 +139,6 @@ To run against another database, start its profile. The server finds it automati
 docker compose --profile postgres up --build
 docker compose --profile mysql up --build
 docker compose --profile mariadb up --build
-docker compose --profile mongodb up --build
 ```
 
 `GET /api/health` reports which driver is in use. The credentials in `docker-compose.yml` are
@@ -195,7 +194,7 @@ becomes a pre-release and does not move `stable`. `/api/health` reports the vers
 
 ### Development
 
-Requires Node 22 and pnpm 10.
+Requires Node 24.7 or newer (or 26) and pnpm 10.
 
 ```bash
 pnpm install
@@ -239,13 +238,6 @@ DB_PORT=3306
 DB_NAME=archlens
 DB_USER=archlens
 DB_PASSWORD_FILE=/run/secrets/db_password
-```
-
-**MongoDB** (a replica set enables multi-document transactions; a standalone server works too,
-with ordered, idempotent cascades)
-
-```bash
-DATABASE_URL=mongodb://archlens:secret@mongo.internal:27017/archlens?replicaSet=rs0&authSource=admin
 ```
 
 Other settings:
@@ -381,14 +373,14 @@ into the web container. See [docs/white-labeling.md](docs/white-labeling.md).
 ## Architecture
 
 ```
-apps/web        React + Vite + @xyflow/react + Zustand + Tailwind. Talks to a DataClient:
+apps/web        React + Vite + @xyflow/react + Tailwind. Talks to a DataClient:
                   HttpClient (REST) when self-hosted, LocalClient (core + IndexedDB) in the demo.
 apps/server     Fastify REST API, MCP endpoint (/mcp), config, startup migrations and backups.
 packages/mcp    MCP server (tools, resources, prompts) over core services or the REST API.
 packages/core   Application services: every mutation, cascade, import/export and sync.
                   Returns change sets the UI applies (and undoes). Runs on the server AND in the browser.
 packages/storage Repository interface + adapters: SQL via Kysely (SQLite, PostgreSQL, MySQL,
-                  MariaDB), MongoDB, IndexedDB and memory. Shared contract tests.
+                  MariaDB), IndexedDB and memory. Shared contract tests.
 packages/model  Pure domain: Zod schemas, C4 rules, cascade plans, connection lifting, delivery
                   view, impact and resilience analysis, sync planner, export format and
                   upgraders, demo data.
@@ -396,7 +388,7 @@ packages/model  Pure domain: Zod schemas, C4 rules, cascade plans, connection li
 
 ```
  browser ── DataClient ──┬── HttpClient ── REST /api ──┐
-                         │                             ├── core ── Repository ── SQLite | Postgres | MySQL | MariaDB | MongoDB
+                         │                             ├── core ── Repository ── SQLite | Postgres | MySQL | MariaDB
  AI agent ── MCP /mcp ───┼─────────────────────────────┘
                          └── LocalClient ── core ── IndexedDB   (static demo, GitHub Pages)
 ```

@@ -4,7 +4,7 @@ import { FORBIDDEN_IN_BROWSER } from '../vite.config';
 
 describe('browser bundle stays free of Node database drivers', () => {
   it('forbids every server driver', () => {
-    for (const m of ['pg', 'mysql2', 'better-sqlite3', 'mongodb', '@archlens/storage/node']) {
+    for (const m of ['pg', 'mysql2', 'node:sqlite', '@archlens/storage/node']) {
       expect(FORBIDDEN_IN_BROWSER).toContain(m);
     }
   });
@@ -16,7 +16,7 @@ describe('browser bundle stays free of Node database drivers', () => {
         new URL(`../../../packages/storage/src/${f}`, import.meta.url),
         'utf8',
       );
-      for (const m of ['pg', 'mysql2', 'better-sqlite3', 'mongodb', 'kysely', 'node:']) {
+      for (const m of ['pg', 'mysql2', 'node:sqlite', 'kysely', 'node:']) {
         expect(src).not.toMatch(new RegExp(`from '${m}`));
       }
     }
@@ -27,7 +27,7 @@ describe('browser bundle stays free of Node database drivers', () => {
     if (!existsSync(dir)) return;
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.js'))) {
       const src = readFileSync(new URL(f, dir), 'utf8');
-      expect(src).not.toMatch(/better-sqlite3|pg-protocol|mysql2\/promise|MongoClient/);
+      expect(src).not.toMatch(/DatabaseSync|pg-protocol|mysql2\/promise/);
     }
   });
 });

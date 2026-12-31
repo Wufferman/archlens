@@ -14,18 +14,14 @@
   },
   "dependencies": {
     "@archlens/model": "workspace:*",
-    "better-sqlite3": "^12.4.0",
-    "idb": "^8.0.0",
-    "kysely": "^0.28.8",
-    "mongodb": "^6.20.0",
-    "mysql2": "^3.15.0",
-    "pg": "^8.16.0",
-    "zod": "^4.1.0"
+    "kysely": "^0.28.21",
+    "mysql2": "^3.27.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/pg": "^8.15.0",
-    "fake-indexeddb": "^6.2.0",
-    "tsx": "^4.23.15"
+    "@types/pg": "^8.23.1",
+    "fake-indexeddb": "^6.2.9",
+    "tsx": "^4.23.16"
   }
 }

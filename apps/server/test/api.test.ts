@@ -35,7 +35,7 @@ describe('REST API', () => {
   it('reports health and the active driver', async () => {
     const r = await call('GET', '/api/health');
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ status: 'ok', driver: 'sqlite', transactions: true });
+    expect(r.body).toMatchObject({ status: 'ok', driver: 'sqlite' });
   });
 
   it('runs a full modelling workflow', async () => {

@@ -18,22 +18,13 @@
     "@archlens/model": "workspace:*",
     "@archlens/storage": "workspace:*",
     "@atrium/sdk": "file:../../vendor/atrium/atrium-sdk-0.4.0.tgz",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "better-sqlite3": "^12.4.0",
-    "dotenv": "^17.2.0",
-    "fastify": "^5.6.0",
-    "kysely": "^0.28.20",
-    "mongodb": "^6.20.0",
-    "mysql2": "^3.15.0",
-    "pg": "^8.16.0",
+    "fastify": "^5.12.10",
     "pino": "^10.4.0",
-    "prom-client": "^15.1.3",
-    "zod": "^4.1.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "jose": "^6.3.1",
-    "tsx": "^4.20.0"
+    "tsx": "^4.23.16"
   }
 }

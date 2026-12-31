@@ -11,7 +11,6 @@ export * from './spec';
 export * from './config';
 export { MemoryRepository } from './memory';
 export { SqlRepository } from './sql';
-export { MongoRepository } from './mongo';
 
 /** Create (but do not connect/migrate) a repository for the configured driver. */
 export async function createRepository(config: DatabaseConfig): Promise<Repository> {
@@ -19,13 +18,10 @@ export async function createRepository(config: DatabaseConfig): Promise<Reposito
   switch (config.driver) {
     case 'sqlite': {
       const { SqliteDialect } = await import('kysely');
-      const { default: Database } = await import('better-sqlite3');
+      const { openSqlite } = await import('./sqlite');
       const path = config.sqlitePath ?? ':memory:';
       if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-      const database = new Database(path);
-      database.pragma('journal_mode = WAL');
-      database.pragma('foreign_keys = ON');
-      return new SqlRepository('sqlite', new SqliteDialect({ database }));
+      return new SqlRepository('sqlite', new SqliteDialect({ database: openSqlite(path) }));
     }
     case 'postgres': {
       const { PostgresDialect } = await import('kysely');
@@ -44,12 +40,6 @@ export async function createRepository(config: DatabaseConfig): Promise<Reposito
       const uri = config.url!.replace(/^mariadb:/, 'mysql:');
       const pool = createPool({ uri, connectionLimit: 10, timezone: 'Z', supportBigNumbers: true });
       return new SqlRepository(config.driver, new MysqlDialect({ pool }));
-    }
-    case 'mongodb': {
-      const { MongoClient } = await import('mongodb');
-      const { MongoRepository } = await import('./mongo');
-      const client = new MongoClient(config.url!, { serverSelectionTimeoutMS: 5000 });
-      return new MongoRepository(client);
     }
   }
 }
@@ -78,10 +68,6 @@ export async function connectWithRetry(
     let repo: Repository | undefined;
     try {
       repo = await createRepository(config);
-      if (repo.driver === 'mongodb') {
-        const { MongoRepository } = await import('./mongo');
-        if (repo instanceof MongoRepository) await repo.detectCapabilities();
-      }
       await repo.ping();
       return repo;
     } catch (err) {
@@ -112,7 +98,7 @@ export async function resolveAutoDriver(
   for (const c of candidates) {
     let host: string;
     try {
-      host = new URL(c.url.replace(/^mongodb\+srv:/, 'mongodb:')).hostname;
+      host = new URL(c.url).hostname;
     } catch {
       continue;
     }
@@ -146,7 +132,7 @@ export interface PrepareResult {
  *  1. refuse to run against a database migrated by a newer archlens (SchemaTooNewError);
  *  2. if migrations are pending and the database holds data, write a full backup first
  *     (raw rows of every archlens table as JSON; for SQLite also a consistent copy of the file);
- *  3. apply pending migrations in order (each runs once; Kysely/Mongo record what was applied).
+ *  3. apply pending migrations in order (each runs once; Kysely records what was applied).
  * With autoMigrate=false and pending migrations, it stops with instructions instead of running an
  * app version against a schema it does not match.
  */

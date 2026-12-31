@@ -3,12 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import 'fake-indexeddb/auto';
-import { openDB } from 'idb';
 import { sql, type Kysely } from 'kysely';
 import { buildDemoLandscape, integrityProblems, type LandscapeSnapshot } from '@archlens/model';
 import { connectWithRetry, prepareDatabase, SchemaTooNewError, type Repository } from '../src/node';
 import { SQL_MIGRATIONS } from '../src/sql-migrations';
-import { MONGO_MIGRATIONS } from '../src/mongo';
+import { finished, openDatabase } from '../src/idb';
 import { DatabaseBlockedError, IndexedDbRepository, openBrowserRepository } from '../src/indexeddb';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'archlens-upgrade-'));
@@ -48,8 +47,6 @@ describe('upgrading installed databases', () => {
     expect(new Set(names).size).toBe(names.length);
     expect([...names].sort()).toEqual(names);
     for (const n of names) expect(n).toMatch(/^\d{4}_[a-z0-9_]+$/);
-    const versions = MONGO_MIGRATIONS.map((m) => m.version);
-    expect(versions).toEqual(versions.map((_, i) => i + 1));
   });
 
   it('there is a golden database for the latest schema', () => {
@@ -185,7 +182,7 @@ describe('upgrading installed databases', () => {
       'diagramConnections',
       'flows',
     ];
-    const old = await openDB(name, 1, {
+    const old = await openDatabase(name, 1, {
       upgrade(d) {
         for (const n of v1Stores) {
           const st = d.createObjectStore(n, { keyPath: 'id' });
@@ -198,9 +195,9 @@ describe('upgrading installed databases', () => {
     for (const n of v1Stores) {
       const rows =
         n === 'landscapes' ? [s.landscape] : (s as never as Record<string, unknown[]>)[n]!;
-      for (const r of rows) await tx.objectStore(n).put(r);
+      for (const r of rows) tx.objectStore(n).put(r);
     }
-    await tx.done;
+    await finished(tx);
     old.close();
     const repo = await IndexedDbRepository.open(name);
     const after = await snapshotOf(repo);
@@ -227,7 +224,7 @@ describe('upgrading installed databases', () => {
       'deployments',
       'hosts',
     ];
-    const old = await openDB(name, 3, {
+    const old = await openDatabase(name, 3, {
       upgrade(d) {
         for (const n of stores) {
           const st = d.createObjectStore(n, { keyPath: 'id' });
@@ -237,13 +234,13 @@ describe('upgrading installed databases', () => {
     });
     const s = buildDemoLandscape();
     const tx = old.transaction(['landscapes', 'pipelines'], 'readwrite');
-    await tx.objectStore('landscapes').put(s.landscape);
+    tx.objectStore('landscapes').put(s.landscape);
     for (const p of s.pipelines) {
       const legacy: Record<string, unknown> = { ...p };
       delete legacy.deployProvider;
-      await tx.objectStore('pipelines').put(legacy);
+      tx.objectStore('pipelines').put(legacy);
     }
-    await tx.done;
+    await finished(tx);
     old.close();
     const repo = await IndexedDbRepository.open(name);
     const pipelines = await repo.pipelines.list(s.landscape.id);
@@ -271,7 +268,7 @@ describe('upgrading installed databases', () => {
       'settings',
       'commits',
     ];
-    const old = await openDB(name, 7, {
+    const old = await openDatabase(name, 7, {
       upgrade(d) {
         for (const n of stores) {
           const st = d.createObjectStore(n, { keyPath: 'id' });
@@ -289,9 +286,9 @@ describe('upgrading installed databases', () => {
       hidden: true,
     };
     const tx = old.transaction(['landscapes', 'diagramConnections'], 'readwrite');
-    await tx.objectStore('landscapes').put(s.landscape);
-    await tx.objectStore('diagramConnections').put(legacy);
-    await tx.done;
+    tx.objectStore('landscapes').put(s.landscape);
+    tx.objectStore('diagramConnections').put(legacy);
+    await finished(tx);
     old.close();
     const repo = await IndexedDbRepository.open(name);
     expect(await repo.diagramConnections.list(s.landscape.id)).toEqual([
@@ -339,7 +336,7 @@ describe('upgrading installed databases', () => {
       'settings',
       'commits',
     ];
-    const old = await openDB(name, 8, {
+    const old = await openDatabase(name, 8, {
       upgrade(d) {
         for (const n of stores) {
           const st = d.createObjectStore(n, { keyPath: 'id' });
@@ -351,9 +348,9 @@ describe('upgrading installed databases', () => {
     const s = buildDemoLandscape();
     const { source: _, ...legacy } = s.objects[0]!;
     const tx = old.transaction(['landscapes', 'objects'], 'readwrite');
-    await tx.objectStore('landscapes').put(s.landscape);
-    await tx.objectStore('objects').put(legacy);
-    await tx.done;
+    tx.objectStore('landscapes').put(s.landscape);
+    tx.objectStore('objects').put(legacy);
+    await finished(tx);
     old.close();
     const repo = await IndexedDbRepository.open(name);
     expect(await repo.objects.list(s.landscape.id)).toEqual([
@@ -364,7 +361,7 @@ describe('upgrading installed databases', () => {
 
   it('browser storage refuses a database written by a newer version instead of wiping it', async () => {
     const name = `future-${Date.now()}`;
-    const db = await openDB(name, 99, {
+    const db = await openDatabase(name, 99, {
       upgrade: (d) => void d.createObjectStore('landscapes', { keyPath: 'id' }),
     });
     db.close();
@@ -375,7 +372,7 @@ describe('upgrading installed databases', () => {
   it('an old tab that ignores the upgrade request gives a clear error instead of loading forever', async () => {
     const name = `blocked-${Date.now()}`;
     // An old version holds the database open and never closes it (a frozen background tab).
-    const old = await openDB(name, 1, {
+    const old = await openDatabase(name, 1, {
       upgrade: (d) => void d.createObjectStore('landscapes', { keyPath: 'id' }),
     });
     await expect(IndexedDbRepository.open(name, { blockedTimeoutMs: 50 })).rejects.toBeInstanceOf(
@@ -391,7 +388,7 @@ describe('upgrading installed databases', () => {
     const name = `versionchange-${Date.now()}`;
     let told = 0;
     const repo = await IndexedDbRepository.open(name, { onVersionChange: () => told++ });
-    const newer = await openDB(name, 999);
+    const newer = await openDatabase(name, 999);
     expect(told).toBe(1);
     newer.close();
     await repo.close();

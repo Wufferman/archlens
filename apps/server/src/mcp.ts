@@ -3,7 +3,6 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Services } from '@archlens/core';
 import type { McpBackend } from '@archlens/mcp';
 import type * as McpTools from '@archlens/mcp';
-import type * as McpHttp from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { can, type Role } from '@archlens/model';
 
 /** Header values are ASCII: names with other characters arrive URI-encoded. */
@@ -21,13 +20,9 @@ function tokenMatches(header: string | undefined, token: string): boolean {
   return given.length === wanted.length && timingSafeEqual(given, wanted);
 }
 
-/** The MCP SDK and tools, loaded at the first MCP request: an archlens nobody's agent uses saves the memory. */
-let mcpModules: Promise<[typeof McpTools, typeof McpHttp]> | undefined;
-const loadMcp = () =>
-  (mcpModules ??= Promise.all([
-    import('@archlens/mcp'),
-    import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
-  ]));
+/** The MCP tools, loaded at the first MCP request: an archlens nobody's agent uses saves the memory. */
+let mcpModule: Promise<typeof McpTools> | undefined;
+const loadMcp = () => (mcpModule ??= import('@archlens/mcp'));
 
 /**
  * MCP over Streamable HTTP at POST /mcp, stateless: every request gets a fresh MCP server bound to
@@ -65,6 +60,12 @@ export function registerMcpRoute(
       });
     if (!viaAtrium && options.token && !tokenMatches(req.headers.authorization, options.token))
       return deny(reply);
+    // JSON only: a web page can send other types here without the browser asking this server first.
+    if (!req.headers['content-type']?.startsWith('application/json'))
+      return reply.status(415).send({
+        error: 'UNSUPPORTED_MEDIA_TYPE',
+        message: 'Content-Type must be application/json',
+      });
     const backend: McpBackend = {
       ...services,
       map: options.map ?? (async () => ({ local: await services.workspace() })),
@@ -77,23 +78,22 @@ export function registerMcpRoute(
     const fallback =
       (typeof header === 'string' ? header : undefined) ??
       (typeof query.landscape === 'string' ? query.landscape : undefined);
-    const [{ createArchlensMcpServer }, { StreamableHTTPServerTransport }] = await loadMcp();
+    const { createArchlensMcpServer, PROTOCOL_VERSIONS } = await loadMcp();
+    const version = req.headers['mcp-protocol-version'];
+    if (version !== undefined && !PROTOCOL_VERSIONS.includes(String(version)))
+      return reply.status(400).send({
+        error: 'BAD_REQUEST',
+        message: `Unsupported MCP-Protocol-Version. Supported: ${PROTOCOL_VERSIONS.join(', ')}`,
+      });
     const server = createArchlensMcpServer(backend, {
       name: options.name,
       can: (permission) => can(role, permission),
       defaultLandscape: fallback ? safeDecode(fallback).slice(0, 200) : undefined,
     });
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    reply.hijack();
-    reply.raw.on('close', () => {
-      void transport.close();
-      void server.close();
-    });
-    await server.connect(transport);
-    await transport.handleRequest(req.raw, reply.raw, req.body);
+    const answer = await server.handle(req.body);
+    // Only notifications: nothing to say.
+    if (!answer) return reply.status(202).send();
+    return reply.status('id' in answer && answer.id === null ? 400 : 200).send(answer);
   });
 
   // Stateless server: no SSE stream to resume and no session to delete.

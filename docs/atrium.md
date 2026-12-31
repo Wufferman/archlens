@@ -29,8 +29,7 @@ themselves; approve them in Atrium and give yourself roles. It also shows sign-i
    administrator creates a separate client secret on archlens's page in Atrium, set it as `ATRIUM_CLIENT_SECRET`.)
 
 Atrium signs the tokens and events it sends archlens with ML-DSA-65, which is quantum safe, and archlens accepts
-nothing else. That needs Node 24.7 or later (the images have it); on an older Node, archlens stops at start-up when
-`ATRIUM_URL` is set. See Atrium's
+nothing else. See Atrium's
 [QUANTUM-SAFETY.md](https://github.com/wufferman/atrium/blob/main/docs/QUANTUM-SAFETY.md).
 
 Run archlens and Atrium on subdomains of the same domain (`atrium.example.com`, `archlens.example.com`), so the

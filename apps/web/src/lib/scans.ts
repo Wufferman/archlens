@@ -3,7 +3,7 @@
  * many can run in one go. This mirrors the current person's scans in the open landscape, asking how far they are
  * every two seconds while any is running, and says when one is ready.
  */
-import { create } from 'zustand';
+import { createStore } from './create-store';
 import type { ScanJobInfo } from '@archlens/core';
 import { client, errorMessage, toast, useStore } from '../store';
 
@@ -14,7 +14,7 @@ interface ScansState {
   review: string | null;
 }
 
-export const useScans = create<ScansState>(() => ({ landscapeId: null, jobs: [], review: null }));
+export const useScans = createStore<ScansState>({ landscapeId: null, jobs: [], review: null });
 
 const active = (j: ScanJobInfo) => j.state === 'queued' || j.state === 'running';
 let timer: ReturnType<typeof setTimeout> | undefined;

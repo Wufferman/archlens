@@ -174,7 +174,6 @@ export interface MemoryRepositoryOptions {
  */
 export class MemoryRepository implements Repository {
   readonly driver: DriverName;
-  readonly supportsTransactions = true;
   protected tables: Tables;
   private readonly mutex = new Mutex();
   private readonly onCommit?: (changes: CommitSet) => Promise<void>;

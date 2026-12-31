@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { DriverName } from './types';
 
-export const SERVER_DRIVERS = ['sqlite', 'postgres', 'mysql', 'mariadb', 'mongodb'] as const;
+export const SERVER_DRIVERS = ['sqlite', 'postgres', 'mysql', 'mariadb'] as const;
 export type ServerDriver = (typeof SERVER_DRIVERS)[number];
 
 export interface DatabaseConfig {
@@ -37,8 +37,6 @@ const SCHEMES: Record<string, ServerDriver> = {
   postgresql: 'postgres',
   mysql: 'mysql',
   mariadb: 'mariadb',
-  mongodb: 'mongodb',
-  'mongodb+srv': 'mongodb',
   sqlite: 'sqlite',
   file: 'sqlite',
 };
@@ -48,7 +46,6 @@ const DEFAULT_PORTS: Record<ServerDriver, number> = {
   postgres: 5432,
   mysql: 3306,
   mariadb: 3306,
-  mongodb: 27017,
 };
 
 export class ConfigError extends Error {
@@ -63,7 +60,7 @@ export function driverFromUrl(url: string): ServerDriver {
   const driver = SCHEMES[scheme];
   if (!driver) {
     throw new ConfigError(
-      `Cannot infer DB_DRIVER from DATABASE_URL scheme "${scheme}:". Use postgres://, mysql://, mariadb://, mongodb:// or set DB_DRIVER.`,
+      `Cannot infer DB_DRIVER from DATABASE_URL scheme "${scheme}:". Use postgres://, mysql://, mariadb:// or set DB_DRIVER.`,
     );
   }
   return driver;
@@ -184,7 +181,7 @@ export function describeTarget(
 ): string {
   if (config.driver === 'sqlite') return config.sqlitePath ?? '';
   try {
-    const u = new URL(config.url!.replace(/^mongodb\+srv:/, 'mongodb:'));
+    const u = new URL(config.url!);
     return `${u.hostname}${u.port ? `:${u.port}` : ''}`;
   } catch {
     return '(unparseable url)';

@@ -1,4 +1,3 @@
-import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   AGENT_TASKS,
@@ -28,7 +27,7 @@ import {
   resolveSource,
 } from '@archlens/model';
 import type { McpBackend } from './backend';
-import { leanToolSchema } from './lean-schema';
+import { McpServer, type ToolConfig, type ToolResult } from './protocol';
 
 export const MCP_SERVER_VERSION = '0.3.0';
 
@@ -53,11 +52,6 @@ const LANDSCAPE_TOOLS = new Set(['create_landscape']);
  * (a whole big landscape) can otherwise fill an agent's context.
  */
 export const MAX_ANSWER_CHARS = 50_000;
-
-type ToolResult = {
-  content: { type: 'text'; text: string }[];
-  isError?: boolean;
-};
 
 const text = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] });
 
@@ -183,29 +177,22 @@ export function createArchlensMcpServer(
   const product = options.name ?? 'archlens';
   const server = new McpServer(
     { name: product, version: options.version ?? MCP_SERVER_VERSION },
-    {
-      instructions: `${product} holds a C4 architecture model (actors, systems, apps, stores, components, connections), its delivery (repositories, pipelines, environments) and infrastructure (hosts). Read with describe_landscape (use depth/scope on big landscapes), search_model and get_object; change with sync_model (declarative, idempotent) or the single-object tools. Refer to objects by path ("System/App"). People watching see your changes live. All your changes for one request become one history commit: pass commit_message to your last sync_model, or call finish_change when done.`,
-    },
+    `${product} holds a C4 architecture model (actors, systems, apps, stores, components, connections), its delivery (repositories, pipelines, environments) and infrastructure (hosts). Read with describe_landscape (use depth/scope on big landscapes), search_model and get_object; change with sync_model (declarative, idempotent) or the single-object tools. Refer to objects by path ("System/App"). People watching see your changes live. All your changes for one request become one history commit: pass commit_message to your last sync_model, or call finish_change when done.`,
   );
 
-  // Offer only the tools this caller's role allows.
-  if (options.can) {
-    const can = options.can;
-    const register = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
-    (server as unknown as { registerTool: (...a: unknown[]) => unknown }).registerTool = (
-      ...args: unknown[]
-    ) => {
-      const name = args[0] as string;
-      const readOnly = (args[1] as { annotations?: { readOnlyHint?: boolean } }).annotations
-        ?.readOnlyHint;
-      const needed: Permission = readOnly
-        ? 'read'
-        : LANDSCAPE_TOOLS.has(name)
-          ? 'manageLandscapes'
-          : 'edit';
-      return can(needed) ? register(...args) : undefined;
-    };
-  }
+  /** Offers a tool, unless this caller's role does not allow it. */
+  const tool = <S extends z.ZodRawShape>(
+    name: string,
+    config: ToolConfig<S>,
+    run: (args: z.output<z.ZodObject<S>>) => Promise<ToolResult>,
+  ) => {
+    const needed: Permission = config.annotations?.readOnlyHint
+      ? 'read'
+      : LANDSCAPE_TOOLS.has(name)
+        ? 'manageLandscapes'
+        : 'edit';
+    if (!options.can || options.can(needed)) server.registerTool(name, config, run);
+  };
 
   async function landscape(ref?: string): Promise<Landscape> {
     const all = await backend.landscapes.list();
@@ -229,7 +216,7 @@ export function createArchlensMcpServer(
 
   // --- read tools ------------------------------------------------------------
 
-  server.registerTool(
+  tool(
     'list_landscapes',
     {
       title: 'List landscapes',
@@ -248,7 +235,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'describe_landscape',
     {
       title: 'Describe a landscape',
@@ -286,7 +273,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'get_landscape_spec',
     {
       title: 'Get the model as a sync spec',
@@ -319,7 +306,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'analyze_impact',
     {
       title: 'What if it fails?',
@@ -348,7 +335,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'get_landscape_map',
     {
       title: 'Landscape map',
@@ -364,7 +351,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'search_model',
     {
       title: 'Search the model',
@@ -400,7 +387,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'get_object',
     {
       title: 'Get an object',
@@ -472,7 +459,7 @@ export function createArchlensMcpServer(
       : `Nothing to commit in ${name}: no open change of yours.`;
   }
 
-  server.registerTool(
+  tool(
     'sync_model',
     {
       title: 'Sync the model (declarative)',
@@ -515,7 +502,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'finish_change',
     {
       title: 'Finish (commit) your change',
@@ -534,7 +521,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'create_landscape',
     {
       title: 'Create a landscape',
@@ -551,7 +538,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'create_object',
     {
       title: 'Create an object',
@@ -574,7 +561,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'update_object',
     {
       title: 'Update an object',
@@ -600,7 +587,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'create_connection',
     {
       title: 'Connect two objects',
@@ -626,7 +613,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'update_connection',
     {
       title: 'Update a connection',
@@ -648,7 +635,7 @@ export function createArchlensMcpServer(
       }),
   );
 
-  server.registerTool(
+  tool(
     'delete',
     {
       title: 'Delete something',
@@ -688,10 +675,6 @@ export function createArchlensMcpServer(
       }),
   );
 
-  // Advertise lean schemas: validation keywords and long $refs cost agents tokens on every turn
-  // and tell them nothing (the server still validates every call with the full schema).
-  leanToolSchema(server);
-
   // --- resources -----------------------------------------------------------
 
   server.registerResource(
@@ -702,33 +685,15 @@ export function createArchlensMcpServer(
       description: 'How to describe architecture for sync_model, with an example',
       mimeType: 'text/markdown',
     },
-    async (uri) => ({
-      contents: [{ uri: uri.href, mimeType: 'text/markdown', text: SYNC_FORMAT_GUIDE }],
-    }),
+    async () => SYNC_FORMAT_GUIDE,
   );
 
   server.registerResource(
     'landscapes',
     'archlens://landscapes',
     { title: 'Landscapes', description: 'All landscapes', mimeType: 'application/json' },
-    async (uri) => ({
-      contents: [
-        {
-          uri: uri.href,
-          mimeType: 'application/json',
-          text: JSON.stringify(await backend.landscapes.list(), null, 2),
-        },
-      ],
-    }),
+    async () => JSON.stringify(await backend.landscapes.list(), null, 2),
   );
-
-  const listLandscapeResources = (suffix: string, mimeType: string) => async () => ({
-    resources: (await backend.landscapes.list()).map((l) => ({
-      uri: `archlens://landscapes/${l.id}/${suffix}`,
-      name: `${l.name} (${suffix})`,
-      mimeType,
-    })),
-  });
 
   const views: [string, string, string, (id: string) => Promise<string>][] = [
     [
@@ -761,15 +726,18 @@ export function createArchlensMcpServer(
     ],
   ];
   for (const [suffix, mimeType, description, read] of views) {
-    server.registerResource(
+    server.registerTemplate(
       `landscape-${suffix}`,
-      new ResourceTemplate(`archlens://landscapes/{id}/${suffix}`, {
-        list: listLandscapeResources(suffix, mimeType),
-      }),
+      `archlens://landscapes/{id}/${suffix}`,
       { title: `Landscape ${suffix}`, description, mimeType },
-      async (uri, vars) => ({
-        contents: [{ uri: uri.href, mimeType, text: await read(String(vars.id)) }],
-      }),
+      {
+        list: async () =>
+          (await backend.landscapes.list()).map((l) => ({
+            id: l.id,
+            name: `${l.name} (${suffix})`,
+          })),
+        read,
+      },
     );
   }
 
@@ -779,46 +747,26 @@ export function createArchlensMcpServer(
     AgentTask,
     (typeof AGENT_TASKS)[AgentTask],
   ][]) {
-    server.registerPrompt(
-      task,
-      {
-        title: meta.title,
-        description: meta.description,
-        argsSchema: {
-          landscape: z.string().optional().describe('Landscape id or name'),
-          focus: z.string().optional().describe('Optional focus, e.g. "only the payments service"'),
-        },
+    server.registerPrompt(task, {
+      title: meta.title,
+      description: meta.description,
+      arguments: {
+        landscape: 'Landscape id or name',
+        focus: 'Optional focus, e.g. "only the payments service"',
       },
-      async ({ landscape: l, focus }) => {
-        let name = l ?? 'the landscape';
-        let id = l;
-        try {
-          const found = await landscape(l);
-          name = found.name;
-          id = found.id;
-        } catch {
-          /* the agent can still pick one */
-        }
-        return {
-          messages: [
-            {
-              role: 'user' as const,
-              content: {
-                type: 'text' as const,
-                text: buildAgentPrompt({
-                  task,
-                  mode: 'mcp',
-                  landscapeName: name,
-                  landscapeId: id,
-                  focus,
-                  productName: product,
-                }),
-              },
-            },
-          ],
-        };
+      text: async ({ landscape: l, focus }) => {
+        // Without one that is found, the agent can still pick it.
+        const found = await landscape(l).catch(() => null);
+        return buildAgentPrompt({
+          task,
+          mode: 'mcp',
+          landscapeName: found?.name ?? l ?? 'the landscape',
+          landscapeId: found?.id ?? l,
+          focus,
+          productName: product,
+        });
       },
-    );
+    });
   }
 
   return server;

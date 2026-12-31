@@ -1,5 +1,3 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-
 /** Keywords that only validate; the server checks them, the agent does not need to read them. */
 const VALIDATION_ONLY = new Set([
   '$schema',
@@ -15,7 +13,7 @@ const VALIDATION_ONLY = new Set([
   'format',
 ]);
 
-type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 
 function pointer(root: Json, ref: string): Json | undefined {
   let node: Json | undefined = root;
@@ -30,7 +28,7 @@ function pointer(root: Json, ref: string): Json | undefined {
 
 /**
  * A JSON Schema without validation-only keywords, with `$ref`s inlined when the target is
- * smaller than the reference itself (zod-to-json-schema writes long refs for repeated strings).
+ * smaller than the reference itself (zod writes long refs for repeated strings).
  */
 export function leanSchema(schema: Json, root: Json = schema, depth = 0): Json {
   if (Array.isArray(schema)) return schema.map((x) => leanSchema(x, root, depth));
@@ -53,29 +51,4 @@ export function leanSchema(schema: Json, root: Json = schema, depth = 0): Json {
         : leanSchema(v, root, depth);
   }
   return out;
-}
-
-type Handler = (
-  request: unknown,
-  extra: unknown,
-) => Promise<{ tools: { inputSchema: Json; execution?: { taskSupport?: string } }[] }>;
-
-/** Make the server's tools/list answer use lean input schemas. */
-export function leanToolSchema(server: McpServer) {
-  const handlers = (server.server as unknown as { _requestHandlers?: Map<string, Handler> })
-    ._requestHandlers;
-  const list = handlers?.get('tools/list');
-  if (!handlers || !list) return; // no tools (or an SDK that changed): leave it as is
-  handlers.set('tools/list', async (request, extra) => {
-    const r = await list(request, extra);
-    return {
-      ...r,
-      tools: r.tools.map(({ execution, ...t }) => ({
-        ...t,
-        // "forbidden" is what no `execution` means: 40 characters a tool that every agent reads for nothing.
-        ...(execution && execution.taskSupport !== 'forbidden' ? { execution } : {}),
-        inputSchema: leanSchema(t.inputSchema),
-      })),
-    };
-  });
 }

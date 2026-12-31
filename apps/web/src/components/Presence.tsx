@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { initialsOf, type PresencePeer } from '@archlens/core';
-import { useShallow } from 'zustand/react/shallow';
+import { useSameItems } from '../lib/create-store';
 import { useStore } from '../store';
 import { renameMe } from '../lib/live';
 import { diagramPathFor, deliveryPathFor, infrastructurePathFor, navigate } from '../lib/router';
@@ -167,9 +167,9 @@ export function PresenceBar() {
 
 /** People who have this object or connection selected on the diagram you are looking at. */
 export function usePeersOn(id: string, diagramId?: string): PresencePeer[] {
-  // useShallow: a freshly filtered array each time would re-render forever.
+  // useSameItems: a freshly filtered array each time would re-render forever.
   return useStore(
-    useShallow((s) =>
+    useSameItems((s: ReturnType<typeof useStore.getState>) =>
       s.peers.filter((p) => p.selectedId === id && (!diagramId || p.diagramId === diagramId)),
     ),
   );

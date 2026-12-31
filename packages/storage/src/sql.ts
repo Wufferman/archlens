@@ -124,7 +124,6 @@ function makeTx(db: Db): RepositoryTx {
 
 /** Repository for SQLite, PostgreSQL, MySQL and MariaDB, using one Kysely schema. */
 export class SqlRepository implements Repository {
-  readonly supportsTransactions = true;
   readonly landscapes: LandscapeStore;
   readonly objects: RepositoryTx['objects'];
   readonly connections: RepositoryTx['connections'];

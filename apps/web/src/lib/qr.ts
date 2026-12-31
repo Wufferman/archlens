@@ -1,4 +1,4 @@
-import qrcode from 'qrcode-generator';
+import { qrModules } from './qr-code';
 
 /**
  * A PayPal-styled QR code for the "buy me a coffee" link, rendered as a self-contained SVG string
@@ -31,10 +31,8 @@ export function prettyLink(url: string): string {
 }
 
 export function paymentQrSvg(url: string, opts: PaymentQrOptions = {}): string {
-  const qr = qrcode(0, 'H');
-  qr.addData(url, 'Byte');
-  qr.make();
-  const n = qr.getModuleCount();
+  const modules = qrModules(url, 'H');
+  const n = modules.length;
   const margin = 3;
   const size = n + margin * 2;
   const caption = !opts.bare;
@@ -51,7 +49,7 @@ export function paymentQrSvg(url: string, opts: PaymentQrOptions = {}): string {
   const cells: string[] = [];
   for (let r = 0; r < n; r++)
     for (let c = 0; c < n; c++) {
-      if (!qr.isDark(r, c) || inFinder(r, c) || inHole(r, c)) continue;
+      if (!modules[r]![c] || inFinder(r, c) || inHole(r, c)) continue;
       cells.push(`M${c + margin + 0.06} ${r + margin + 0.06}h0.88v0.88h-0.88z`);
     }
 

@@ -1,5 +1,5 @@
 // Adds the demo "Webshop" landscape to the configured database: `pnpm seed`
-import 'dotenv/config';
+import './env';
 import { createServices } from '@archlens/core';
 import { connectWithRetry, prepareDatabase, resolveAutoDriver } from '@archlens/storage/node';
 import { loadServerConfig } from './config';

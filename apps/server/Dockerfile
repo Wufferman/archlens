@@ -1,16 +1,15 @@
 # syntax=docker/dockerfile:1.7
 # archlens API server. Build from the repository root:
 #   docker build -f apps/server/Dockerfile -t archlens-server .
-ARG NODE_IMAGE=node:24-bookworm-slim
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /repo
 # Optional: a corporate/proxy CA bundle can be passed as a build secret
 #   docker build --secret id=ca,src=/path/to/ca.crt ...
 ENV NODE_EXTRA_CA_CERTS=/run/secrets/ca
-RUN --mount=type=secret,id=ca,required=false \
-    [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
-    npm install -g pnpm@10.28.0 --no-fund --no-audit
+# pnpm itself, in the version and with the hash that package.json names
+RUN corepack enable
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 # The packed @atrium/sdk and @atrium/contract (docs/atrium.md).
 COPY vendor vendor
@@ -24,11 +23,9 @@ RUN --mount=type=secret,id=ca,required=false \
     pnpm install --frozen-lockfile --filter @archlens/server...
 COPY apps/server apps/server
 COPY packages packages
-# deploy downloads packages too, so it gets the same optional CA bundle
-RUN --mount=type=secret,id=ca,required=false \
-    [ -f /run/secrets/ca ] || unset NODE_EXTRA_CA_CERTS; \
-    pnpm --filter @archlens/server build \
- && pnpm --filter @archlens/server deploy --prod --legacy /out
+# The bundle holds everything the server needs: the image has no node_modules.
+RUN pnpm --filter @archlens/server build \
+ && mkdir /out && echo '{"name":"archlens-server","private":true,"type":"module"}' > /out/package.json
 
 FROM ${NODE_IMAGE} AS runtime
 # Reported by /api/health; the publish workflow sets it to the release (or branch) name.
@@ -42,7 +39,6 @@ ENV NODE_ENV=production \
     ARCHLENS_URL=http://127.0.0.1:3000 \
     DB_SQLITE_PATH=/data/archlens.db
 WORKDIR /app
-COPY --from=build --chown=node:node /out/node_modules ./node_modules
 COPY --from=build --chown=node:node /out/package.json ./package.json
 COPY --from=build --chown=node:node /repo/apps/server/dist ./dist
 RUN mkdir -p /data && chown node:node /data

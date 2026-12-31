@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServices } from '@archlens/core';
 import { AGENT_AUTHOR } from '@archlens/model';
 import { MemoryRepository } from '@archlens/storage/node';
 import { createArchlensMcpServer, createHttpBackend } from '../src';
+import { clientOf } from './client';
 
+type Named = { name: string; uri: string };
 type TextResult = { content: { type: string; text: string }[]; isError?: boolean };
 
 async function connect() {
@@ -14,12 +14,9 @@ async function connect() {
     { ...svc, map: async () => ({ local: await svc.workspace() }) },
     { name: 'Acme Arch' },
   );
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  await server.connect(a);
-  const client = new Client({ name: 'test', version: '1.0.0' });
-  await client.connect(b);
+  const client = clientOf(server);
   const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const r = (await client.callTool({ name, arguments: args })) as TextResult;
+    const r = (await client('tools/call', { name, arguments: args })) as TextResult;
     return { text: r.content.map((c) => c.text).join('\n'), isError: !!r.isError };
   };
   return { svc, client, call };
@@ -33,8 +30,10 @@ describe('archlens MCP server', () => {
 
   it('advertises tools, resources and prompts', async () => {
     const { client } = ctx;
-    expect(client.getServerVersion()?.name).toBe('Acme Arch');
-    const tools = (await client.listTools()).tools.map((t) => t.name);
+    expect((await client('initialize', { protocolVersion: '2025-11-25' })).serverInfo.name).toBe(
+      'Acme Arch',
+    );
+    const tools = (await client('tools/list')).tools.map((t: Named) => t.name);
     for (const t of [
       'list_landscapes',
       'describe_landscape',
@@ -49,15 +48,15 @@ describe('archlens MCP server', () => {
       'create_connection',
     ])
       expect(tools).toContain(t);
-    const sync = (await client.listTools()).tools.find((t) => t.name === 'sync_model')!;
+    const sync = (await client('tools/list')).tools.find((t: Named) => t.name === 'sync_model')!;
     expect(JSON.stringify(sync.inputSchema)).toContain('pipelines');
-    expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual([
+    expect((await client('prompts/list')).prompts.map((p: Named) => p.name)).toEqual([
       'document_codebase',
       'update_delivery',
       'map_infrastructure',
       'review_architecture',
     ]);
-    const guide = await client.readResource({ uri: 'archlens://docs/sync-format' });
+    const guide = await client('resources/read', { uri: 'archlens://docs/sync-format' });
     expect((guide.contents[0] as { text: string }).text).toContain('# archlens sync format');
   });
 
@@ -115,15 +114,17 @@ describe('archlens MCP server', () => {
 
     const L = JSON.parse(
       (
-        (await client.readResource({ uri: 'archlens://landscapes' })).contents[0] as {
+        (await client('resources/read', { uri: 'archlens://landscapes' })).contents[0] as {
           text: string;
         }
       ).text,
     )[0].id;
-    const res = await client.readResource({ uri: `archlens://landscapes/${L}/overview` });
+    const res = await client('resources/read', { uri: `archlens://landscapes/${L}/overview` });
     expect((res.contents[0] as { text: string }).text).toContain('# Shop');
-    const listed = await client.listResources();
-    expect(listed.resources.map((r) => r.uri)).toContain(`archlens://landscapes/${L}/delivery`);
+    const listed = await client('resources/list');
+    expect(listed.resources.map((r: Named) => r.uri)).toContain(
+      `archlens://landscapes/${L}/delivery`,
+    );
   });
 
   it('edits single objects and reports errors as tool errors', async () => {
@@ -148,7 +149,7 @@ describe('archlens MCP server', () => {
     expect((await call('delete', { kind: 'object', ref: 'Core' })).text).toMatch(/2 object/);
     await call('create_landscape', { name: 'Two' });
     expect((await call('describe_landscape')).text).toMatch(/Several landscapes/);
-    const prompt = await client.getPrompt({
+    const prompt = await client('prompts/get', {
       name: 'document_codebase',
       arguments: { landscape: 'Two' },
     });
@@ -189,9 +190,9 @@ describe('archlens MCP server', () => {
 
   it('keeps definitions and answers small', async () => {
     const { client, call, svc } = ctx;
-    const tools = (await client.listTools()).tools;
+    const tools = (await client('tools/list')).tools;
     expect(tools).toHaveLength(15);
-    const sync = tools.find((t) => t.name === 'sync_model')!;
+    const sync = tools.find((t: Named) => t.name === 'sync_model')!;
     const schema = JSON.stringify(sync.inputSchema);
     // Lean schemas: structure without validation-only keywords (the server still validates).
     expect(schema).toContain('deployProvider');
@@ -261,11 +262,8 @@ describe('archlens MCP server', () => {
     const svc = createServices(new MemoryRepository(), { author: () => AGENT_AUTHOR });
     await svc.landscapes.seedDemo();
     const server = createArchlensMcpServer({ ...svc }, { defaultLandscape: 'Webshop' });
-    const [a, b] = InMemoryTransport.createLinkedPair();
-    await server.connect(a);
-    const client = new Client({ name: 'test', version: '1.0.0' });
-    await client.connect(b);
-    const r = (await client.callTool({
+    const client = clientOf(server);
+    const r = (await client('tools/call', {
       name: 'sync_model',
       arguments: {
         spec: { systems: [{ name: 'Reviews', description: 'Customer reviews' }] },

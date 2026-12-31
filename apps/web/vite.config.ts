@@ -152,8 +152,7 @@ const apiTarget = process.env.ARCHLENS_API_URL ?? 'http://localhost:3000';
 export const FORBIDDEN_IN_BROWSER = [
   'pg',
   'mysql2',
-  'better-sqlite3',
-  'mongodb',
+  'node:sqlite',
   'kysely',
   '@archlens/storage/node',
   'node:fs',

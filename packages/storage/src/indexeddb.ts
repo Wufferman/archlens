@@ -1,4 +1,4 @@
-import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
+import { asPromise, changeEach, finished, openDatabase } from './idb';
 import { emptyTables, MemoryRepository, type CommitSet, type Tables } from './memory';
 import { ENTITY_NAMES, SchemaTooNewError, type EntityName, type Repository } from './types';
 
@@ -7,7 +7,7 @@ import { ENTITY_NAMES, SchemaTooNewError, type EntityName, type Repository } fro
  * migrations: APPEND-ONLY, never delete an object store that holds data, convert records in
  * place inside the upgrade transaction instead.
  */
-function createStores(database: IDBPDatabase, names: readonly string[]) {
+function createStores(database: IDBDatabase, names: readonly string[]) {
   for (const n of names) {
     if (!database.objectStoreNames.contains(n)) {
       const store = database.createObjectStore(n, { keyPath: 'id' });
@@ -18,8 +18,7 @@ function createStores(database: IDBPDatabase, names: readonly string[]) {
 }
 
 /** APPEND-ONLY browser schema upgrades, keyed by the version they create. */
-type UpgradeTx = IDBPTransaction<unknown, string[], 'versionchange'>;
-const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = {
+const IDB_UPGRADES: Record<number, (db: IDBDatabase, tx: IDBTransaction) => void> = {
   1: (database) =>
     createStores(database, [
       'landscapes',
@@ -33,16 +32,10 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = 
   2: (database) => createStores(database, ['environments', 'pipelines', 'deployments']),
   3: (database) => createStores(database, ['hosts']),
   // Pipelines can name a separate CD system: give existing ones an empty value, in place.
-  4: (_database, tx) => {
-    void (async () => {
-      let cursor = await tx.objectStore('pipelines').openCursor();
-      while (cursor) {
-        if (cursor.value.deployProvider === undefined)
-          await cursor.update({ ...cursor.value, deployProvider: '' });
-        cursor = await cursor.continue();
-      }
-    })();
-  },
+  4: (_database, tx) =>
+    changeEach(tx, 'pipelines', (r) =>
+      r.deployProvider === undefined ? { ...r, deployProvider: '' } : null,
+    ),
   // Links between landscapes (and the peers store, unused in the browser, kept for symmetry).
   5: (database) => createStores(database, ['landscapeLinks', 'peers']),
   // Instance settings (roles, sharing; used by the server only, kept for symmetry).
@@ -50,42 +43,20 @@ const IDB_UPGRADES: Record<number, (db: IDBPDatabase, tx: UpgradeTx) => void> = 
   // History of each landscape (indexed by landscapeId).
   7: (database) => createStores(database, ['commits']),
   // Connection lines can be bent per diagram: existing ones are drawn automatically.
-  8: (database, tx) => {
-    if (!database.objectStoreNames.contains('diagramConnections')) return;
-    void (async () => {
-      let cursor = await tx.objectStore('diagramConnections').openCursor();
-      while (cursor) {
-        if (cursor.value.bendX === undefined)
-          await cursor.update({ ...cursor.value, bendX: 0, bendY: 0 });
-        cursor = await cursor.continue();
-      }
-    })();
-  },
+  8: (_database, tx) =>
+    changeEach(tx, 'diagramConnections', (r) =>
+      r.bendX === undefined ? { ...r, bendX: 0, bendY: 0 } : null,
+    ),
   // Objects can point at their code: existing ones are not bound.
-  9: (database, tx) => {
-    if (!database.objectStoreNames.contains('objects')) return;
-    void (async () => {
-      let cursor = await tx.objectStore('objects').openCursor();
-      while (cursor) {
-        if (cursor.value.source === undefined)
-          await cursor.update({ ...cursor.value, source: { repo: '', ref: '', path: '' } });
-        cursor = await cursor.continue();
-      }
-    })();
-  },
+  9: (_database, tx) =>
+    changeEach(tx, 'objects', (r) =>
+      r.source === undefined ? { ...r, source: { repo: '', ref: '', path: '' } } : null,
+    ),
   // Zones on the system landscape.
   10: (database) => createStores(database, ['zones']),
   // Architecture rules on a landscape: existing ones have none.
-  11: (database, tx) => {
-    if (!database.objectStoreNames.contains('landscapes')) return;
-    void (async () => {
-      let cursor = await tx.objectStore('landscapes').openCursor();
-      while (cursor) {
-        if (cursor.value.rules === undefined) await cursor.update({ ...cursor.value, rules: [] });
-        cursor = await cursor.continue();
-      }
-    })();
-  },
+  11: (_database, tx) =>
+    changeEach(tx, 'landscapes', (r) => (r.rules === undefined ? { ...r, rules: [] } : null)),
 };
 export const IDB_VERSION = Math.max(...Object.keys(IDB_UPGRADES).map(Number));
 
@@ -117,7 +88,7 @@ export class DatabaseBlockedError extends Error {
  */
 export class IndexedDbRepository extends MemoryRepository {
   private constructor(
-    private readonly db: IDBPDatabase,
+    private readonly db: IDBDatabase,
     initial: Tables,
   ) {
     super({ driver: 'indexeddb', initial, onCommit: (c) => persist(db, c) });
@@ -127,7 +98,7 @@ export class IndexedDbRepository extends MemoryRepository {
     name = 'archlens',
     options: BrowserOpenOptions = {},
   ): Promise<IndexedDbRepository> {
-    let db: IDBPDatabase | undefined;
+    let db: IDBDatabase;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Rejects only when an upgrade stays blocked (an old tab keeps the database open): without
     // this the open request waits forever and the app never gets past its loading screen.
@@ -145,24 +116,20 @@ export class IndexedDbRepository extends MemoryRepository {
       };
     });
     try {
-      db = await Promise.race([
-        openDB(name, IDB_VERSION, {
-          upgrade(database, oldVersion, _newVersion, tx) {
-            for (let v = oldVersion + 1; v <= IDB_VERSION; v++)
-              IDB_UPGRADES[v]?.(database, tx as unknown as UpgradeTx);
-          },
-          blocked() {
-            onBlocked();
-          },
-          // A newer version (in another tab) or "Reset demo" wants to upgrade or delete the
-          // database: let it, and tell this tab it is out of date.
-          blocking() {
-            db?.close();
-            options.onVersionChange?.();
-          },
-        }),
-        blocked,
-      ]);
+      const opening = openDatabase(name, IDB_VERSION, {
+        upgrade(database, from, tx) {
+          for (let v = from + 1; v <= IDB_VERSION; v++) IDB_UPGRADES[v]?.(database, tx);
+        },
+        blocked: () => onBlocked(),
+      });
+      db = await Promise.race([opening, blocked]).catch((err: unknown) => {
+        // Given up: when the browser opens it after all, do not keep it from other tabs.
+        void opening.then(
+          (late) => late.close(),
+          () => undefined,
+        );
+        throw err;
+      });
     } catch (err) {
       if ((err as Error).name === 'VersionError') {
         throw new SchemaTooNewError([`browser database version newer than ${IDB_VERSION}`]);
@@ -171,9 +138,15 @@ export class IndexedDbRepository extends MemoryRepository {
     } finally {
       clearTimeout(timer);
     }
+    // A newer version (in another tab) or "Reset demo" wants to upgrade or delete the database: let it, and
+    // tell this tab it is out of date.
+    db.onversionchange = () => {
+      db.close();
+      options.onVersionChange?.();
+    };
     const tables = emptyTables();
     for (const n of ENTITY_NAMES) {
-      const rows = (await db.getAll(n)) as { id: string }[];
+      const rows = (await asPromise(db.transaction(n).objectStore(n).getAll())) as { id: string }[];
       const map = tables[n] as Map<string, unknown>;
       for (const r of rows) map.set(r.id, r);
     }
@@ -185,24 +158,21 @@ export class IndexedDbRepository extends MemoryRepository {
   }
 }
 
-async function persist(db: IDBPDatabase, changes: CommitSet): Promise<void> {
+async function persist(db: IDBDatabase, changes: CommitSet): Promise<void> {
   const names = ENTITY_NAMES.filter((n) => changes.puts[n]?.length || changes.deletes[n]?.length);
   if (!names.length) return;
   const tx = db.transaction(names, 'readwrite');
-  const ops: Promise<unknown>[] = [];
   for (const n of names as EntityName[]) {
     const store = tx.objectStore(n);
-    for (const id of changes.deletes[n] ?? []) ops.push(store.delete(id));
-    for (const row of changes.puts[n] ?? []) ops.push(store.put(row));
+    for (const id of changes.deletes[n] ?? []) store.delete(id);
+    for (const row of changes.puts[n] ?? []) store.put(row);
   }
-  ops.push(tx.done);
-  await Promise.all(ops);
+  await finished(tx);
 }
 
 /** Delete the whole demo database (used by "Reset demo"). */
 export async function deleteIndexedDb(name = 'archlens'): Promise<void> {
-  const { deleteDB } = await import('idb');
-  await deleteDB(name);
+  await asPromise(indexedDB.deleteDatabase(name));
 }
 
 /**
