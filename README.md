@@ -242,20 +242,21 @@ DB_PASSWORD_FILE=/run/secrets/db_password
 
 Other settings:
 
-| Variable                                                               | Default        | Purpose                                                                          |
-| ---------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------- |
-| `DB_AUTO_MIGRATE`                                                      | `true`         | Apply migrations at startup (after a backup)                                     |
-| `DB_BACKUP_DIR`                                                        | next to data   | Where [backups](docs/backups.md) go: one every night, and one before a migration |
-| `DB_BACKUP_HOUR`, `DB_BACKUP_KEEP`                                     | `2`, `7`       | Hour (0-23, server time) of the nightly backup, or `off`, and how many to keep   |
-| `DB_CONNECT_TIMEOUT_MS`                                                | `60000`        | Keep retrying the database this long at startup                                  |
-| `SEED_DEMO`                                                            | `true`         | Seed the demo landscape into an empty database                                   |
-| `MCP_ENABLED` / `MCP_TOKEN`                                            | `true` / unset | MCP endpoint at `/mcp`; a token requires `Bearer` auth                           |
-| `METRICS_TOKEN` (or `METRICS_USERNAME`/`_PASSWORD`)                    | unset          | Prometheus `/metrics`, only with these credentials ([docs](docs/monitoring.md))  |
-| `LOKI_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`                              | unset          | Ship logs to Grafana Loki / OpenTelemetry ([docs](docs/monitoring.md))           |
-| `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`                                      | sign-in off    | Sign-in, see [Authentication](#authentication)                                   |
-| `ATRIUM_URL`, `ATRIUM_CONNECT_TOKEN` (`ATRIUM_CLIENT_SECRET` optional) | unset          | Join an Atrium ([docs](docs/atrium.md))                                          |
-| `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, …                                 | archlens       | White labeling (web container), see the docs                                     |
-| `INSTANCE_NAME`                                                        | archlens       | Name shown to connected instances, see the map docs                              |
+| Variable                                                               | Default          | Purpose                                                                                                                |
+| ---------------------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `DB_AUTO_MIGRATE`                                                      | `true`           | Apply migrations at startup (after a backup)                                                                           |
+| `DB_BACKUP_DIR`                                                        | next to data     | Where [backups](docs/backups.md) go: one every night, and one before a migration                                       |
+| `DB_BACKUP_HOUR`, `DB_BACKUP_KEEP`                                     | `2`, `7`         | Hour (0-23, server time) of the nightly backup, or `off`, and how many to keep                                         |
+| `DB_CONNECT_TIMEOUT_MS`                                                | `60000`          | Keep retrying the database this long at startup                                                                        |
+| `SEED_DEMO`                                                            | `true`           | Seed the demo landscape into an empty database                                                                         |
+| `MCP_ENABLED` / `MCP_TOKEN`                                            | `true` / unset   | MCP endpoint at `/mcp`; a token requires `Bearer` auth                                                                 |
+| `TRUST_PROXY`                                                          | private networks | Proxies believed about a caller's address: their addresses, `false`, or `true` if the proxy replaces `X-Forwarded-For` |
+| `METRICS_TOKEN` (or `METRICS_USERNAME`/`_PASSWORD`)                    | unset            | Prometheus `/metrics`, only with these credentials ([docs](docs/monitoring.md))                                        |
+| `LOKI_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`                              | unset            | Ship logs to Grafana Loki / OpenTelemetry ([docs](docs/monitoring.md))                                                 |
+| `AUTH_*`, `OAUTH_*`, `PUBLIC_URL`                                      | sign-in off      | Sign-in, see [Authentication](#authentication)                                                                         |
+| `ATRIUM_URL`, `ATRIUM_CONNECT_TOKEN` (`ATRIUM_CLIENT_SECRET` optional) | unset            | Join an Atrium ([docs](docs/atrium.md))                                                                                |
+| `BRAND_NAME`, `BRAND_PRIMARY_COLOR`, …                                 | archlens         | White labeling (web container), see the docs                                                                           |
+| `INSTANCE_NAME`                                                        | archlens         | Name shown to connected instances, see the map docs                                                                    |
 
 ## Delivery view
 

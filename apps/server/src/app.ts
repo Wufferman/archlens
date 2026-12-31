@@ -28,6 +28,7 @@ import { registerBranding } from './branding';
 import { DEFAULT_GIT, type GitConfig } from './git/config';
 import { registerGit, type DriftFound } from './git/routes';
 import { driftNotice, landscapeEvents, registerAtrium, type AtriumOptions } from './atrium';
+import { trustProxy } from './config';
 
 const STATUS: Record<ModelErrorCode, number> = {
   NOT_FOUND: 404,
@@ -65,6 +66,8 @@ export interface AppOptions {
   federation?: { instanceName?: string; publicUrl?: string; fetch?: typeof fetch };
   /** Atrium, the parent application (off unless ATRIUM_URL is set). */
   atrium?: Omit<AtriumOptions, 'sbomOf' | 'activityOf' | 'backupFailure' | 'version'>;
+  /** Proxies believed about who is calling (default: those on a private network, as the bundled nginx is). */
+  trustProxy?: boolean | string;
 }
 
 type Params = { id: string; connectionId?: string };
@@ -82,8 +85,8 @@ export function buildApp(
       ? { loggerInstance: options.loggerInstance }
       : { logger: options.logger ?? false }),
     bodyLimit: options.bodyLimit ?? 20 * 1024 * 1024,
-    // Behind the bundled nginx (or another proxy): trust X-Forwarded-Proto/Host for redirect URIs.
-    trustProxy: true,
+    // Behind the bundled nginx and perhaps another proxy: the client's address, and the host of redirect URIs.
+    trustProxy: options.trustProxy ?? trustProxy(undefined),
   });
   const auth = options.auth ?? DISABLED_AUTH;
   registerAuth(app, auth, { fetch: options.fetch });

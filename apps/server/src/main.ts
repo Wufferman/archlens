@@ -102,6 +102,7 @@ async function main() {
     loggerInstance: logging.logger,
     metrics: config.metrics,
     bodyLimit: config.bodyLimit,
+    trustProxy: config.trustProxy,
     version: VERSION,
     warmSboms: true,
     mcp: config.mcp,

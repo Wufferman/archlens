@@ -29,6 +29,7 @@ const ServerEnv = z.object({
   SEED_DEMO: bool.default(true),
   DB_BACKUP_DIR: z.string().optional(),
   BODY_LIMIT_MB: z.coerce.number().positive().default(20),
+  TRUST_PROXY: z.string().optional(),
   MCP_ENABLED: bool.default(true),
   MCP_TOKEN: z.string().min(16, 'MCP_TOKEN must be at least 16 characters').optional(),
   BRAND_NAME: z.string().max(60).optional(),
@@ -56,6 +57,8 @@ export interface ServerConfig {
   mcp: { enabled: boolean; token?: string; name?: string };
   db: DatabaseConfig & { auto?: { driver: ServerDriver; url: string }[] };
   auth: AuthConfig;
+  /** Proxies believed about who is calling (TRUST_PROXY); see trustProxy. */
+  trustProxy: boolean | string;
   /** Name shown to connected archlens instances. */
   instanceName: string;
   /** PUBLIC_URL, whether or not sign-in is on (connected instances call us there). */
@@ -68,6 +71,24 @@ export interface ServerConfig {
   metrics: MetricsConfig | null;
   /** Atrium, the parent application (ATRIUM_URL, ATRIUM_CONNECT_TOKEN, optionally ATRIUM_CLIENT_SECRET); off when unset. */
   atrium: AtriumSettings;
+}
+
+/**
+ * Which proxies to believe about who is calling (TRUST_PROXY), for Fastify's `trustProxy`. By default those on a
+ * private network: the client is then the last address in X-Forwarded-For that is not one of them. A caller from
+ * the internet cannot forge that, because the proxy adds their real address after whatever they wrote themselves.
+ * "true" believes the caller's own first entry, so it is only for a proxy that replaces the header.
+ */
+export function trustProxy(value: string | undefined): boolean | string {
+  const v = value?.trim();
+  if (!v) return 'loopback, linklocal, uniquelocal';
+  if (v === 'true' || v === 'false') return v === 'true';
+  // Fastify ignores a number of hops, and would then see every client as the proxy.
+  if (/^\d+$/.test(v))
+    throw new ConfigError(
+      "TRUST_PROXY must be true, false or the proxies' addresses (10.0.0.0/8), not a number",
+    );
+  return v;
 }
 
 /** Load and validate all configuration (env vars, optionally from .env). Throws ConfigError. */
@@ -109,6 +130,7 @@ export function loadServerConfig(env: Record<string, string | undefined>): Serve
     logLevel: parsed.data.LOG_LEVEL,
     seedDemo: parsed.data.SEED_DEMO,
     bodyLimit: parsed.data.BODY_LIMIT_MB * 1024 * 1024,
+    trustProxy: trustProxy(parsed.data.TRUST_PROXY),
     backupDir,
     backups,
     mcp: {
