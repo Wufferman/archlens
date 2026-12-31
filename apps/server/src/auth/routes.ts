@@ -38,7 +38,10 @@ export const SESSION_COOKIE = 'archlens_session';
 const FLOW_COOKIE = 'archlens_oauth';
 const FLOW_TTL_SECONDS = 10 * 60;
 
-/** Paths reachable without signing in. */
+/**
+ * Routes reachable without signing in; everything else needs it. These are the patterns the router matched, never the
+ * address as it was written: the router reads /%61pi/ as /api/, and so must this.
+ */
 const PUBLIC = [
   /^\/api\/health$/,
   /^\/api\/auth(\/|$)/,
@@ -48,6 +51,10 @@ const PUBLIC = [
   /^\/api\/git\/webhook$/,
   // Atrium's capability calls (inventory, search): they carry Atrium's tokens, checked in atrium.ts.
   /^\/api\/atrium\//,
+  // They check a bearer token (or say nothing secret) themselves: mcp.ts, observability, atrium.ts.
+  /^\/mcp$/,
+  /^\/metrics$/,
+  /^\/\.well-known\//,
 ];
 
 // --- cookies (tiny, to avoid a plugin for two cookies) -------------------------------------------
@@ -159,7 +166,6 @@ export function registerAuth(
   // Who is calling? Session cookie, or the API token (agents, scripts, the stdio MCP server).
   app.addHook('onRequest', async (req, reply) => {
     if (!cfg.enabled) return;
-    const path = req.url.split('?')[0]!;
     const session = unsign<SessionPayload>(readCookie(req, SESSION_COOKIE), cfg.sessionSecret);
     const token = bearer(req);
     if (session) {
@@ -169,8 +175,8 @@ export function registerAuth(
       req.user = { id: 'token', name: 'API token', method: 'token' };
     }
 
-    if (path === '/mcp') return; // the MCP route checks its own bearer token
-    if (!path.startsWith('/api/')) return;
+    const route = req.routeOptions.url;
+    if (route === '/mcp') return; // no cookies there: the MCP route checks its own bearer token
 
     // Cookie-authenticated writes must come from our own pages (CSRF). Browsers always send
     // Origin on cross-site POST/PUT/PATCH/DELETE; SameSite=Lax is the second line of defence.
@@ -181,7 +187,8 @@ export function registerAuth(
           .status(403)
           .send({ error: 'FORBIDDEN', message: 'Cross-site request refused' });
     }
-    if (PUBLIC.some((re) => re.test(path))) return;
+    // No route: the answer is "not found", but only people who signed in learn which API routes there are.
+    if (route ? PUBLIC.some((re) => re.test(route)) : !req.url.startsWith('/api/')) return;
     if (!req.user) return unauthorized(reply);
   });
 
