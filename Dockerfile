@@ -35,7 +35,7 @@ RUN pnpm --filter @archlens/server build \
  && mkdir /out && echo '{"name":"archlens-server","private":true,"type":"module"}' > /out/package.json
 
 # --- Web UI (static files: built once, on the builder's own platform) ----------
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS web
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS web
 WORKDIR /repo
 ENV NODE_EXTRA_CA_CERTS=/run/secrets/ca
 # pnpm itself, in the version and with the hash that package.json names
