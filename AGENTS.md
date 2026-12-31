@@ -15,3 +15,14 @@ The integration lives in `apps/server/src/atrium.ts` and is described in `docs/a
   every AI client as `archlens__<tool>`.
 - Everything Atrium-related stays off unless ATRIUM_URL is set.
 - Before finishing, run `npx @atrium/cli check <local URL>`.
+
+## User interface
+
+The same rules hold in Atrium, Fathom, archlens and Watchkeeper:
+
+- One main button per page. Rarer actions go in a "⋯" menu, choices that belong together (exports, views) in one menu.
+- A menu shows areas, and pages that belong together are tabs of each other.
+- Mark the exception, not the rule: nothing that would repeat on nearly every row, no empty fields, no "all is well"
+  more than once.
+- Say it in words ("56 minutes over the allowed downtime"). Ids, codes and exact names go under a details fold.
+- A status has one word and one colour everywhere: up is green, degraded amber, down red, paused or unknown grey.
