@@ -9,11 +9,10 @@ You don't need to run anything by hand.
    refuses to start and says so. It never "downgrades" or rewrites data it doesn't understand.
    Run the newer version again, or restore a backup.
 2. **Automatic backup.** If schema migrations are pending and the database contains data, the
-   server first writes a full backup to `DB_BACKUP_DIR` (default: `backups/` next to the SQLite
-   file, or `/data/backups` in Docker):
-   - `archlens-<driver>-<timestamp>-before-<migration>.json`: every archlens row, as stored
-     (works for every database)
-   - for SQLite, also `…​.db`: a consistent copy of the database file (`VACUUM INTO`)
+   server first backs it up to `DB_BACKUP_DIR` (default: `backups/` next to the SQLite file, or
+   `/data/backups` in Docker): the database file for SQLite, every archlens row as JSON for other
+   databases. It shares its unchanged parts with the nightly backups, so it takes little space.
+   [docs/backups.md](docs/backups.md) says how to restore one.
 3. **Migrations.** Pending migrations are applied in order. Each one runs exactly once, and the
    applied list is recorded in `archlens_migrations` (SQL) or `archlens_meta` (MongoDB).
 

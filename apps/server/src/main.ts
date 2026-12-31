@@ -64,23 +64,7 @@ async function main() {
       'WARNING: MongoDB is not a replica set; multi-document transactions are unavailable, cascades run as ordered idempotent steps',
     );
   }
-  try {
-    const result = await prepareDatabase(repo, {
-      autoMigrate: config.db.autoMigrate,
-      backupDir: config.backupDir,
-      log,
-    });
-    if (result.applied.length)
-      log(`Schema up to date (${result.applied.length} migration(s) applied)`);
-  } catch (e) {
-    if (e instanceof SchemaTooNewError) {
-      console.error(`archlens: ${e.message}`);
-      process.exit(3);
-    }
-    throw e;
-  }
-
-  // Every night: a copy of the SQLite file, or every row as JSON from the other databases.
+  // Every night, and before a migration: a copy of the SQLite file, or every row as JSON from the other databases.
   const sqlite = config.db.driver === 'sqlite' ? config.db.sqlitePath : undefined;
   const backups = nightlyBackups({
     ...config.backups,
@@ -101,6 +85,23 @@ async function main() {
           ),
     log,
   });
+  try {
+    const result = await prepareDatabase(repo, {
+      autoMigrate: config.db.autoMigrate,
+      backupDir: config.backupDir,
+      backup: backups.save,
+      log,
+    });
+    if (result.applied.length)
+      log(`Schema up to date (${result.applied.length} migration(s) applied)`);
+  } catch (e) {
+    if (e instanceof SchemaTooNewError) {
+      console.error(`archlens: ${e.message}`);
+      process.exit(3);
+    }
+    throw e;
+  }
+
   const { app, services } = buildApp(repo, {
     backupFailure: backups.failure,
     loggerInstance: logging.logger,

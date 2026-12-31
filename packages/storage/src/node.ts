@@ -130,6 +130,8 @@ export interface PrepareOptions {
   autoMigrate: boolean;
   /** Directory for automatic pre-migration backups. */
   backupDir: string;
+  /** Makes the pre-migration backup instead, under this label; returns where it is. */
+  backup?: (label: string) => Promise<string>;
   log?: (msg: string) => void;
   now?: () => Date;
 }
@@ -167,7 +169,10 @@ export async function prepareDatabase(
     );
   }
   let backupFile: string | undefined;
-  if (status.hasData) {
+  if (status.hasData && options.backup) {
+    const day = (options.now?.() ?? new Date()).toISOString().slice(0, 10);
+    backupFile = await options.backup(`${day}-before-${status.pending[0]}`);
+  } else if (status.hasData) {
     const stamp = (options.now?.() ?? new Date()).toISOString().replace(/[:.]/g, '-');
     await mkdir(options.backupDir, { recursive: true });
     backupFile = join(
