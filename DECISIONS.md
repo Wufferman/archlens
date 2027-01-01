@@ -427,3 +427,11 @@ Format: date — decision — why — alternative considered.
 - **2026-12-31: MongoDB support is gone.** It was the only database without SQL, with its own adapter,
   migrations, driver and test container, and the only one where a cascade could stop halfway. Entries above
   that mention it are history. Finding MongoDB in scanned code stays.
+- **2027-01-01: MCP measured with a small model; `sync_model`'s schema in words, landscapes found.**
+  A small model answered questions and made changes over Atrium's gateway, with the results checked
+  against the database. A third of its archlens searches failed first on "several landscapes exist", so
+  `search_model` now looks in all of them and a tool that names an object uses the one landscape that
+  has it; it asks when several do, and `delete` always wants the name. The nested spec schema (5,000
+  characters, on every turn) became one line per list in the description: 18 of 18 change tasks were
+  right either way, with 25% fewer tokens. A test checks that the description names every field. Alternative:
+  a shorter schema with fewer levels (still twice as long, and a second schema to keep in step).

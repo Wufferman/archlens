@@ -412,6 +412,67 @@ describe('with ATRIUM_URL', () => {
     const architect = await names(['architect']);
     expect(viewer.length).toBeGreaterThan(0);
     expect(architect.length).toBeGreaterThan(viewer.length);
+
+    // Calling a tool by name that the role is not offered changes nothing either.
+    const made = async () => (await landscapes()).filter((n) => n.startsWith('Made by'));
+    const landscapes = async () =>
+      (
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/mcp',
+            headers: {
+              accept: 'application/json, text/event-stream',
+              authorization: `Bearer ${await person(['viewer'])}`,
+            },
+            payload: {
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'tools/call',
+              params: { name: 'list_landscapes', arguments: {} },
+            },
+          })
+        ).json().result.content[0].text as string
+      )
+        .split('\n')
+        .map((l) => l.replace(/^- /, ''));
+    const callAs = async (role: string, name: string, args: unknown) => {
+      const r = (
+        await app.inject({
+          method: 'POST',
+          url: '/mcp',
+          headers: {
+            accept: 'application/json, text/event-stream',
+            authorization: `Bearer ${await person([role])}`,
+          },
+          payload: {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name, arguments: args },
+          },
+        })
+      ).json();
+      return !r.error && !r.result.isError;
+    };
+    for (const [role, edits, makes] of [
+      ['viewer', false, false],
+      ['developer', true, false],
+      ['architect', true, true],
+    ] as const) {
+      expect(await callAs(role, 'create_landscape', { name: `Made by ${role}` })).toBe(makes);
+      expect((await names([role])).includes('sync_model')).toBe(edits);
+      expect((await names([role])).includes('delete')).toBe(edits);
+    }
+    expect((await made()).map((n) => n.split(' (')[0])).toEqual(['Made by architect']);
+    const landscape = 'Made by architect';
+    const spec = { systems: [{ name: 'Shop' }] };
+    expect(await callAs('viewer', 'sync_model', { landscape, spec })).toBe(false);
+    expect(await callAs('developer', 'sync_model', { landscape, spec })).toBe(true);
+    const gone = { landscape, kind: 'object', ref: 'Shop' };
+    expect(await callAs('viewer', 'delete', gone)).toBe(false);
+    expect(await callAs('viewer', 'get_object', { landscape, object: 'Shop' })).toBe(true);
+    expect(await callAs('developer', 'delete', gone)).toBe(true);
   });
 
   it('signs people in through Atrium with HTTP Basic client auth, taking their role from Atrium', async () => {

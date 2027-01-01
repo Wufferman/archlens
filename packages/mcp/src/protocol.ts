@@ -79,11 +79,22 @@ export interface ToolConfig<S extends z.ZodRawShape> {
   title: string;
   description: string;
   inputSchema?: S;
+  /** Arguments whose advertised schema is this instead: when the description says it in far fewer words. */
+  advertise?: Record<string, Json>;
   annotations?: { readOnlyHint?: boolean; idempotentHint?: boolean; destructiveHint?: boolean };
 }
 interface Tool extends ToolConfig<z.ZodRawShape> {
   schema: z.ZodObject;
   run: (args: never) => Promise<ToolResult>;
+}
+
+function advertised(t: Tool): Json {
+  const schema = leanSchema(
+    z.toJSONSchema(t.schema, { target: 'draft-7', io: 'input' }) as unknown as Json,
+  ) as { properties?: Record<string, Json> };
+  return (
+    t.advertise ? { ...schema, properties: { ...schema.properties, ...t.advertise } } : schema
+  ) as Json;
 }
 
 export interface ResourceConfig {
@@ -173,9 +184,7 @@ export class McpServer {
         name,
         title: t.title,
         description: t.description,
-        inputSchema: leanSchema(
-          z.toJSONSchema(t.schema, { target: 'draft-7', io: 'input' }) as unknown as Json,
-        ),
+        inputSchema: advertised(t),
         annotations: t.annotations,
       })),
     }),
