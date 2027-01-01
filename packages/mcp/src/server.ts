@@ -10,6 +10,7 @@ import {
   infrastructureMarkdown,
   resilienceMarkdown,
   ConnectionDirectionSchema,
+  HOST_KINDS,
   deliveryMarkdown,
   indexById,
   landscapeOverviewMarkdown,
@@ -125,7 +126,10 @@ export function findConnection(s: LandscapeSnapshot, ref: string): Connection {
   );
 }
 
-const LANDSCAPE_ARG = z.string().optional().describe('Name or id; optional with one landscape');
+const LANDSCAPE_ARG = z
+  .string()
+  .optional()
+  .describe('Name or id; needed only when it is unclear which');
 
 const IDS_ARG = z.boolean().optional().describe('Include ids (not needed: paths work everywhere)');
 
@@ -136,11 +140,18 @@ const ObjectFields = {
   external: z.boolean().optional().describe('Third-party system outside your control'),
 };
 
-/** What sync_model needs to say; the full guide is the archlens://docs/sync-format resource. */
+/**
+ * What sync_model needs to say; the full guide is the archlens://docs/sync-format resource. The fields are listed here
+ * in words, and the advertised schema names only the lists: the nested schema is four times as long, every agent
+ * pays for it on every turn, and it did not make small models any better at writing specs (docs/ai-and-mcp.md).
+ */
 const SYNC_DESCRIPTION = `Make the model match a JSON spec; matched by name, idempotent, omitted fields unchanged, nothing deleted unless prune. New objects are placed on diagrams. Pass commit_message to also commit (no finish_change needed). Use dry_run only with prune or when unsure.
-Nesting: actors and systems (external: true for third parties) at the top; system.apps (type "store" for databases, queues, caches); app.components. Refer to objects by path: "System", "System/App", "System/App/Component".
-connections: {from, to, description (purpose), technology (protocol)}. environments in promotion order. pipelines: {name, repository, provider (CI), deployProvider (CD), ships: [paths], stages: [{name, environment?, manual?}]}. deployments: {environment, object, url?, version?}. hosts: {name, kind, technology, provider, environment, parent (host), runs: [paths]}. zones: {name, color? (#rrggbb), systems: [paths]} colour groups of systems; a system may be in several. flows: {name, diagram? (object whose diagram shows it), steps: [{from, to, description?}]} along listed or existing connections. Any object may have source: {repo, ref?, path?} (where its code is).
+Send only what is new or changed, inside its parents by name. ? marks optional fields. Refer to objects by path: "System", "System/App", "System/App/Component".
+actors: {name}. systems: {name, external? (true for third parties), apps?: [{name, type? ("app", or "store" for databases, queues, caches), components?: [{name}]}]}. All of these also: description?, technologies? [text], tags? [text], links? [{label, url}], source? {repo, ref?, path?} (where its code is).
+connections: {from, to, description? (purpose), technology? (protocol), direction? (outgoing | bidirectional | none)}. environments, in promotion order: {name, description?}. pipelines: {name, repository?, branch?, provider? (CI), deployProvider? (CD), ships?: [paths], stages?: [{name, environment?, manual?}]}. deployments: {environment, object, url?, version?, notes?}. hosts: {name, kind? (${HOST_KINDS.join(' | ')}), technology?, provider?, location?, url?, environment?, parent? (host), runs?: [paths]}. zones: {name, color? (#rrggbb), systems: [paths]} colour groups of systems; a system may be in several. flows: {name, description?, diagram? (object whose diagram shows it), steps: [{from, to, description?}]} along listed or existing connections.
 Full guide: resource archlens://docs/sync-format. get_landscape_spec returns the current model in this format.`;
+
+const SPEC_LISTS = Object.keys(SyncSpecSchema.shape);
 
 /** Keep a spec to one top-level actor or system and the connections that touch it. */
 export function scopeSpec<
@@ -214,13 +225,54 @@ export function createArchlensMcpServer(
   }
   const snapshotOf = async (ref?: string) => backend.landscapes.snapshot((await landscape(ref)).id);
 
+  /** With no landscape named: the ones there are, for tools that can look in all of them. */
+  const inScope = async (ref?: string) =>
+    ref?.trim() || options.defaultLandscape?.trim()
+      ? [await landscape(ref)]
+      : await backend.landscapes.list();
+
+  /**
+   * The landscape a call is about. Without a name it is the only one in which `find` finds what the call names
+   * (an object path usually says enough), so an agent need not ask for the list of landscapes first.
+   */
+  async function snapshotWith(
+    ref: string | undefined,
+    find: (s: LandscapeSnapshot) => unknown,
+  ): Promise<LandscapeSnapshot> {
+    const all = await inScope(ref);
+    if (all.length < 2) return snapshotOf(ref);
+    const found: LandscapeSnapshot[] = [];
+    let problem: Error | undefined;
+    for (const l of all) {
+      const s = await backend.landscapes.snapshot(l.id);
+      try {
+        find(s);
+        found.push(s);
+      } catch (e) {
+        // "Ambiguous in this landscape" helps more than "not in that one".
+        if (!problem || /ambiguous|Several/.test((e as Error).message)) problem = e as Error;
+      }
+    }
+    if (found.length === 1) return found[0]!;
+    if (!found.length)
+      throw /^No /.test(problem!.message)
+        ? new Error(
+            `${problem!.message.replace(/ in .*$|\.$/s, '')} in any landscape (${all.map((l) => l.name).join(', ')}). Use search_model to find it.`,
+          )
+        : problem!;
+    throw new Error(
+      `That is in several landscapes; pass "landscape": ${found.map((s) => `"${s.landscape.name}"`).join(', ')}`,
+    );
+  }
+
   // --- read tools ------------------------------------------------------------
 
   tool(
     'list_landscapes',
     {
       title: 'List landscapes',
-      description: 'List the landscapes (models).',
+      description:
+        'List the landscapes (models). Not needed first: search_model looks in all, and tools find objects by name.',
       annotations: { readOnlyHint: true },
     },
     () =>
@@ -260,7 +312,7 @@ export function createArchlensMcpServer(
     },
     ({ landscape: l, view, scope, depth, ids }) =>
       guard(async () => {
-        const s = await snapshotOf(l);
+        const s = await (scope ? snapshotWith(l, (x) => findObject(x, scope)) : snapshotOf(l));
         if (view === 'delivery') return fit(deliveryMarkdown(computeDeliveryView(s)), '');
         if (view === 'infrastructure') return fit(infrastructureMarkdown(s), '');
         if (view === 'resilience') return fit(resilienceMarkdown(computeResilience(s)), '');
@@ -324,10 +376,11 @@ export function createArchlensMcpServer(
     },
     ({ landscape: l, target, mode }) =>
       guard(async () => {
-        const s = await snapshotOf(l);
-        const host =
-          s.hosts.find((h) => h.id === target.trim()) ??
-          s.hosts.find((h) => norm(h.name) === norm(target));
+        const hostIn = (x: LandscapeSnapshot) =>
+          x.hosts.find((h) => h.id === target.trim()) ??
+          x.hosts.find((h) => norm(h.name) === norm(target));
+        const s = await snapshotWith(l, (x) => hostIn(x) ?? findObject(x, target));
+        const host = hostIn(s);
         const t = host
           ? { kind: 'host' as const, id: host.id }
           : { kind: 'object' as const, id: findObject(s, target).id };
@@ -366,24 +419,30 @@ export function createArchlensMcpServer(
     },
     ({ landscape: l, query, type, ids }) =>
       guard(async () => {
-        const s = await snapshotOf(l);
-        const index = indexById(s.objects);
-        const q = norm(query);
-        const hits = s.objects.filter(
-          (o) =>
-            (!type || o.type === type) &&
-            [o.name, o.description, ...o.technologies, ...o.tags].some((f) => norm(f).includes(q)),
-        );
-        if (!hits.length) return text(`No objects match "${query}".`);
-        return fit(
-          hits
-            .map(
+        // Every word must be there, in any order: "payment api" finds "API (payments)".
+        const words = norm(query).split(/\s+/);
+        const all = await inScope(l);
+        const lines: string[] = [];
+        for (const ls of all) {
+          const s = await backend.landscapes.snapshot(ls.id);
+          const index = indexById(s.objects);
+          const hits = s.objects.filter((o) => {
+            const about = norm([o.name, o.description, ...o.technologies, ...o.tags].join(' '));
+            return (!type || o.type === type) && words.every((w) => about.includes(w));
+          });
+          if (hits.length && all.length > 1) lines.push(`In ${ls.name}:`);
+          lines.push(
+            ...hits.map(
               (o) =>
                 `- ${pathOf(o, index)} (${o.type}${o.external ? ', external' : ''}${ids ? `, id: ${o.id}` : ''})${o.technologies.length ? ` [${o.technologies.join(', ')}]` : ''}`,
-            )
-            .join('\n'),
-          'Search for something more specific, or pass type.',
-        );
+            ),
+          );
+        }
+        if (!lines.length)
+          return text(
+            `No objects match "${query}"${all.length > 1 ? ` in any landscape (${all.map((x) => x.name).join(', ')})` : ''}.`,
+          );
+        return fit(lines.join('\n'), 'Search for something more specific, or pass type.');
       }),
   );
 
@@ -401,7 +460,7 @@ export function createArchlensMcpServer(
     },
     ({ landscape: l, object, ids }) =>
       guard(async () => {
-        const s = await snapshotOf(l);
+        const s = await snapshotWith(l, (x) => findObject(x, object));
         const o = findObject(s, object);
         const index = indexById(s.objects);
         const p = (id: string) => (index.get(id) ? pathOf(index.get(id)!, index) : id);
@@ -480,6 +539,14 @@ export function createArchlensMcpServer(
           .optional()
           .describe('One line (like a git commit message): applies and commits your whole change'),
       },
+      advertise: {
+        spec: {
+          type: 'object',
+          properties: Object.fromEntries(
+            SPEC_LISTS.map((k) => [k, { type: 'array', items: { type: 'object' } }]),
+          ),
+        },
+      },
       annotations: { idempotentHint: true, destructiveHint: false },
     },
     ({ landscape: l, spec, dry_run, prune, commit_message }) =>
@@ -554,10 +621,12 @@ export function createArchlensMcpServer(
     },
     ({ landscape: l, parent, ...input }) =>
       guard(async () => {
-        const s = await snapshotOf(l);
+        const s = await (parent ? snapshotWith(l, (x) => findObject(x, parent)) : snapshotOf(l));
         const parentId = parent ? findObject(s, parent).id : null;
         const r = await backend.objects.create(s.landscape.id, { ...input, parentId });
-        return text(`Created ${r.data.object.type} "${r.data.object.name}".`);
+        return text(
+          `Created ${r.data.object.type} "${r.data.object.name}" in landscape "${s.landscape.name}".`,
+        );
       }),
   );
 
@@ -576,14 +645,14 @@ export function createArchlensMcpServer(
     },
     ({ landscape: l, object, parent, ...patch }) =>
       guard(async () => {
-        const s = await snapshotOf(l);
+        const s = await snapshotWith(l, (x) => findObject(x, object));
         const o = findObject(s, object);
         const input: Record<string, unknown> = Object.fromEntries(
           Object.entries(patch).filter(([, v]) => v !== undefined),
         );
         if (parent !== undefined) input.parentId = parent ? findObject(s, parent).id : null;
         const r = await backend.objects.update(o.id, input);
-        return text(`Updated "${r.data.name}".`);
+        return text(`Updated "${r.data.name}" in landscape "${s.landscape.name}".`);
       }),
   );
 
@@ -603,13 +672,13 @@ export function createArchlensMcpServer(
     },
     ({ landscape: l, from, to, ...rest }) =>
       guard(async () => {
-        const s = await snapshotOf(l);
+        const s = await snapshotWith(l, (x) => [findObject(x, from), findObject(x, to)]);
         await backend.connections.create(s.landscape.id, {
           originId: findObject(s, from).id,
           targetId: findObject(s, to).id,
           ...rest,
         });
-        return text(`Connected ${from} -> ${to}.`);
+        return text(`Connected ${from} -> ${to} in landscape "${s.landscape.name}".`);
       }),
   );
 
@@ -628,10 +697,11 @@ export function createArchlensMcpServer(
     },
     ({ landscape: l, connection, ...patch }) =>
       guard(async () => {
-        const c = findConnection(await snapshotOf(l), connection);
+        const s = await snapshotWith(l, (x) => findConnection(x, connection));
+        const c = findConnection(s, connection);
         const input = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
         await backend.connections.update(c.id, input);
-        return text('Connection updated.');
+        return text(`Connection updated in landscape "${s.landscape.name}".`);
       }),
   );
 

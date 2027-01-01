@@ -76,13 +76,16 @@ Or from a checkout: `ARCHLENS_URL=http://localhost:8080 pnpm --filter @archlens/
 | `get_landscape_map`                      | All landscapes and the links between them                                                                                                    |
 | `finish_change`                          | Name and close the agent's commit (when the last `sync_model` had no `commit_message`)                                                       |
 
-**Choosing the landscape once.** Most tools take a `landscape`. To save agents naming it on every
-call, set it for the connection: `X-Archlens-Landscape: Webshop` (or `/mcp?landscape=Webshop`)
+**Choosing the landscape.** Most tools take a `landscape`, needed only when it is unclear:
+`search_model` looks in all of them, and a tool that names an object finds the landscape that has it
+(it asks when several do; `delete` and new top-level objects always need it with several landscapes).
+To work in one, set it for the connection: `X-Archlens-Landscape: Webshop` (or `/mcp?landscape=Webshop`)
 over HTTP, or `ARCHLENS_LANDSCAPE=Webshop` for the stdio server.
 
 **Kept small on purpose.** Agents pay for the tool list on every turn and for every answer, so
 answers use paths instead of ids (pass `ids: true` when you want them), JSON is compact, the
-schemas the agent sees leave out validation-only keywords (the server still validates), and an
+schemas the agent sees leave out validation-only keywords (the server still validates),
+`sync_model` lists its fields in words instead of a nested schema, and an
 answer over 50,000 characters is cut with a hint to narrow it (`depth: 1`, then `scope`). Measure
 with `pnpm --filter @archlens/server bench:mcp`. Full JSON backups are in the app and the REST API
 (`GET /api/landscapes/:id/export`), not in MCP.
@@ -114,8 +117,12 @@ stdio server (which sends `x-archlens-agent: 1`; only believed while nobody is s
 
 ### Security
 
-The MCP endpoint has the same access as the REST API: anyone who can reach the server can edit the
-model. Set `MCP_TOKEN` (16+ characters) to require `Authorization: Bearer <token>` on `/mcp`, or
+Through Atrium an agent acts as the person who connected it, with their archlens role: a viewer gets
+only the tools that read, a developer may also edit, and only an architect or administrator can create
+landscapes. Calling a tool the role does not have is refused, and a changed role counts at once.
+
+Directly, with sign-in on, `/mcp` needs `MCP_TOKEN`, whose role is `MCP_TOKEN_ROLE`. With sign-in off it
+has the same access as the REST API: anyone who can reach the server can edit the model. Set `MCP_TOKEN` (16+ characters) to require `Authorization: Bearer <token>` on `/mcp`, or
 `MCP_ENABLED=false` to turn it off. Put archlens behind your usual authenticating proxy when it is
 exposed beyond your network.
 

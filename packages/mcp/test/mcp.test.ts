@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { createServices } from '@archlens/core';
-import { AGENT_AUTHOR } from '@archlens/model';
+import { AGENT_AUTHOR, SyncSpecSchema } from '@archlens/model';
 import { MemoryRepository } from '@archlens/storage/node';
 import { createArchlensMcpServer, createHttpBackend } from '../src';
 import { clientOf } from './client';
 
-type Named = { name: string; uri: string };
+type Named = { name: string; uri: string; description: string };
 type TextResult = { content: { type: string; text: string }[]; isError?: boolean };
 
 async function connect() {
@@ -188,6 +189,52 @@ describe('archlens MCP server', () => {
     expect(rep).toContain('Message broker VM');
   });
 
+  it('says every field of the sync format in the description, as the schema no longer does', async () => {
+    const sync = (await ctx.client('tools/list')).tools.find(
+      (t: Named) => t.name === 'sync_model',
+    )!;
+    const fields = new Set<string>();
+    const walk = (x: unknown) => {
+      if (!x || typeof x !== 'object') return;
+      const o = x as Record<string, unknown>;
+      if (o.properties) Object.keys(o.properties).forEach((k) => fields.add(k));
+      Object.values(o).forEach(walk);
+    };
+    walk(z.toJSONSchema(SyncSpecSchema, { io: 'input' }));
+    expect(fields.size).toBeGreaterThan(30);
+    expect([...fields].filter((f) => !new RegExp(`\\b${f}\\b`).test(sync.description))).toEqual([]);
+  });
+
+  it('finds the landscape itself when what a call names is in only one', async () => {
+    const { call } = ctx;
+    for (const [landscape, app] of [
+      ['Shop', 'Web'],
+      ['Office', 'Payroll'],
+    ]) {
+      await call('create_landscape', { name: landscape });
+      await call('sync_model', {
+        landscape,
+        spec: { systems: [{ name: 'Core', apps: [{ name: app, technologies: ['Go'] }] }] },
+      });
+    }
+    const all = (await call('search_model', { query: 'go' })).text;
+    expect(all).toContain('In Shop:\n- Core/Web (app)');
+    expect(all).toContain('In Office:\n- Core/Payroll (app)');
+    expect((await call('get_object', { object: 'Payroll' })).text).toContain('Core/Payroll');
+    expect(
+      (await call('update_object', { object: 'Payroll', description: 'Pays' })).text,
+    ).toContain('landscape "Office"');
+    // In both, or in none: it asks instead of guessing.
+    const both = await call('update_object', { object: 'Core', description: 'x' });
+    expect(both.isError).toBe(true);
+    expect(both.text).toContain('pass "landscape": "Shop", "Office"');
+    const none = await call('get_object', { object: 'Nope' });
+    expect(none.text).toContain('No object "Nope" in any landscape (Shop, Office)');
+    expect((await call('create_object', { type: 'system', name: 'X' })).isError).toBe(true);
+    // Deleting always names it.
+    expect((await call('delete', { kind: 'object', ref: 'Payroll' })).isError).toBe(true);
+  });
+
   it('keeps definitions and answers small', async () => {
     const { client, call, svc } = ctx;
     const tools = (await client('tools/list')).tools;
@@ -195,13 +242,14 @@ describe('archlens MCP server', () => {
     const sync = tools.find((t: Named) => t.name === 'sync_model')!;
     const schema = JSON.stringify(sync.inputSchema);
     // Lean schemas: structure without validation-only keywords (the server still validates).
-    expect(schema).toContain('deployProvider');
+    expect(schema).toContain('deployments');
+    expect(sync.description).toContain('deployProvider');
     expect(schema).not.toMatch(/maxLength|additionalProperties|"\$schema"/);
     // Was 24,900 characters (22 tools, the format guide inlined, full validation schemas).
     // 12,900 before `source` (where an object's code is) joined the sync spec (+450).
     // 13,700 once sync specs could carry flows; 14,200 with zones; 13,990 on zod 4 without the
-    // default `execution` the SDK adds to each tool.
-    expect(JSON.stringify(tools).length).toBeLessThan(14_200);
+    // default `execution` the SDK adds to each tool. 10,600 with sync_model's fields in words only.
+    expect(JSON.stringify(tools).length).toBeLessThan(11_000);
     expect(JSON.stringify(tools)).not.toContain('taskSupport');
     await svc.landscapes.seedDemo();
     const L = { landscape: 'Webshop' };
@@ -243,7 +291,7 @@ describe('archlens MCP server', () => {
     });
     expect(
       (await call('update_connection', { connection: 'A -> B', technology: 'gRPC' })).text,
-    ).toBe('Connection updated.');
+    ).toBe('Connection updated in landscape "C".');
     expect(JSON.parse((await call('get_object', { object: 'A' })).text).outgoing[0]).toEqual({
       to: 'B',
       description: 'Uses',
