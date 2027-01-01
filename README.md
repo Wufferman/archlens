@@ -415,6 +415,10 @@ archlens is free, open source and built in spare time. If it saves you or your t
 
 <a href="https://www.paypal.me/jeffstampe"><img src="docs/support-qr.svg" alt="PayPal QR code: buy me a coffee" width="200"></a>
 
+## Author
+
+Made by [Jeff B. Stampe](https://jeffstampe.dk).
+
 ## License
 
 [MIT](LICENSE)
